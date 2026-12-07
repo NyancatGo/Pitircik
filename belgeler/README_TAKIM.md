@@ -92,7 +92,8 @@ Bilgiler kartta saklanır (kaynak kodda yok). Wi-Fi bağlanamazsa Pıtırcık ç
 | `/sicaklik [C\|sensor]` | Yapay zekâya giden sıcaklığı elle ver / sensöre dön |
 | `/yuz <ad>` | happy, sad, surprised, dizzy, listening, thinking, sleepy, idle |
 | `/uyku <sn>` | Uykuya geçme süresi (demo için `/uyku 20`) |
-| `/mik <8-20>` | Mikrofon kazancı (küçük sayı = daha yüksek ses; varsayılan 14) |
+| `/mik <8-20>` | Mikrofonun **en yüksek** kazancı (küçük sayı = daha yüksek tavan; varsayılan 14). Kayıt her seferinde otomatik seviyelenir: yüksek ses kırpılmaz, kısık ses en fazla +12 dB yükseltilir |
+| `/mikolc <1-6>` | Mikrofonu N saniye **sessizce** ölçer (tık sesi yok, yüz değişmez, köprüye gitmez). Tepe, kazanç, RMS ve gürültü tabanını yazar. Yalnızca robot boştayken (IDLE/HAPPY/SLEEPY) |
 | `/yardim` | Komut listesi. `/tx` ve `/proto` çalışır ama bu listede yazmaz |
 
 ## 6. Kullanım (robot üzerinde)
@@ -127,16 +128,16 @@ Cümle sırası `cumleler.txt`'te: 0–6 çevrimdışı (ekran metniyle aynı s�
 | Pıtırcık köprüye ulaşamıyor | Mobil Etkin Nokta: telefonda laptopun ağına bağlan, tarayıcıda `http://192.168.137.1:5000/ping` aç. Telefon hotspot'u: `http://<laptop-ip>:5000/ping`. Açılmıyorsa Güvenlik Duvarı'nda Python'a **özel ağ** izni ver |
 | Hep çevrimdışı cümle söylüyor | `/durum`: WiFi=OK, Kopru=OK, openai=var olmalı. `OPENAI_API_KEY` yoksa köprü 503 verir (ortam değişkenini ekleyip köprüyü yeniden başlat) |
 | Ses yok ama robot konuşuyor gibi (TALKING) | `/durum`'da `Amfi=ok` görmek yetmez. Bu satır kartın ses çıkışının açıldığını söyler; amfinin güç aldığını göremez. Amfinin ayrı USB kablosunu kontrol et, tak-çıkar |
-| Cevap geç geliyor | Köprü penceresindeki STT / LLM / TTS sürelerine bak. OpenAI yavaşsa yedek istek zaten devreye girer. Hepsi birden uzunsa laptopun interneti kötü olabilir: terminalde `ping -n 20 1.1.1.1` yaz; **paket kaybı** (gönderilip geri gelmeyen paket) %5'ten fazlaysa sorun internettedir (7 Aralık akşamı telefonun mobil verisinde %26–60 kayıp vardı). Telefonu çekimi iyi yere koy ya da laptopa başka internet bağla |
+| Cevap geç geliyor | Köprü penceresindeki STT / LLM / TTS sürelerine bak. OpenAI yavaşsa yedek istek zaten devreye girer. Hepsi birden uzunsa laptopun interneti kötü olabilir: terminalde `ping -n 20 1.1.1.1` yaz; **paket kaybı** (gönderilip geri gelmeyen paket) %5'ten fazlaysa sorun internettedir. Bazı ağlar (yurt, okul) ping'i engeller; o zaman `curl -o NUL -w "%{time_total}" https://api.openai.com/v1/models` yaz: 1–2 sn'nin altı iyidir (7 Aralık akşamı telefonun mobil verisinde %26–60 kayıp vardı). Telefonu çekimi iyi yere koy ya da laptopa başka internet bağla |
 | Ses yok / cızırtı | Amfinin USB kablosu **USB-A → Type-C** mi, GND jumper'ı takılı mı, önce amfi sonra kart takılmış mı? `/ses 70` dene |
-| Beni yanlış duyuyor | `/mik 13` (daha yüksek kazanç) ya da `/mik 15` (daha düşük); seri çıktıda `[Kayit]` tepe/RMS değerlerine bak (tepe ≈ −6 dBFS iyi) |
+| Beni yanlış duyuyor | Seri çıktıda `[Kayit]` satırına bak: `kazanc +12.0 dB` hep tavandaysa ses çok kısık → robota yaklaş ya da `/mik 13`. Köprü penceresindeki `[STT] girdi ... sn` satırı köprünün sesi nasıl temizlediğini gösterir. Özel adlar (Pıtırcık, Bartın, PWM…) için ipucu listesi `kopru\ayarlar.py` → `STT_IPUCU`; yeni bir ad sık yanlış duyuluyorsa listeye ekle |
 | COM portu değişti | `arduino-cli board list` ile yeni portu bul, `upload -p COMx` yaz |
 | "PSRAM yok" mesajı | Arduino IDE'de Araçlar → PSRAM = **OPI PSRAM** |
 | Ekran bozuk | `Wire.setClock(400000)` satırını `200000` yap |
 
 ## 9. Demo günü kontrol listesi
 
-1. Laptopta **Mobil Etkin Nokta** açık, bant **2,4 GHz**. (Yedek: telefon hotspot'u, yine 2,4 GHz.) Laptopun kendi interneti sağlam olmalı: `ping -n 20 1.1.1.1` → kayıp ~%0. Robot eduroam'a bağlanamaz ama laptop bağlanabilir; laptop interneti eduroam'dan alıp Mobil Etkin Nokta ile robota paylaşabilir (sunumdan önce dene).
+1. Laptopta **Mobil Etkin Nokta** açık, bant **2,4 GHz** ("Auto" bırakma: laptop 5 GHz bir ağa bağlıysa etkin nokta da 5 GHz olur ve robot göremez), **Güç tasarrufu kapalı** (açıksa robot bir an kopunca etkin nokta kapanır). Hızlı açmak için Win + R → `ms-settings:network-mobilehotspot`. (Yedek: telefon hotspot'u, yine 2,4 GHz.) Laptopun kendi interneti sağlam olmalı: `ping -n 20 1.1.1.1` → kayıp ~%0 (ağ ping'i engelliyorsa yukarıdaki `curl` testi). Robot eduroam'a bağlanamaz ama laptop bağlanabilir; laptop interneti eduroam'dan alıp Mobil Etkin Nokta ile robota paylaşabilir (sunumdan önce dene).
 2. `kopru_baslat.bat` çalışıyor, `OPENAI_API_KEY: VAR`.
 3. Robotta `/durum`: `WiFi=OK`, `Kopru=OK`, `openai=var`, `ses=85`.
 4. Amfinin ayrı USB kablosu takılı; bir deneme sorusunda hoparlörden ses duyuldu.

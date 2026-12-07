@@ -132,7 +132,10 @@ Bu belge, Bartın Üniversitesi **BTS421** dersi için geliştirilen **Pıtırc�
 
 **T1–T15 özeti (7 Aralık):**
 - Geçenler: T1 (açılış), T2 (dokunma), T3 (sallama), T4 (THINKING'de sallama yok sayıldı), T5 (Buton 2 MOD ekranı), T6 (60 sn'de SLEEPY, dokununca uyanır), T7 (`/sor`), T11 (çevrimdışı), T13 (`PITIRCIK_GUNLUK_SINIR=2` → 429, robot çevrimdışı cümleyi söyledi), T14 (anahtar sızıntısı yok).
-- Kalan: T8 (10 sesli soru), T9 (0,2 sn), T10 (7 sn), T12 (Wi-Fi'siz açılış), T15 (30 dk). T8 ve T15 internet iyiyken yapılmalı.
+- 8 Aralık gece geçenler: T9 (kısa basmada soru gitmedi), T10 (kayıt 6,00 sn'de kendiliğinden kesildi), T12 (Wi-Fi'siz açılış → çevrimdışı, 30 sn'de bir deneme, ağ gelince kendiliğinden bağlandı).
+- Kalan: T8 (10 sesli soru; kullanıcı daha sonra yapacak) ve T15 (30 dk). İkisi de internet gerektirir.
+- **Mikrofon iyileştirmesi (8 Aralık, kullanıcı istedi):** robotta `gRecRaw` (PSRAM float, 384 KB) ile kırpılmasız kayıt, kayıt sonu otomatik seviye (tepe −3 dBFS, `/mik` = azami kazanç, üstüne en fazla +12 dB), buton bırakınca son 80 ms kesilir, `/mikolc <1-6>` sessiz ölçüm. Köprüde `stt_on_isle` (DC + 80 Hz HPF + kenar sessizliği kırpma 300 ms pay + −3 dBFS) ve `STT_IPUCU` ipucu kelimeleri (`prompt`), ≥3 kelimelik ipucu yankısı boş sayılır. Sentetik bozuk seslerle ölçüm (gpt-transcribe): tam doğru 8/18 → 14/18, benzerlik 0,64 → 0,91, kötüleşen yok. Gerçek sesle T8 henüz yapılmadı.
+- **Ağ notu (8 Aralık):** laptop yurt Wi-Fi'sine 5 GHz'de bağlıyken Mobil Etkin Nokta "Auto" bantta 5 GHz yayın yaptı → robot göremedi. Çözüm: etkin nokta **Bant = 2,4 GHz** (kart aynı anda 5 GHz istemci + 2,4 GHz yayın yapabiliyor). Etkin noktada **Güç tasarrufu** açıksa robot kopunca etkin nokta kapanır → kapatılması önerildi. Bu ağ ping'i engelliyor; internet testi için `curl https://api.openai.com/v1/models` (401 ve süre) kullan.
 - T2 notu: 1 dk içinde 2+ dokunuşta M=65,7 (>65) olur; IDLE yüzü de HAPPY görünür (tasarım). Tek dokunuşta 2 sn sonra normal göze döner — kullanıcı doğruladı. Kullanıcı ilk başta "mutlu yüz geçmiyor" sandı; istenirse dokunma tepkisi IDLE-mutlu yüzden farklı yapılabilir (sormadan değiştirme).
 
 ---
@@ -150,7 +153,7 @@ Bu belge, Bartın Üniversitesi **BTS421** dersi için geliştirilen **Pıtırc�
 4. ~~Belgeleri güncelle (`README_TAKIM.md` & `DEMO_SENARYOSU.md`)~~ **TAMAM (7 Aralık):** Mobil Etkin Nokta `192.168.137.1`, `wifi_ayarla.bat`, `sesleri_dinle.bat`, `/tx`, `/proto`, `/ses 85`, amfi kablosu arızası, parçalı ses.
 5. **Kabul testleri (T1–T15) + 30 dk dayanıklılık — sürüyor:**
    - 7 Aralık geçenler: T1–T7, T11, T13, T14 (ayrıntı yukarıdaki T1–T15 özeti).
-   - Kalan: T8 (≥ 8/10 doğru `duyulan`, gerekirse `/mik <8-20>`), T9, T10, T12, T15 (2 dk'da bir soru + `/durum` heap/PSRAM).
+   - 8 Aralık: T9, T10, T12 de geçti. Kalan: T8 (≥ 8/10 doğru `duyulan`; mikrofon iyileştirmesinden sonra gerçek sesle) ve T15 (2 dk'da bir soru + `/durum` heap/PSRAM).
    - **7 Aralık akşamı internet bulgusu:** son saatteki yavaşlık (LLM 14 sn, STT 4–6 sn, TTS zaman aşımı) OpenAI'den değil, laptopun internetinden (telefonun mobil verisi) çıktı: laptop↔telefon %0 kayıp / 8 ms, ama 1.1.1.1 ve api.openai.com'a %26–60 kayıp, 0,2–3,3 sn ping. Teşhis: `ping -n 20 1.1.1.1`. Öneri: laptop interneti eduroam/okul Wi-Fi'sinden alıp Mobil Etkin Nokta ile robota paylaşabilir (robot eduroam'a bağlanamaz ama laptopun etkin noktasına bağlanır) — sunumdan önce dene.
    - **Doğrulanacak:** T5 sonrası COM5 kayboldu ama robot çalışmaya devam etti → kart USB'si sallarken gevşemiş olabilir; kart amfi tarafından beslenmeye devam ediyor olabilir. Kabloyu kontrol ettir; gerekirse besleme yolunu incele (kablo değişikliği için kullanıcı onayı şart).
    - Seri test yardımcıları (oturuma özel scratchpad'de, kalıcı değil): `seri_oturum.ps1` kart tak-çıkarda yeniden bağlanan kayıtçı; `seri_komut.txt`'e yazılan satırları karta gönderir.
