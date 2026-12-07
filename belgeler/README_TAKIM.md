@@ -7,19 +7,21 @@ Pıtırcık, masada duran sesli yapay zekâ robotudur (BTS421). Bu kılavuz yaz�
 - **Mimari:** ESP32-S3 (gözler, sensörler, bulanık mantık, ses kaydı ve çalma) + laptop köprüsü (OpenAI: ses→yazı, cevap, yazı→ses). Köprü ESP32'yi API anahtarından ve ağır işten kurtarır; **anahtar laptopta, Windows ortam değişkeninde kalır.**
 - **Neden 16 kHz?** Amfi ve mikrofon zinciri 16 kHz'de; OpenAI TTS 24 kHz verir, köprü 16 kHz'e çevirir.
 - **İnternet giderse?** Pıtırcık susmaz: flash'taki hazır cümlelerle çevrimdışı konuşur.
+- **Cevap sesi cümle cümle gelir.** Köprü cevabı cümlelere ayırır. İlk cümle hazır olunca robot onu çalar; sonraki cümle bu arada hazırlanır, çalma bitince robot onu ister. "Merhaba!" gibi kısa bir ilk cümle tek başına çalar.
+- **Ne kadar beklenir? (7 Aralık)** OpenAI normalken ses, butonu bıraktıktan yaklaşık 3 sn sonra başlar. OpenAI yavaşsa 5–7 sn. Köprü yavaş çağrıya bir yedek istek gönderir ve önce biteni kullanır. Eskiden 22 sn takılıp çevrimdışı cümleye düşen cevap artık kısa kesilir.
 - **Bulanık mantık:** eFLL ile Mamdani + centroid; 3 girdi (sevilme, sallanma, ilgisizlik), 2 çıktı (mutluluk, enerji), 12 kural. MOD ekranında hangi kuralların ateşlendiği canlı görünür.
 - **Neden amfi ayrı kablodan?** Hoparlör akımı kartın USB hattından geçmesin, Wi-Fi akım tepeleriyle birleşip kartı resetlemesin diye.
 
 ```
 Mikrofon ─► ESP32 ──(Wi-Fi, HTTP)──► Laptop köprüsü ──► OpenAI (yazı → cevap → ses)
-  Hoparlör ◄─ ESP32 ◄──────── 16 kHz ses + ekran metni + duygu ◄───┘
+  Hoparlör ◄─ ESP32 ◄── ilk cümle (16 kHz); sonraki cümle arkada hazırlanır ◄───┘
   İnternet/köprü yoksa: ESP32 kendi flash'ındaki hazır cümleyi söyler (çevrimdışı)
 ```
 
 ## 2. İlk kurulum (bir kez)
 
 1. **OpenAI anahtarını ortam değişkeni olarak ekle** (anahtarı asla sohbete, dosyaya ya da koda yazma):
-   Windows'ta *Başlat → "Hesabınız için ortam değişkenlerini düzenleyin"* → *Yeni* → Ad: `OPENAI_API_KEY`, Değer: anahtarın → Tamam. Sonra açık programları (Antigravity, terminal) kapatıp yeniden aç.
+   Windows'ta *Başlat → "Hesabınız için ortam değişkenlerini düzenleyin"* → *Yeni* → Ad: `OPENAI_API_KEY`, Değer: anahtarın → Tamam. `kopru_baslat.bat` anahtar pencerede yoksa bu kullanıcı ayarından okur; anahtarın kendisini yazdırmaz.
 2. Köprü paketleri `C:\Users\baran\Pitircik\.venv` içinde kurulu. Yeniden kurmak gerekirse:
    `.venv\Scripts\python.exe -m pip install -r kopru\requirements.txt`
 3. (İsteğe bağlı, Edge-TTS yedeği için) `ffmpeg` kurulu olmalı: `winget install Gyan.FFmpeg`.
@@ -34,23 +36,43 @@ KOPRU HAZIR -> http://192.168.x.x:5000   <- varsayilan ag (buyuk ihtimalle Wi-Fi
 ```
 
 - Windows Güvenlik Duvarı ilk seferde sorarsa **"İzin ver" (özel ağ)** de.
-- Pencere açık kaldığı sürece köprü çalışır. Her soru tek satır olarak yazılır (STT / LLM / TTS süreleri).
+- Pencere birden fazla adres yazabilir. Ok işareti, internete çıkan kartın adresidir. **Mobil Etkin Nokta** açıksa robotun köprü adresi `192.168.137.1`'dir (aşağıda).
+- Pencere açık kaldığı sürece köprü çalışır. Her soru tek satırdır: **STT** (sesi yazıya çevirme), **LLM** (cevabı yazma), **TTS** (yazıyı sese çevirme) süreleri ve `ilk ses hazir X sn` (ilk cümlenin hazır olduğu an). OpenAI yavaşsa satırda `yavas ... -> yedek istek` görünür: köprü aynı işi bir kez daha sorar ve önce biteni alır (ses→yazı 3 sn, cevap 4 sn, yazı→ses cümle uzunluğuna göre).
 - Anahtar yoksa köprü yine açılır, ama `/ask` istekleri `503` döner ve Pıtırcık çevrimdışı konuşur.
 - Soru-cevap günlüğü: `kayitlar\sorular_YYYY-MM-DD.jsonl` (ses saklanmaz).
 - Günlük sınır 300 istek (bütçe koruması). Testte: `PITIRCIK_GUNLUK_SINIR=2` ortam değişkeni.
 
 ## 4. Pıtırcık'a Wi-Fi ve köprü adresini girme
 
-Kartı USB ile bağla, Arduino/seri monitörü aç (**115200**, satır sonu "Yeni satır"). **Telefon hotspot'u (2,4 GHz) kullan; eduroam olmaz.** Laptop ve Pıtırcık aynı hotspot'ta olmalı.
+Robot yalnızca **2,4 GHz** Wi-Fi görür. **eduroam olmaz** (okul ağı, robotun kullandığı basit şifreyle bağlanmaz).
+
+**Önerilen yol: Windows Mobil Etkin Nokta.** Bu, laptopun kendi Wi-Fi paylaşımıdır; telefon gerekmez. Laptopun adresi hep `192.168.137.1` olur, robot `192.168.137.x` alır (bu kurulumda `.100` görüldü). Adres değişmediği için köprü adresini bir kez vermek yeter.
+
+1. Laptopta: **Ayarlar → Ağ ve İnternet → Mobil etkin nokta → Aç**. Bant: **2,4 GHz**.
+2. `kopru\kopru_baslat.bat` açık olsun (`OPENAI_API_KEY: VAR`).
+3. Robot USB'deyken `araclar\wifi_ayarla.bat` dosyasına çift tıkla. Bu dosya `araclar\wifi_bagla.ps1` betiğini çalıştırır:
+   - Mobil Etkin Nokta açıksa ve laptopta `192.168.137.1` varsa onu seçer. Etkin noktanın **adını** okur; şifresini okumaz.
+   - Etkin nokta kapalıysa o anki Wi-Fi adını (`netsh`) ve laptopun adresini okur. Önce adı "Wi-Fi" geçen kartı alır.
+   - Ekranda modu, bulunan adı ve laptop adresini yazar. Wi-Fi adını sorar (Enter = bulunan ad). Ad boşsa durur. Adres bulunamazsa elle ister.
+   - Şifreyi sorar. Yazdığın harfler yıldızla gizlenir. Şifre dosyaya yazılmaz; karta gidince bellekten silinir. Kart yalnızca `Sifre kaydedildi.` der, şifreyi geri yazdırmaz.
+   - **COM5** portunu 115200 hızında açar. Portu açmak kartı resetlemez. Sırayla `/ssid`, `/kopru <adres>`, `/cevrimici`, en son `/sifre` gönderir. Son komut kartın yeniden bağlanmasını başlatır.
+   - En fazla 20 sn seri çıktıyı izler. Wi-Fi bağlanıp köprü yanıtı 4 sn içinde gelmezse `/baglan` gönderir. Sonra `/durum` yazdırır.
+   - Yeşil **TAMAM**: çıktıda köprü tamam ve `openai=var`. Sarı: Wi-Fi var, köprü yok. Kırmızı: Wi-Fi bağlanamadı.
+
+**Elle yol (alternatif).** Kart USB'de, seri monitör **115200**, satır sonu "Yeni satır". Telefon hotspot'u da olur (yine 2,4 GHz; laptop ve robot aynı ağda).
 
 ```
 /ssid <wifi adi>
 /sifre <wifi sifresi>
-/kopru <laptopun IP'si>      (köprü penceresinde yazan adres)
+/kopru 192.168.137.1
 /baglan
 ```
 
-Bilgiler kartta saklanır (kaynak kodda yok). Şifre seri porta geri yazdırılmaz. Wi-Fi bağlanamazsa Pıtırcık çevrimdışı açılır ve 30 sn'de bir yeniden dener.
+Telefon hotspot'unda `/kopru` satırına laptopun o ağdaki adresini yaz. Adres değişirse yeniden gir. Mobil Etkin Nokta'da adres `192.168.137.1` kalır.
+
+Bilgiler kartta saklanır (kaynak kodda yok). Wi-Fi bağlanamazsa Pıtırcık çevrimdışı açılır ve 30 sn'de bir yeniden dener.
+
+**İsteğe bağlı:** `araclar\sesleri_dinle.bat`, `kayitlar\ses_ornek_nova.wav`, `ses_ornek_shimmer.wav` ve `ses_ornek_sage.wav` dosyalarını sırayla çalar. Ses seçimi bitti (**sage** onaylandı). Betik yalnızca bu örnekleri yeniden dinlemek içindir.
 
 ## 5. Seri komutlar
 
@@ -61,7 +83,9 @@ Bilgiler kartta saklanır (kaynak kodda yok). Şifre seri porta geri yazdırılm
 | `/kopru <ip>` | Köprü IP'si |
 | `/baglan` | Wi-Fi'ye yeniden bağlan + köprüye `/ping` |
 | `/sor <metin>` | Yazılı soru (mikrofonsuz test) |
-| `/ses <0-100>` | Ses seviyesi (varsayılan 50) |
+| `/ses <0-100>` | Ses seviyesi. Onaylı değer **85**; kartta saklanır. Hiç ayarlanmadıysa yazılım 50 kullanır |
+| `/tx <5\|8\|11\|13\|15\|17\|19>` | Wi-Fi yayın gücü. **dBm**, gücün birimidir. Varsayılan 13. Bağlantı kopuyorsa canlı denemek içindir. Yazdığın 8 → 8,5 dBm, 19 → 19,5 dBm olur. Kartta saklanmaz; açılışta yine 13 |
+| `/proto <bg\|bgn>` | Wi-Fi standardı. `bg` = 802.11b ve g (eski, daha uyumlu; açılış ayarı). `bgn` = buna 802.11n eklenir (daha hızlı). Değişince robot yeniden bağlanır. Saklanmaz; açılışta yine `bg` |
 | `/cevrimdisi`, `/cevrimici` | Çevrimdışı modu zorla / kapat |
 | `/durum` | Yüz, M/E/S/H/I, kurallar, sıcaklık, Wi-Fi, IP, köprü, PSRAM/heap boş alanı, yığın |
 | `/bulanik S H I` | Bulanık mantığı elle dene (örn. `/bulanik 8 0 5`) |
@@ -69,7 +93,7 @@ Bilgiler kartta saklanır (kaynak kodda yok). Şifre seri porta geri yazdırılm
 | `/yuz <ad>` | happy, sad, surprised, dizzy, listening, thinking, sleepy, idle |
 | `/uyku <sn>` | Uykuya geçme süresi (demo için `/uyku 20`) |
 | `/mik <8-20>` | Mikrofon kazancı (küçük sayı = daha yüksek ses; varsayılan 14) |
-| `/yardim` | Komut listesi |
+| `/yardim` | Komut listesi. `/tx` ve `/proto` çalışır ama bu listede yazmaz |
 
 ## 6. Kullanım (robot üzerinde)
 
@@ -99,9 +123,11 @@ Cümle sırası `cumleler.txt`'te: 0–6 çevrimdışı (ekran metniyle aynı s�
 
 | Sorun | Çözüm |
 |---|---|
-| Köprü IP'si değişti | Köprü penceresindeki yeni IP'yi `/kopru <ip>` ile gir, `/baglan` |
-| Pıtırcık köprüye ulaşamıyor | Telefon tarayıcısından `http://<laptop-ip>:5000/ping` aç. Açılmıyorsa Güvenlik Duvarı'nda Python'a **özel ağ** izni ver; ikisi aynı hotspot'ta mı bak |
+| Köprü IP'si değişti | Mobil Etkin Nokta'da laptop hep `192.168.137.1`'dir; yeniden girmen gerekmez. Telefon hotspot'unda yeni adresi `/kopru <ip>` ile gir, `/baglan` |
+| Pıtırcık köprüye ulaşamıyor | Mobil Etkin Nokta: telefonda laptopun ağına bağlan, tarayıcıda `http://192.168.137.1:5000/ping` aç. Telefon hotspot'u: `http://<laptop-ip>:5000/ping`. Açılmıyorsa Güvenlik Duvarı'nda Python'a **özel ağ** izni ver |
 | Hep çevrimdışı cümle söylüyor | `/durum`: WiFi=OK, Kopru=OK, openai=var olmalı. `OPENAI_API_KEY` yoksa köprü 503 verir (ortam değişkenini ekleyip köprüyü yeniden başlat) |
+| Ses yok ama robot konuşuyor gibi (TALKING) | `/durum`'da `Amfi=ok` görmek yetmez. Bu satır kartın ses çıkışının açıldığını söyler; amfinin güç aldığını göremez. Amfinin ayrı USB kablosunu kontrol et, tak-çıkar |
+| Cevap geç geliyor | Köprü penceresindeki STT / LLM / TTS sürelerine bak. OpenAI yavaşsa yedek istek zaten devreye girer. Bu bir ağ sorunu değildir |
 | Ses yok / cızırtı | Amfinin USB kablosu **USB-A → Type-C** mi, GND jumper'ı takılı mı, önce amfi sonra kart takılmış mı? `/ses 70` dene |
 | Beni yanlış duyuyor | `/mik 13` (daha yüksek kazanç) ya da `/mik 15` (daha düşük); seri çıktıda `[Kayit]` tepe/RMS değerlerine bak (tepe ≈ −6 dBFS iyi) |
 | COM portu değişti | `arduino-cli board list` ile yeni portu bul, `upload -p COMx` yaz |
@@ -110,11 +136,11 @@ Cümle sırası `cumleler.txt`'te: 0–6 çevrimdışı (ekran metniyle aynı s�
 
 ## 9. Demo günü kontrol listesi
 
-1. Telefon hotspot'u **2,4 GHz** açık; laptop ve Pıtırcık aynı ağda.
-2. `kopru_baslat.bat` çalıştır, `OPENAI_API_KEY: VAR` yazdığını gör.
-3. IP değiştiyse `/kopru <yeni ip>` + `/baglan`.
-4. Telefon tarayıcısından `/ping` testi; Güvenlik Duvarı izni.
-5. Amfinin ayrı USB kablosu takılı (önce amfi, sonra kart).
+1. Laptopta **Mobil Etkin Nokta** açık, bant **2,4 GHz**. (Yedek: telefon hotspot'u, yine 2,4 GHz.)
+2. `kopru_baslat.bat` çalışıyor, `OPENAI_API_KEY: VAR`.
+3. Robotta `/durum`: `WiFi=OK`, `Kopru=OK`, `openai=var`, `ses=85`.
+4. Amfinin ayrı USB kablosu takılı; bir deneme sorusunda hoparlörden ses duyuldu.
+5. İstersen telefondan `http://192.168.137.1:5000/ping` (telefon, laptopun etkin noktasına bağlı). Güvenlik Duvarı izni.
 6. Demodan önce bir kez `/cevrimdisi` + soru dene, sonra `/cevrimici`.
 7. Yedek: sorun olursa `/cevrimdisi` ile devam et; Pıtırcık hazır cümlelerle konuşur.
 

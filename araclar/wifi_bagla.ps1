@@ -62,7 +62,12 @@ if ([string]::IsNullOrWhiteSpace($ssid)) {
   exit 1
 }
 
-$pass = Read-Host 'Wi-Fi sifresi (ekrana yazilmaz/kaydedilmez)'
+# Sifre yazilirken yildizla gizlenir; duz metne yalnizca karta gonderilecegi an cevrilir.
+$guvenli = Read-Host 'Wi-Fi sifresi (yildizla gizlenir, kaydedilmez)' -AsSecureString
+$bstr = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($guvenli)
+try { $pass = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($bstr) }
+finally { [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($bstr) }
+$guvenli = $null
 
 if (-not $wifiIp) {
   $wifiIp = (Read-Host 'Laptop IP adresi bulunamadi, elle girin').Trim()
