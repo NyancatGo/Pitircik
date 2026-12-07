@@ -267,28 +267,49 @@ def _openai_tts_16k(client, cumle: str) -> np.ndarray:
             raise
 
 
+def _ilk_basarili(gorevler):
+    """İlk başarıyla bitenin sonucu. Biri hata verirse diğeri beklenir; ikisi de hata verirse yeniden fırlatılır.
+    Kaybeden istek beklenmez."""
+    if len(gorevler) == 1:
+        return gorevler[0].result()
+    bekleyen = set(gorevler)
+    hata = None
+    while bekleyen:
+        biten, bekleyen = wait(bekleyen, return_when=FIRST_COMPLETED)
+        for g in biten:
+            try:
+                return g.result()
+            except Exception as e:  # noqa: BLE001
+                hata = e
+    raise hata
+
+
+def _yedekli_cagir(fn, esik: float, etiket: str):
+    """fn() esik saniyede bitmezse bir yedek çağrı açar; ilk başarıyla biteni döner.
+    esik <= 0 ise fn() doğrudan çalışır. Havuz bu çağrıya özeldir (takılı istek yenilerini kuyruğa almasın);
+    kaybeden beklenmez."""
+    if esik <= 0:
+        return fn()
+    ex = ThreadPoolExecutor(max_workers=2)
+    try:
+        bas = time.time()
+        adaylar = [ex.submit(fn)]
+        if not adaylar[0].done():
+            wait(adaylar, timeout=esik)
+        if not adaylar[0].done():
+            gecen = time.time() - bas
+            log(f"  [{etiket}] yavas ({gecen:.1f} sn) -> yedek istek")
+            adaylar.append(ex.submit(fn))
+        return _ilk_basarili(adaylar)
+    finally:
+        ex.shutdown(wait=False, cancel_futures=True)
+
+
 def tts_cumleleri(cumleler: list, client, bosluk_ms: int = ayarlar.TTS_CUMLE_ARASI_MS):
     """OpenAI TTS'i cümle cümle PARALEL çalıştırır; her cümleyi köprü ses işlemesinden geçirip SIRAYLA verir.
     İlk cümle hazır olur olmaz verilir (sonrakiler arkada üretilmeye devam eder). Hata olursa istisna fırlatır.
     TTS_YEDEK_ISTEK açıksa eşiği aşan cümleye bir yedek istek açılır; ilk başarıyla biten kullanılır.
     bosluk_ms: 2. cümleden itibaren başa eklenen sessizlik."""
-
-    def ilk_basarili(gorevler):
-        """İlk başarıyla bitenin sonucu. Biri hata verirse diğeri beklenir; ikisi de hata verirse yeniden fırlatılır.
-        Kaybeden istek beklenmez."""
-        if len(gorevler) == 1:
-            return gorevler[0].result()
-        bekleyen = set(gorevler)
-        hata = None
-        while bekleyen:
-            biten, bekleyen = wait(bekleyen, return_when=FIRST_COMPLETED)
-            for g in biten:
-                try:
-                    return g.result()
-                except Exception as e:  # noqa: BLE001
-                    hata = e
-        raise hata
-
     bosluk = bytes(2 * ayarlar.SAMPLE_RATE_ESP * bosluk_ms // 1000)
     ex = ThreadPoolExecutor(max_workers=max(1, 2 * len(cumleler)))
     try:
@@ -307,7 +328,7 @@ def tts_cumleleri(cumleler: list, client, bosluk_ms: int = ayarlar.TTS_CUMLE_ARA
                     gecen = time.time() - bas
                     log(f"  [TTS] cumle {i + 1} yavas ({gecen:.1f} sn) -> yedek istek")
                     adaylar.append(ex.submit(_openai_tts_16k, client, cumle))
-            pcm = postprocess_pcm16k(ilk_basarili(adaylar), ayarlar.NORMALIZE_TARGET_DBFS)
+            pcm = postprocess_pcm16k(_ilk_basarili(adaylar), ayarlar.NORMALIZE_TARGET_DBFS)
             if pcm:
                 yield (bosluk + pcm) if i else pcm
     finally:
@@ -351,8 +372,11 @@ def stt_cagri(client, pcm: bytes):
     son_hata = None
     for model in list(_stt_modeller):
         try:
-            r = client.audio.transcriptions.create(
-                model=model, file=pcm16k_to_wav_bytes(pcm), language="tr")
+            # Her deneme kendi WAV'ını kurar (BytesIO bir kez okunur). m=model: döngüde geç bağlama olmasın.
+            r = _yedekli_cagir(
+                lambda m=model: client.audio.transcriptions.create(
+                    model=m, file=pcm16k_to_wav_bytes(pcm), language="tr"),
+                ayarlar.STT_YEDEK_SN, "STT")
             metin = getattr(r, "text", None)
             if metin is None and isinstance(r, str):
                 metin = r
@@ -401,8 +425,11 @@ def llm_cagri(client, soru: str, m: int, e: int, sicaklik):
                                       if sec["rf"] == "schema" else {"type": "json_object"})
             if sec["reasoning"]:
                 kw["reasoning_effort"] = sec["reasoning"]
+            istek = dict(kw)   # sonraki uyarlama, hâlâ çalışan denemenin gövdesini değiştiremesin
             try:
-                r = client.chat.completions.create(**kw)
+                r = _yedekli_cagir(
+                    lambda k=istek: client.chat.completions.create(**k),
+                    ayarlar.LLM_YEDEK_SN, "LLM")
                 icerik = r.choices[0].message.content
                 veri = json.loads(icerik)
                 _llm_secenek_onbellek[model] = dict(sec)

@@ -41,6 +41,11 @@ LLM_MAX_TOKENS = 200
 # Akıl yürütme seviyesi deneme sırası (None = parametreyi gönderme). 7 Aralık ölçümü, gpt-6-luna:
 # none 1,66 sn | low 1,91 sn | 'minimal' desteklenmiyor (400)
 LLM_AKIL_SIRASI = ["none", "low", None]
+# Yavaş STT/LLM çağrısına tek yedek istek (ilk başarı kullanılır). 7 Aralık ölçümü:
+# STT 0.7-1.7 sn, LLM 1.3-3.2 sn; bir LLM çağrısı 22 sn takıldı. 0 = kapalı.
+# Kopya yalnız çağrı yavaşsa para harcar.
+STT_YEDEK_SN = 3.0
+LLM_YEDEK_SN = 4.0
 
 SILENCE_THRESHOLD_DBFS = -45.0
 SILENCE_PAD_MS = 120
