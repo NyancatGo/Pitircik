@@ -47,6 +47,15 @@ LLM_AKIL_SIRASI = ["none", "low", None]
 STT_YEDEK_SN = 3.0
 LLM_YEDEK_SN = 4.0
 
+# STT ön işlemesi: fısıltı, uçtaki tık/sessizlik, yüksek tepe
+STT_ON_ISLEME = True
+STT_HPF_HZ = 80                 # uğultu ve elde tutma gürültüsü
+STT_KIRP_PAD_MS = 300           # ilk/son konuşma çerçevesinin iki yanı
+STT_HEDEF_DBFS = -3.0           # tepe hedefi
+STT_MAX_KAZANC_DB = 20          # sessiz kayda en fazla bu kadar kazanç
+# Özel ad ve teknik sözcükler için ipucu (model sessizlikte listeyi tekrar edebilir).
+STT_IPUCU = "Pıtırcık, Bartın, ESP32, PWM, OLED, bulanık mantık, Arduino, sensör, mikrodenetleyici"
+
 SILENCE_THRESHOLD_DBFS = -45.0
 SILENCE_PAD_MS = 120
 NORMALIZE_TARGET_DBFS = -2.0
