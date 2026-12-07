@@ -19,6 +19,7 @@
 #include <math.h>
 #include <string.h>
 #include "phrases.h"
+#include "hmm.h"
 
 // --------------------------- PINLER ve SABITLER -----------------------------
 #define PIN_MIC_WS        4
@@ -54,6 +55,12 @@
 #define DIZZY_MS           2500
 #define MOD_INFO_MS        4000
 #define THINKING_SAFETY_MS 25000UL
+#define HMM_GECIKME_MS     1800UL          // THINKING'de bir kez "hmm"
+#define THINK_GAZE_MS      800UL           // bakis: NE, N, NW, N
+#define THINK_NARROW_MS    2500UL          // sonra goz yuksekligi 30
+#define THINK_SWEAT_MS     8000UL          // yavas cevap: ter
+#define LIP_GECIKME_MS     80UL            // I2S DMA gecikmesi
+#define LIP_RING           8
 #define LISTEN_SAFETY_MS   9000UL
 #define TALK_SAFETY_MS     45000UL
 #define WIFI_RETRY_MS      30000UL
@@ -122,10 +129,13 @@ struct Answer {
 
 static QueueHandle_t qCmd = NULL;
 static QueueHandle_t qEvt = NULL;
+static QueueHandle_t qHmm = NULL;             // UI -> hmmTask, tek istek
 static SemaphoreHandle_t xTextMutex = NULL;
 static SemaphoreHandle_t xFuzzyMutex = NULL;
+static SemaphoreHandle_t xAmpMutex = NULL;    // klip boyunca; ic ice alinmaz
 static TaskHandle_t gUiTask = NULL;
 static TaskHandle_t gNetTask = NULL;
+static TaskHandle_t gHmmTask = NULL;
 
 // --------------------------- PAYLASILAN DURUM -------------------------------
 static char gSharedEkran[160] = "";
@@ -135,6 +145,8 @@ static char gPass[64] = "";
 static char gKopruIp[32] = "";
 static uint16_t gKopruPort = 5000;
 static int gSes = 50;
+static volatile bool gHmmAcik = true;         // Preferences "hmm", /hmm ac|kapa
+static bool gKonusmaYazi = false;             // Preferences "yazi": ac = eski metin
 static int gUykuSn = 60;
 static int gMicShift = 14;              // /mik: azami kazanc (kayit otomatik seviyelendirilir)
 static bool gWifiBgOnly = true;
@@ -526,6 +538,13 @@ static float currentTempC() {
 }
 
 // --------------------------- ROBOEYES YARDIMCILARI --------------------------
+// THINKING bakis/daralma/ter yalniz UI tik'inde. Cikista applyFaceForState
+// merak, ter, yukseklik ve konumu sifirlar; bu bayraklar da birakilir.
+static bool gThinkDirty = false;
+static uint8_t gThinkStep = 0xFF;
+static bool gThinkNarrow = false;
+static bool gThinkSweat = false;
+
 static void applyIdleMood(float valM, float valE) {
   roboEyes.setWidth(36, 36);
   roboEyes.setHeight(36, 36);
@@ -587,6 +606,7 @@ static void applyFaceForState(PitircikState st, float valM, float valE) {
       roboEyes.setCuriosity(ON);
       roboEyes.setPosition(NE);
       roboEyes.setAutoblinker(ON, 2, 1);
+      gThinkDirty = true;             // katman bitince yuz yeniden kurulursa tik tazeler
       break;
     case ST_TALKING:
       roboEyes.setAutoblinker(OFF);
@@ -631,9 +651,55 @@ static void logStateTransition(PitircikState nextSt, float valM, float valE) {
   if (gOledOk) applyFaceForState(nextSt, valM, valE);
 }
 
+// THINKING'den cikinca cagrilir: tik bir sonraki yuzeye sizmasin.
+static void thinkingAnimClear() {
+  gThinkDirty = false;
+  gThinkStep = 0xFF;
+  gThinkNarrow = false;
+  gThinkSweat = false;
+}
+
+// ~25 FPS. Merak acik kalir. Bakis 800 ms: NE, N, NW, N.
+// 2.5 sn sonra yukseklik 30, 8 sn sonra ter. setHeight her karede degil
+// (kirpip acma ile cakismasin).
+static void thinkingFaceTick(uint32_t now, uint32_t entered) {
+  uint32_t elapsed = now - entered;
+  uint8_t step = (uint8_t)((elapsed / THINK_GAZE_MS) % 4U);
+  bool narrow = elapsed >= THINK_NARROW_MS;
+  bool sweat = elapsed >= THINK_SWEAT_MS;
+  bool repos = gThinkDirty || (step != gThinkStep);
+
+  if (gThinkDirty || narrow != gThinkNarrow) {
+    if (narrow) roboEyes.setHeight(30, 30);
+    gThinkNarrow = narrow;
+    repos = true;
+  }
+  if (repos) {
+    static const uint8_t gaze[4] = { NE, N, NW, N };
+    roboEyes.setCuriosity(ON);
+    roboEyes.setPosition(gaze[step]);
+    gThinkStep = step;
+  }
+  if (gThinkDirty || sweat != gThinkSweat) {
+    roboEyes.setSweat(sweat ? ON : OFF);
+    gThinkSweat = sweat;
+  }
+  gThinkDirty = false;
+}
+
 // ============================================================================
 //  SES: CALMA (Core 0) - amfi hep acik; bos kalinca amfiye veri yazilmaz
+//  xAmpMutex: playMonoRam, playPhrase, sfxPlay, playHmm. Her biri tum klip
+//  ve kendi flush'i boyunca tutar. Ic ice alma yok (tone/flush/ampWrite kilit almaz).
 // ============================================================================
+static void ampLock() {
+  if (xAmpMutex) xSemaphoreTake(xAmpMutex, portMAX_DELAY);
+}
+
+static void ampUnlock() {
+  if (xAmpMutex) xSemaphoreGive(xAmpMutex);
+}
+
 static void ampWriteStereo(const int16_t *st, size_t frames) {
   if (!gAmpOk) return;
   ampI2S.write((const uint8_t *)st, frames * 4);
@@ -658,23 +724,91 @@ static inline int16_t applyVol(int32_t s) {
   return (int16_t)s;
 }
 
+// Dudak: oynatici yazar, UI okur. 32 bit volatile, kilit yok.
+// seq en son yazilir; UI due'u gecmis en buyuk seq'i alir.
+static volatile uint32_t gLipDue[LIP_RING];
+static volatile uint32_t gLipLvl[LIP_RING];   // 0..1000 = 0..1
+static volatile uint32_t gLipSeq[LIP_RING];
+static uint32_t gLipPub = 0;
+
+static void lipPublish(float level, uint32_t delayMs) {
+  if (level < 0.0f) level = 0.0f;
+  if (level > 1.0f) level = 1.0f;
+  uint32_t milli = (uint32_t)(level * 1000.0f + 0.5f);
+  if (milli > 1000u) milli = 1000u;
+  uint32_t seq = gLipPub + 1u;
+  uint32_t i = (seq - 1u) % (uint32_t)LIP_RING;
+  gLipLvl[i] = milli;
+  gLipDue[i] = millis() + delayMs;
+  gLipSeq[i] = seq;
+  gLipPub = seq;
+}
+
+// Kaynak orneklerden (ses seviyesi ONCESI). dB = 20*log10(rms/32768),
+// seviye = clamp((dB+40)/30, 0, 1).
+static void lipPublishRms(int64_t sq, size_t n) {
+  float level = 0.0f;
+  if (n > 0 && sq > 0) {
+    float rms = sqrtf((float)((double)sq / (double)n));
+    if (rms >= 1.0f) {
+      float db = 20.0f * log10f(rms / 32768.0f);
+      level = (db + 40.0f) / 30.0f;
+      if (level < 0.0f) level = 0.0f;
+      if (level > 1.0f) level = 1.0f;
+    }
+  }
+  lipPublish(level, LIP_GECIKME_MS);
+}
+
+static float lipRead(uint32_t now) {
+  uint32_t bestSeq = 0;
+  uint32_t bestLvl = 0;
+  bool any = false;
+  for (int i = 0; i < LIP_RING; i++) {
+    uint32_t seq = gLipSeq[i];
+    if (seq == 0) continue;
+    uint32_t due = gLipDue[i];
+    uint32_t lvl = gLipLvl[i];
+    if ((int32_t)(now - due) < 0) continue;
+    if (!any || (int32_t)(seq - bestSeq) > 0) {
+      any = true;
+      bestSeq = seq;
+      bestLvl = lvl;
+    }
+  }
+  if (!any) return 0.0f;
+  return (float)bestLvl / 1000.0f;
+}
+
+static int16_t flashS16(const uint8_t *p, size_t sampleIndex) {
+  size_t o = sampleIndex * 2;
+  return (int16_t)((uint16_t)p[o] | ((uint16_t)p[o + 1] << 8));
+}
+
 // mono RAM verisi (kopru sesi); ses seviyesi uygulanir
 static void playMonoRam(const int16_t *pcm, size_t samples) {
   if (!gAmpOk) return;
+  ampLock();
   int16_t st[512];
   size_t i = 0;
   while (i < samples) {
     size_t n = samples - i;
     if (n > 256) n = 256;
+    int64_t sq = 0;
     for (size_t k = 0; k < n; k++) {
-      int16_t v = applyVol(pcm[i + k]);
+      int32_t raw = pcm[i + k];
+      sq += (int64_t)raw * (int64_t)raw;
+      int16_t v = applyVol(raw);
       st[2 * k] = v;
       st[2 * k + 1] = v;
     }
     ampWriteStereo(st, n);
+    lipPublishRms(sq, n);
     i += n;
   }
+  lipPublish(0.0f, LIP_GECIKME_MS + 16);   // son dilim (16 ms) kapani 0 ezmesin
   flushAmpSilence(80);
+  ampUnlock();
 }
 
 // flash'taki hazir cumle (bayt dizisi, little-endian int16)
@@ -685,14 +819,16 @@ static void playPhrase(int idx) {
   if (!gAmpOk || idx < 0 || idx >= PHRASE_COUNT) return;
   const uint8_t *p = PHRASES[idx].data;
   size_t samples = PHRASES[idx].len / 2;
+  ampLock();
   int16_t st[512];
   size_t i = 0;
   while (i < samples) {
     size_t n = samples - i;
     if (n > 256) n = 256;
+    int64_t sq = 0;
     for (size_t k = 0; k < n; k++) {
-      size_t o = (i + k) * 2;
-      int32_t s = (int16_t)((uint16_t)p[o] | ((uint16_t)p[o + 1] << 8));
+      int32_t s = flashS16(p, i + k);
+      sq += (int64_t)s * (int64_t)s;
       s = s * gSes / PHRASE_REF_SES;
       if (s > 32767) s = 32767;
       if (s < -32768) s = -32768;
@@ -701,9 +837,12 @@ static void playPhrase(int idx) {
       st[2 * k + 1] = v;
     }
     ampWriteStereo(st, n);
+    lipPublishRms(sq, n);
     i += n;
   }
+  lipPublish(0.0f, LIP_GECIKME_MS + 16);   // son dilim (16 ms) kapani 0 ezmesin
   flushAmpSilence(80);
+  ampUnlock();
 }
 
 // ses efekti: f0 -> f1 suprulen sinus parcasi
@@ -736,8 +875,10 @@ static void silenceSeg(int ms) {
 
 static void sfxPlay(uint8_t id) {
   if (!gAmpOk) return;
+  ampLock();
   float ph = 0.0f;
   const float A = 9000.0f;
+  int tail = 80;
   switch (id) {
     case SFX_TOUCH:                                  // bi-bip
       toneSeg(880, 880, 40, A, ph); silenceSeg(10); toneSeg(1320, 1320, 40, A, ph);
@@ -745,10 +886,10 @@ static void sfxPlay(uint8_t id) {
     case SFX_DIZZY:                                  // vuuu (inen ton)
       toneSeg(700, 200, 400, A, ph);
       break;
-    case SFX_REC_START:                              // tik
+    case SFX_REC_START:                              // tik (30 ms sessizlik, 80 degil)
       toneSeg(1800, 1800, 25, A, ph);
-      flushAmpSilence(30);
-      return;
+      tail = 30;
+      break;
     case SFX_SHORT_BEEP:                             // bip
       toneSeg(1000, 1000, 60, A, ph);
       break;
@@ -759,7 +900,62 @@ static void sfxPlay(uint8_t id) {
       toneSeg(523, 523, 90, A, ph); toneSeg(659, 659, 90, A, ph); toneSeg(784, 784, 130, A, ph);
       break;
   }
-  flushAmpSilence(80);
+  flushAmpSilence(tail);
+  ampUnlock();
+}
+
+// hmm.h: playPhrase ile ayni olcek (gSes/85, kirpma). Dudak yayinlamaz.
+// Kilit icinde durum bir daha bakilir; cevap bu sirada geldiyse klip calmaz.
+static int gHmmLast = -1;
+
+static void playHmm(uint32_t reqId) {
+  ampLock();
+  bool ok = gHmmAcik && gSes > 0 && gAmpOk && gState == ST_THINKING
+            && gActiveReqId == reqId && HMM_COUNT > 0;
+  if (ok) {
+    int idx = 0;
+    if (HMM_COUNT > 1) {
+      do {
+        idx = (int)(esp_random() % (uint32_t)HMM_COUNT);
+      } while (idx == gHmmLast);
+    }
+    gHmmLast = idx;
+    const uint8_t *p = HMM_SESLER[idx].data;
+    size_t samples = HMM_SESLER[idx].len / 2;
+    Serial.printf("[Hmm] klip %d\r\n", idx);
+    static int16_t st[512];             // yalniz bu gorev; 4 KB yigina binmesin
+    size_t i = 0;
+    while (i < samples) {
+      size_t n = samples - i;
+      if (n > 256) n = 256;
+      for (size_t k = 0; k < n; k++) {
+        int32_t s = flashS16(p, i + k);
+        s = s * gSes / PHRASE_REF_SES;
+        if (s > 32767) s = 32767;
+        if (s < -32768) s = -32768;
+        int16_t v = (int16_t)s;
+        st[2 * k] = v;
+        st[2 * k + 1] = v;
+      }
+      ampWriteStereo(st, n);
+      i += n;
+    }
+    flushAmpSilence(80);
+  }
+  ampUnlock();
+}
+
+// Net gorevi HTTP'de beklerken calar. Dusuk oncelik, ~4 KB yigin, Core 0.
+static void hmmTask(void *pv) {
+  (void)pv;
+  for (;;) {
+    uint32_t reqId = 0;
+    if (!qHmm || xQueueReceive(qHmm, &reqId, portMAX_DELAY) != pdTRUE) {
+      vTaskDelay(pdMS_TO_TICKS(50));
+      continue;
+    }
+    playHmm(reqId);
+  }
 }
 
 // ============================================================================
@@ -1457,10 +1653,136 @@ static void netTask(void *pv) {
 // ============================================================================
 //  UI (Core 1): ekran, sensorler, durum makinesi, seri komutlar
 // ============================================================================
+
+// Konusma yuzu (yazi kapali). Dudak seviyesi ~80 ms gecikmeli.
+static float gTalkSmooth = 0.0f;
+static bool gTalkOpen = false;
+static uint32_t gBlinkEnd = 0;
+static uint32_t gNextBlink = 0;
+
+static void talkFaceReset() {
+  gTalkSmooth = 0.0f;
+  gTalkOpen = false;
+  gBlinkEnd = 0;
+  gNextBlink = 0;
+}
+
+static void drawTalkFace(DuyguTipi emo, uint32_t now) {
+  if (!gOledOk) return;
+
+  float target = lipRead(now);
+  float k = (target > gTalkSmooth) ? 0.6f : 0.25f;   // saldiri / birakis
+  gTalkSmooth += (target - gTalkSmooth) * k;
+  if (gTalkSmooth < 0.0f) gTalkSmooth = 0.0f;
+  if (gTalkSmooth > 1.0f) gTalkSmooth = 1.0f;
+  float lv = gTalkSmooth;
+
+  if (gTalkOpen) {
+    if (lv < 0.05f) gTalkOpen = false;
+  } else if (lv > 0.10f) {
+    gTalkOpen = true;
+  }
+
+  if (gNextBlink == 0) gNextBlink = now + 2500u + (esp_random() % 2001u);
+  bool blinking = false;
+  if (gBlinkEnd != 0 && (int32_t)(now - gBlinkEnd) < 0) {
+    blinking = true;
+  } else {
+    gBlinkEnd = 0;
+    if ((int32_t)(now - gNextBlink) >= 0) {
+      gBlinkEnd = now + 120u;
+      gNextBlink = now + 2500u + (esp_random() % 2001u);
+      blinking = true;
+    }
+  }
+
+  display.clearDisplay();
+
+  const int ew = 30;
+  const int ehFull = 22;
+  const int exL = 22;
+  const int exR = 76;
+  int eh = blinking ? 3 : ehFull;
+  int ey = blinking ? (6 + (ehFull - 3) / 2) : 6;
+  int er = (eh < 8) ? 1 : 7;
+  display.fillRoundRect(exL, ey, ew, eh, er, SSD1306_WHITE);
+  display.fillRoundRect(exR, ey, ew, eh, er, SSD1306_WHITE);
+
+  if (!blinking && emo == DUYGU_MUTLU) {
+    // alt kapak: gozun altini siyaha boya
+    display.fillRoundRect(exL - 1, ey + 13, ew + 2, 14, 6, SSD1306_BLACK);
+    display.fillRoundRect(exR - 1, ey + 13, ew + 2, 14, 6, SSD1306_BLACK);
+  } else if (!blinking && emo == DUYGU_UZGUN) {
+    // dis ust koseler
+    display.fillTriangle(exL, ey, exL + 14, ey, exL, ey + 11, SSD1306_BLACK);
+    display.fillTriangle(exR + ew - 1, ey, exR + ew - 15, ey, exR + ew - 1, ey + 11, SSD1306_BLACK);
+  }
+
+  const int my = 47;
+  if (emo == DUYGU_SASKIN) {
+    int rad = 4 + (int)(lv * 8.0f + 0.5f);
+    if (rad > 12) rad = 12;
+    display.fillCircle(64, my, rad, SSD1306_WHITE);
+    int hole = rad - 3;
+    if (hole < 1) hole = 1;
+    display.fillCircle(64, my, hole, SSD1306_BLACK);
+  } else if (!gTalkOpen && emo == DUYGU_MUTLU) {
+    display.drawLine(46, 44, 56, 49, SSD1306_WHITE);
+    display.drawLine(56, 49, 72, 49, SSD1306_WHITE);
+    display.drawLine(72, 49, 82, 44, SSD1306_WHITE);
+    display.drawLine(46, 45, 56, 50, SSD1306_WHITE);
+    display.drawLine(56, 50, 72, 50, SSD1306_WHITE);
+    display.drawLine(72, 50, 82, 45, SSD1306_WHITE);
+  } else if (!gTalkOpen && emo == DUYGU_UZGUN) {
+    display.drawLine(46, 50, 56, 45, SSD1306_WHITE);
+    display.drawLine(56, 45, 72, 45, SSD1306_WHITE);
+    display.drawLine(72, 45, 82, 50, SSD1306_WHITE);
+    display.drawLine(46, 51, 56, 46, SSD1306_WHITE);
+    display.drawLine(56, 46, 72, 46, SSD1306_WHITE);
+    display.drawLine(72, 46, 82, 51, SSD1306_WHITE);
+  } else if (!gTalkOpen) {
+    display.fillRect(48, my - 1, 32, 3, SSD1306_WHITE);
+  } else {
+    int h = 3 + (int)(lv * 16.0f + 0.5f);
+    int w = 34 + (int)(lv * 8.0f + 0.5f);
+    int r = h / 2;
+    if (r < 1) r = 1;
+    display.fillRoundRect(64 - w / 2, my - h / 2, w, h, r, SSD1306_WHITE);
+  }
+  display.display();
+}
+
+// yazi ac: eski metin. yazi kapa: konusma yuzu. fresh: yeni cumle, agzi sifirla.
+static void showTalk(const char *text, DuyguTipi emo, uint32_t now, bool fresh) {
+  if (!gOledOk) return;
+  if (gKonusmaYazi) drawTalkScreen(text);
+  else {
+    if (fresh) talkFaceReset();
+    drawTalkFace(emo, now);
+  }
+}
+
+// THINKING 1800 ms olduysa bu istek icin bir kez hmm kuyruguna yaz.
+// Ayar kapali, ses 0 veya amfi yoksa slot harcanmaz; acilinca ayni istekte calar.
+static void maybeQueueHmm(uint32_t now, uint32_t entered) {
+  if (gState != ST_THINKING) return;
+  if ((now - entered) < HMM_GECIKME_MS) return;
+  if (!gHmmAcik || !gAmpOk || gSes <= 0 || !qHmm) return;
+  uint32_t rid = gActiveReqId;
+  static uint32_t queuedFor = 0;
+  static bool queued = false;
+  if (queued && queuedFor == rid) return;
+  if (xQueueSend(qHmm, &rid, 0) == pdTRUE) {
+    queued = true;
+    queuedFor = rid;
+  }
+}
+
 static void printHelp() {
   Serial.println("Komutlar: /ssid <ad> | /sifre <sifre> | /kopru <ip> | /baglan | /sor <metin> | /ses <0-100> | "
                  "/cevrimdisi | /cevrimici | /durum | /bulanik S H I | /sicaklik [C|sensor] | "
-                 "/yuz <ad> | /uyku <sn> | /mik <8-20> | /mikolc <1-6> | /unut | /yardim");
+                 "/yuz <ad> | /uyku <sn> | /mik <8-20> | /mikolc <1-6> | /unut | "
+                 "/hmm <ac|kapa> | /yazi <ac|kapa> | /yardim");
 }
 
 static void sendCmd(uint8_t type, uint8_t arg, uint32_t reqId, const char *text) {
@@ -1514,19 +1836,21 @@ static void printStatus(uint32_t now) {
   Serial.printf("[Durum] %s | M=%.1f E=%.1f S=%.0f H=%.2f I=%.0f | Kurallar: %s | T=%.1f C | Mod=%s%s\r\n",
                 stateName(gState), gLastM, gLastE, gLastS, gLastH, gLastI, rBuf, currentTempC(), mode,
                 gForceOffline ? " (zorunlu)" : "");
-  Serial.printf("[Durum] WiFi=%s IP=%s RSSI=%d | Kopru=%s openai=%s | ses=%d uyku=%d sn mik_shift=%d | Uptime=%lu sn\r\n",
+  Serial.printf("[Durum] WiFi=%s IP=%s RSSI=%d | Kopru=%s openai=%s | ses=%d uyku=%d sn mik_shift=%d hmm=%s yazi=%s | Uptime=%lu sn\r\n",
                 (WiFi.status() == WL_CONNECTED) ? "OK" : "YOK",
                 (WiFi.status() == WL_CONNECTED) ? WiFi.localIP().toString().c_str() : "-",
                 (WiFi.status() == WL_CONNECTED) ? WiFi.RSSI() : 0,
                 gBridgeOk ? "OK" : "YOK", gBridgeOpenai ? "var" : "yok", gSes, gUykuSn, gMicShift,
+                gHmmAcik ? "acik" : "kapali", gKonusmaYazi ? "acik" : "kapali",
                 (unsigned long)(now / 1000));
   Serial.printf("[Durum] OLED=%s MPU=%s Mik=%s Amfi=%s | PSRAM boy=%u bos=%u | Heap bos=%u (min %u)\r\n",
                 gOledOk ? "ok" : "yok", gMpuOk ? "ok" : "yok", gMicOk ? "ok" : "yok", gAmpOk ? "ok" : "yok",
                 (unsigned)ESP.getPsramSize(), (unsigned)ESP.getFreePsram(),
                 (unsigned)ESP.getFreeHeap(), (unsigned)ESP.getMinFreeHeap());
-  Serial.printf("[Durum] Yigin min bos (bayt): UI=%u Ag=%u\r\n",
+  Serial.printf("[Durum] Yigin min bos (bayt): UI=%u Ag=%u Hmm=%u\r\n",
                 gUiTask ? (unsigned)uxTaskGetStackHighWaterMark(gUiTask) : 0u,
-                gNetTask ? (unsigned)uxTaskGetStackHighWaterMark(gNetTask) : 0u);
+                gNetTask ? (unsigned)uxTaskGetStackHighWaterMark(gNetTask) : 0u,
+                gHmmTask ? (unsigned)uxTaskGetStackHighWaterMark(gHmmTask) : 0u);
 }
 
 static void uiTask(void *pv) {
@@ -1861,6 +2185,39 @@ static void uiTask(void *pv) {
             prefs.putInt("mik_shift", gMicShift);
             Serial.printf("Mikrofon azami kazanc: >> %d (kucuk sayi = daha yuksek tavan; kayit otomatik seviyelendirilir)\r\n", gMicShift);
           } else Serial.println("Kullanim: /mik <8-20> (azami kazanc; kayit otomatik seviyelendirilir)");
+        } else if (strncmp(line, "/hmm", 4) == 0 && (line[4] == ' ' || line[4] == '\0')) {
+          const char *arg = line + 4;
+          while (*arg == ' ') arg++;
+          if (strcmp(arg, "ac") == 0) {
+            gHmmAcik = true;
+            prefs.putBool("hmm", true);
+            Serial.printf("Hmm: acik\r\n");
+          } else if (strcmp(arg, "kapa") == 0) {
+            gHmmAcik = false;
+            prefs.putBool("hmm", false);
+            Serial.printf("Hmm: kapali\r\n");
+          } else {
+            Serial.printf("Kullanim: /hmm <ac|kapa>\r\n");
+          }
+        } else if (strncmp(line, "/yazi", 5) == 0 && (line[5] == ' ' || line[5] == '\0')) {
+          const char *arg = line + 5;
+          while (*arg == ' ') arg++;
+          if (strcmp(arg, "ac") == 0) {
+            gKonusmaYazi = true;
+            prefs.putBool("yazi", true);
+            Serial.printf("Konusma yazisi: acik\r\n");
+            if (gState == ST_TALKING && !modOverlay) drawTalkScreen(talkScreenCopy);
+          } else if (strcmp(arg, "kapa") == 0) {
+            gKonusmaYazi = false;
+            prefs.putBool("yazi", false);
+            Serial.printf("Konusma yazisi: kapali\r\n");
+            if (gState == ST_TALKING && !modOverlay) {
+              talkFaceReset();
+              drawTalkFace(pendingEmotion, now);
+            }
+          } else {
+            Serial.printf("Kullanim: /yazi <ac|kapa>\r\n");
+          }
         } else if (strcmp(line, "/unut") == 0) {
           char id[9];
           oturumUret(id);
@@ -1901,7 +2258,7 @@ static void uiTask(void *pv) {
         stateEnterMs = now;
         modOverlay = false;
         if (gState != ST_TALKING) logStateTransition(ST_TALKING, gLastM, gLastE);
-        drawTalkScreen(talkScreenCopy);
+        showTalk(talkScreenCopy, pendingEmotion, now, true);
       } else if (ev.type == EVT_TALK_DONE && gState == ST_TALKING) {
         stateEnterMs = now;
         lastInteractMs = now;
@@ -1921,7 +2278,7 @@ static void uiTask(void *pv) {
     // 7) Durum zamanlayicilari
     if (modOverlay && (now - modStartMs >= MOD_INFO_MS)) {
       modOverlay = false;
-      if (gState == ST_TALKING) drawTalkScreen(talkScreenCopy);
+      if (gState == ST_TALKING) showTalk(talkScreenCopy, pendingEmotion, now, false);
       else if (gOledOk) applyFaceForState(gState, gLastM, gLastE);
     }
 
@@ -1944,7 +2301,7 @@ static void uiTask(void *pv) {
       modOverlay = false;
       Serial.println("  [UI] THINKING 25 sn emniyet siniri -> cevrimdisi cumle.");
       logStateTransition(ST_TALKING, gLastM, gLastE);
-      drawTalkScreen(talkScreenCopy);
+      showTalk(talkScreenCopy, pendingEmotion, now, true);
       sendCmd(CMD_PLAY_PHRASE, (uint8_t)idx, gActiveReqId, NULL);
     } else if (gState == ST_TALKING && (now - stateEnterMs >= TALK_SAFETY_MS)) {
       stateEnterMs = now;
@@ -1993,11 +2350,21 @@ static void uiTask(void *pv) {
       if (gState == ST_IDLE && !modOverlay && gOledOk) applyIdleMood(mOut, eOut);
     }
 
-    // 9) Ekran (~25 FPS); TALKING ve MOD sirasinda RoboEyes cizmez
-    if (gOledOk && !modOverlay && gState != ST_TALKING && (now - lastFrameMs) >= 40) {
+    // Hmm: bu istekte bir kez, THINKING 1800 ms surduyse
+    if (gState == ST_THINKING) maybeQueueHmm(now, stateEnterMs);
+
+    // 9) Ekran (~25 FPS). TALKING + yazi kapali: konusma yuzu.
+    //    yazi acik: metin durur, RoboEyes cizmez. MOD varken cizim yok.
+    if (gOledOk && !modOverlay && (now - lastFrameMs) >= 40) {
       lastFrameMs = now;
-      roboEyes.update();
+      if (gState == ST_TALKING) {
+        if (!gKonusmaYazi) drawTalkFace(pendingEmotion, now);
+      } else {
+        if (gState == ST_THINKING) thinkingFaceTick(now, stateEnterMs);
+        roboEyes.update();
+      }
     }
+    if (gState != ST_THINKING) thinkingAnimClear();
 
     vTaskDelay(pdMS_TO_TICKS(20));
   }
@@ -2038,8 +2405,10 @@ void setup() {
 
   xTextMutex = xSemaphoreCreateMutex();
   xFuzzyMutex = xSemaphoreCreateMutex();
+  xAmpMutex = xSemaphoreCreateMutex();
   qCmd = xQueueCreate(6, sizeof(NetCmd));
   qEvt = xQueueCreate(8, sizeof(NetEvt));
+  qHmm = xQueueCreate(1, sizeof(uint32_t));
 
   // Kalici ayarlar
   prefs.begin("pitircik", false);
@@ -2048,6 +2417,8 @@ void setup() {
   prefs.getString("kopru_ip", "").toCharArray(gKopruIp, sizeof(gKopruIp));
   gKopruPort = (uint16_t)prefs.getInt("kopru_port", 5000);
   gSes = constrain(prefs.getInt("ses", 50), 0, 100);
+  gHmmAcik = prefs.getBool("hmm", true);
+  gKonusmaYazi = prefs.getBool("yazi", false);
   gUykuSn = constrain(prefs.getInt("uyku_sn", 60), 3, 3600);
   gMicShift = constrain(prefs.getInt("mik_shift", 14), 8, 20);
 
@@ -2081,6 +2452,8 @@ void setup() {
 
   xTaskCreatePinnedToCore(uiTask, "uiTask", 8192, NULL, 2, &gUiTask, 1);
   xTaskCreatePinnedToCore(netTask, "netTask", 16384, NULL, 1, &gNetTask, 0);
+  // UI (2) altinda. Net HTTP'de blokluyken klip calar.
+  xTaskCreatePinnedToCore(hmmTask, "hmmTask", 4096, NULL, 1, &gHmmTask, 0);
 }
 
 void loop() {
