@@ -21,6 +21,7 @@ import unicodedata
 import uuid
 import wave
 from collections import OrderedDict
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 
 import numpy as np
@@ -222,15 +223,68 @@ def _edge_tts_pcm16k(metin: str):
             return None
 
 
+_CUMLE_SONU = re.compile(r"(?<=[.!?…])\s+")
+
+
+def cumlelere_bol(metin: str) -> list:
+    """Cevabı cümlelere böler; 12 karakterden kısa parçaları ("Merhaba!") sonrakiyle birleştirir."""
+    sonuc, tampon = [], ""
+    for parca in _CUMLE_SONU.split(metin.strip()):
+        tampon = f"{tampon} {parca.strip()}".strip()
+        if len(tampon) >= 12:
+            sonuc.append(tampon)
+            tampon = ""
+    if tampon:
+        if sonuc:
+            sonuc[-1] += " " + tampon
+        else:
+            sonuc.append(tampon)
+    return sonuc
+
+
+def _gecici_hata(exc) -> bool:
+    ad = type(exc).__name__
+    return "Timeout" in ad or "Connection" in ad
+
+
+def _openai_tts_16k(client, cumle: str) -> np.ndarray:
+    """Tek cümle OpenAI TTS -> 16 kHz int16 (henüz işlenmemiş). Zaman aşımı/bağlantı hatasında bir kez daha dener."""
+    for deneme in range(2):
+        try:
+            r = client.audio.speech.create(
+                model=ayarlar.TTS_MODEL, voice=ayarlar.TTS_SES, input=cumle,
+                instructions=ayarlar.TTS_TALIMAT, speed=ayarlar.TTS_HIZ, response_format="pcm",
+                timeout=ayarlar.TTS_ZAMAN_ASIMI)
+            ham = r.content if hasattr(r, "content") else r.read()
+            return resample_24k_to_16k(ham)
+        except Exception as e:  # noqa: BLE001
+            if deneme == 0 and _gecici_hata(e):
+                log(f"  [TTS] {type(e).__name__} -> bir kez daha deneniyor")
+                continue
+            raise
+
+
+def tts_cumleleri(metin: str, client):
+    """OpenAI TTS'i cümle cümle PARALEL çalıştırır; her cümleyi köprü ses işlemesinden geçirip SIRAYLA verir.
+    İlk cümle hazır olur olmaz verilir (sonrakiler arkada üretilmeye devam eder). Hata olursa istisna fırlatır."""
+    cumleler = cumlelere_bol(metin) or [metin]
+    bosluk = bytes(2 * ayarlar.SAMPLE_RATE_ESP * ayarlar.TTS_CUMLE_ARASI_MS // 1000)
+    ex = ThreadPoolExecutor(max_workers=len(cumleler))
+    try:
+        isler = [ex.submit(_openai_tts_16k, client, c) for c in cumleler]
+        for i, gorev in enumerate(isler):
+            pcm = postprocess_pcm16k(gorev.result(), ayarlar.NORMALIZE_TARGET_DBFS)
+            if pcm:
+                yield (bosluk + pcm) if i else pcm
+    finally:
+        ex.shutdown(wait=False, cancel_futures=True)
+
+
 def tts_uret(metin: str, client):
     """(pcm16k_bytes, kaynak) döner; hiçbiri çalışmazsa (b'', 'yok')."""
     if client is not None:
         try:
-            r = client.audio.speech.create(
-                model=ayarlar.TTS_MODEL, voice=ayarlar.TTS_SES, input=metin,
-                instructions=ayarlar.TTS_TALIMAT, speed=ayarlar.TTS_HIZ, response_format="pcm")
-            ham = r.content if hasattr(r, "content") else r.read()
-            pcm = postprocess_pcm16k(resample_24k_to_16k(ham), ayarlar.NORMALIZE_TARGET_DBFS)
+            pcm = b"".join(tts_cumleleri(metin, client))
             if pcm:
                 return pcm, "openai"
         except Exception as e:  # noqa: BLE001
@@ -303,7 +357,8 @@ def llm_cagri(client, soru: str, m: int, e: int, sicaklik):
     ]
     son_hata = None
     for model in list(_llm_modeller):
-        sec = _llm_secenek_onbellek.get(model) or {"rf": "schema", "tok": "max_completion_tokens", "reasoning": "minimal"}
+        sec = _llm_secenek_onbellek.get(model) or {"rf": "schema", "tok": "max_completion_tokens",
+                                                    "reasoning": ayarlar.LLM_AKIL_SIRASI[0]}
         sec = dict(sec)
         for _deneme in range(8):
             kw = {"model": model, "messages": mesajlar}
@@ -330,8 +385,10 @@ def llm_cagri(client, soru: str, m: int, e: int, sicaklik):
                         sec["rf"] = "json_object"
                         continue
                     break
-                if "reasoning" in s:
-                    sec["reasoning"] = "low" if sec["reasoning"] == "minimal" else None
+                if "reasoning" in s and sec["reasoning"] is not None:
+                    sira = ayarlar.LLM_AKIL_SIRASI
+                    i = sira.index(sec["reasoning"]) if sec["reasoning"] in sira else len(sira) - 2
+                    sec["reasoning"] = sira[i + 1] if i + 1 < len(sira) else None
                     continue
                 if "max_completion_tokens" in s and sec["tok"] == "max_completion_tokens":
                     sec["tok"] = "max_tokens"

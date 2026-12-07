@@ -48,9 +48,10 @@ def sine24k(sure=1.0, f=440.0, genlik=12000, bas_sessiz=0.4, son_sessiz=0.4):
 
 # --------------------------- sahte OpenAI ---------------------------------
 class SahteOpenAI:
-    def __init__(self, transcript="Bugün hava nasıl", tts_hata=False, llm_hata=None):
+    def __init__(self, transcript="Bugün hava nasıl", tts_hata=False, llm_hata=None, tts_zaman_asimi=0):
         self.transcript = transcript
         self.tts_hata = tts_hata
+        self.tts_zaman_asimi = tts_zaman_asimi     # ilk N TTS çağrısı zaman aşımı verir
         self.cagrilar = []
         self.llm_hata = llm_hata
         self.audio = SimpleNamespace(
@@ -75,8 +76,8 @@ class SahteOpenAI:
             raise Exception("Error code: 404 - model_not_found")
         if "temperature" in kw:
             raise Exception("temperature gonderilmemeli")
-        if kw.get("reasoning_effort") == "minimal":
-            raise Exception("Unsupported value: reasoning_effort 'minimal'")
+        if kw.get("reasoning_effort") in ("minimal", "none"):   # yedek sırasını (none -> low) sınamak için
+            raise Exception(f"Unsupported value: reasoning_effort '{kw['reasoning_effort']}'")
         if "max_tokens" in kw:
             raise Exception("Unsupported parameter: 'max_tokens'. Use 'max_completion_tokens'")
         cevap = {"cevap": "Merhaba, ben Pıtırcık! Bugün hava güzel görünüyor, ders çalışmak için harika bir gün.",
@@ -85,11 +86,18 @@ class SahteOpenAI:
         return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content=json.dumps(cevap, ensure_ascii=False)))])
 
     def _tts(self, **kw):
-        self.cagrilar.append(("tts", kw["model"], kw["response_format"]))
+        self.cagrilar.append(("tts", kw["model"], kw["response_format"], kw["input"]))
         if self.tts_hata:
             raise Exception("tts hatasi")
-        assert kw["response_format"] == "pcm"
+        if self.tts_zaman_asimi > 0:
+            self.tts_zaman_asimi -= 1
+            raise APITimeoutError("Request timed out.")
+        assert kw["response_format"] == "pcm" and kw.get("timeout") == ayarlar.TTS_ZAMAN_ASIMI
         return SimpleNamespace(content=sine24k())
+
+
+class APITimeoutError(Exception):
+    """openai.APITimeoutError ile aynı adı taşır (köprü hata türünü adından tanır)."""
 
 
 def offline_testler():
@@ -173,6 +181,8 @@ def offline_testler():
     kontrol("LLM: max_completion_tokens=200", son.get("max_completion_tokens") == 200)
     kontrol("LLM: sistem talimatında M/E/sıcaklık", "mutluluk=72/100" in son["messages"][0]["content"] and "31 °C" in son["messages"][0]["content"])
     kontrol("LLM: json_schema", son["response_format"]["type"] == "json_schema")
+    kontrol("LLM: ilk deneme reasoning_effort=none", llm_cagrilari[0][2].get("reasoning_effort") == "none")
+    kontrol("LLM: 'none' desteklenmeyince 'low'a geçildi", son.get("reasoning_effort") == "low")
     kontrol("LLM: 2. çağrıdan itibaren seçenekler önbellekte (ilk istekten sonra yalnız 1 deneme)",
             len([x for x in llm_cagrilari if x[1] == "gpt-5-mini"]) < len(llm_cagrilari))
 
@@ -195,7 +205,46 @@ def offline_testler():
     r = c.post("/ask", data=pcm_ses, content_type="application/octet-stream")
     kontrol("/ask 1 karakter -> 'duyamadım'", r.get_json()["duygu"] == "saskin")
 
+    print("\n== cümle cümle paralel TTS ==")
+    kontrol("cümlelere bölme (kısa 'Merhaba!' sonrakiyle birleşir)",
+            K.cumlelere_bol("Merhaba! Bugün hava çok güzel. Ders çalışalım mı?")
+            == ["Merhaba! Bugün hava çok güzel.", "Ders çalışalım mı?"])
+    kontrol("tek cümle bölünmez", K.cumlelere_bol("PWM bir sinyal tekniğidir") == ["PWM bir sinyal tekniğidir"])
+    kontrol("kısa son parça öncekine eklenir",
+            K.cumlelere_bol("Bugün hava çok güzel görünüyor. Evet!") == ["Bugün hava çok güzel görünüyor. Evet!"])
+    kontrol("boş metin -> boş liste", K.cumlelere_bol("  ") == [])
+
+    class SiraSahte(SahteOpenAI):
+        def _tts(self, **kw):
+            self.cagrilar.append(("tts", kw["model"], kw["response_format"], kw["input"]))
+            ilk = kw["input"].startswith("Birinci")
+            time.sleep(0.35 if ilk else 0.3)            # ilk cümle daha geç bitse de önce verilmeli
+            return SimpleNamespace(content=np.full(24000, 1000 if ilk else 2000, "<i2").tobytes())
+
+    eski_pp = K.postprocess_pcm16k
+    K.postprocess_pcm16k = lambda x, hedef=None: np.asarray(x, "<i2").tobytes()   # içeriği bozmadan izle
+    try:
+        t = time.time()
+        parcalar = list(K.tts_cumleleri("Birinci cümle burada. İkinci cümle de burada!", SiraSahte()))
+        sure = time.time() - t
+    finally:
+        K.postprocess_pcm16k = eski_pp
+    bosluk_n = ayarlar.SAMPLE_RATE_ESP * ayarlar.TTS_CUMLE_ARASI_MS // 1000
+    if kontrol("2 cümle -> 2 parça", len(parcalar) == 2, f"{len(parcalar)} parça"):
+        p0, p1 = np.frombuffer(parcalar[0], "<i2"), np.frombuffer(parcalar[1], "<i2")
+        kontrol("sıra korunur (geç biten ilk cümle önce)", abs(np.median(p0) - 1000) < 5 and abs(np.median(p1[bosluk_n:]) - 2000) < 5)
+        kontrol(f"cümle arası {ayarlar.TTS_CUMLE_ARASI_MS} ms sessizlik", np.all(p1[:bosluk_n] == 0))
+    kontrol("cümleler paralel üretildi", sure < 0.6, f"{sure:.2f} sn (sırayla olsa ~0.65)")
+
+    s_tek = SahteOpenAI(tts_zaman_asimi=1)
+    _, kaynak = K.tts_uret("Tek cümlelik bir cevap bu.", s_tek)
+    kontrol("TTS zaman aşımı -> bir kez daha denendi, OpenAI sesi",
+            kaynak == "openai" and len([x for x in s_tek.cagrilar if x[0] == "tts"]) == 2)
+
     print("\n== Edge-TTS yedeği (gerçek) ==")
+    s_iki = SahteOpenAI(tts_zaman_asimi=2)
+    _, kaynak = K.tts_uret("Tek cümlelik bir cevap bu.", s_iki)
+    kontrol("iki kez zaman aşımı -> Edge-TTS yedeği", kaynak == "edge")
     sahte_tts_hata = SahteOpenAI(tts_hata=True)
     t = time.time()
     pcm_e, kaynak = K.tts_uret("Merhaba, ben Pıtırcık!", sahte_tts_hata)
