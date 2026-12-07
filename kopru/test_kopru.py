@@ -400,6 +400,162 @@ def offline_testler():
         K.postprocess_pcm16k = eski_pp
         K._edge_tts_pcm16k = eski_edge
 
+    print("\n== STT/LLM yedek istek ==")
+
+    class SttYedekSahte(SahteOpenAI):
+        """İlk transkripsiyon yavaş, ikincisi hemen döner. Her çağrının WAV'ını kaydeder."""
+
+        def __init__(self, ilk_uyku=0.0):
+            super().__init__()
+            self.ilk_uyku = ilk_uyku
+            self.wavlar = []
+            self._kilit = threading.Lock()
+            self._n = 0
+
+        def _stt(self, **kw):
+            dosya = kw["file"]
+            bas4 = dosya.read(4)
+            dosya.seek(0)
+            okunur = False
+            try:
+                with wave.open(dosya, "rb") as w:
+                    okunur = (getattr(dosya, "name", None) == "kayit.wav"
+                              and (w.getframerate(), w.getnchannels(), w.getsampwidth()) == (16000, 1, 2)
+                              and w.getnframes() > 0)
+            except Exception:
+                okunur = False
+            with self._kilit:
+                self._n += 1
+                sira = self._n
+                self.wavlar.append((bas4, okunur, id(dosya)))
+                self.cagrilar.append(("stt", kw["model"]))
+            if sira == 1 and self.ilk_uyku:
+                time.sleep(self.ilk_uyku)
+            return SimpleNamespace(text="merhaba robot")
+
+    class LlmYedekSahte(SahteOpenAI):
+        """İlk LLM çağrısı yavaş ya da hatalı, yedek çağrı ayrı davranır."""
+
+        def __init__(self, ilk_uyku=0.0, ilk_hata=False, yedek_hata=False,
+                     ilk_metin="Yavas cevap.", yedek_metin="Hizli yedek."):
+            super().__init__()
+            self.ilk_uyku = ilk_uyku
+            self.ilk_hata = ilk_hata
+            self.yedek_hata = yedek_hata
+            self.ilk_metin = ilk_metin
+            self.yedek_metin = yedek_metin
+            self._kilit = threading.Lock()
+            self._n = 0
+
+        def _llm(self, **kw):
+            with self._kilit:
+                self._n += 1
+                sira = self._n
+                self.cagrilar.append(("llm", kw["model"], dict(kw)))
+            if sira == 1:
+                if self.ilk_uyku:
+                    time.sleep(self.ilk_uyku)
+                if self.ilk_hata:
+                    raise Exception("ilk llm hatasi")
+                metin = self.ilk_metin
+            else:
+                if self.yedek_hata:
+                    raise Exception("yedek llm hatasi")
+                metin = self.yedek_metin
+            cevap = {"cevap": metin, "duygu": "mutlu", "ekran": "Tamam"}
+            return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(
+                content=json.dumps(cevap, ensure_ascii=False)))])
+
+    def _llm_say(s):
+        return len([x for x in s.cagrilar if x[0] == "llm"])
+
+    def _stt_say(s):
+        return len([x for x in s.cagrilar if x[0] == "stt"])
+
+    eski_stt_esik, eski_llm_esik = ayarlar.STT_YEDEK_SN, ayarlar.LLM_YEDEK_SN
+    eski_stt_mod, eski_llm_mod = list(K._stt_modeller), list(K._llm_modeller)
+    eski_onbellek = {k: dict(v) for k, v in K._llm_secenek_onbellek.items()}
+    eski_client = K._client
+    pcm_stt = b"\x01\x00" * 160
+    try:
+        ayarlar.STT_YEDEK_SN = 0.05
+        ayarlar.LLM_YEDEK_SN = 0.05
+        K._stt_modeller = ["gpt-4o-mini-transcribe"]
+        K._llm_modeller = list(ayarlar.LLM_MODELLER)
+        K._llm_secenek_onbellek.clear()
+
+        s = SttYedekSahte(ilk_uyku=0.8)
+        t = time.time()
+        metin, _stt_model = K.stt_cagri(s, pcm_stt)
+        sure = time.time() - t
+        kontrol("yavaş STT yerine hızlı yedek",
+                metin == "merhaba robot" and sure < 0.45 and _stt_say(s) == 2,
+                f"{sure:.2f} sn, çağrı {_stt_say(s)}, metin={metin!r}")
+        kontrol("iki STT çağrısı da taze RIFF WAV aldı",
+                len(s.wavlar) == 2 and len({w[2] for w in s.wavlar}) == 2
+                and all(bas == b"RIFF" and ok for bas, ok, _dosya in s.wavlar),
+                str([(bas, ok) for bas, ok, _dosya in s.wavlar]))
+
+        s = SttYedekSahte()
+        metin, _stt_model = K.stt_cagri(s, pcm_stt)
+        kontrol("hızlı STT yedek istek açmaz",
+                metin == "merhaba robot" and _stt_say(s) == 1, f"çağrı {_stt_say(s)}")
+
+        K._llm_secenek_onbellek.clear()
+        s = LlmYedekSahte(ilk_uyku=1.0, ilk_metin="Yavas cevap.", yedek_metin="Hizli yedek.")
+        K._client = s
+        t = time.time()
+        r = c.post("/ask_text", json={"soru": "Yedek dene"})
+        sure = time.time() - t
+        j = r.get_json() or {}
+        kontrol("yavaş LLM yerine hızlı yedek (/ask_text 200, 2 çağrı)",
+                r.status_code == 200 and j.get("cevap") == "Hizli yedek." and _llm_say(s) == 2 and sure < 0.75,
+                f"HTTP {r.status_code}, {sure:.2f} sn, çağrı {_llm_say(s)}, cevap={j.get('cevap')!r}")
+
+        K._llm_secenek_onbellek.clear()
+        s = LlmYedekSahte(ilk_uyku=0.25, ilk_hata=True, yedek_metin="Yedek kurtardi.")
+        K._client = s
+        r = c.post("/ask_text", json={"soru": "Yedek dene"})
+        j = r.get_json() or {}
+        kontrol("LLM ilk istek eşikten sonra hata, yedek tamam -> 200",
+                r.status_code == 200 and j.get("cevap") == "Yedek kurtardi." and _llm_say(s) == 2,
+                f"HTTP {r.status_code}, çağrı {_llm_say(s)}, cevap={j.get('cevap')!r}")
+
+        K._llm_secenek_onbellek.clear()
+        s = LlmYedekSahte(ilk_uyku=0.2, ilk_hata=True, yedek_hata=True)
+        K._client = s
+        r = c.post("/ask_text", json={"soru": "Yedek dene"})
+        kontrol("LLM iki istek de hata -> 503",
+                r.status_code == 503 and (r.get_json() or {}).get("hata") == "openai hatasi" and _llm_say(s) == 2,
+                f"HTTP {r.status_code}, çağrı {_llm_say(s)}")
+
+        K._llm_secenek_onbellek.clear()
+        s = LlmYedekSahte(ilk_metin="Hizli cevap.")
+        K._client = s
+        r = c.post("/ask_text", json={"soru": "Yedek dene"})
+        j = r.get_json() or {}
+        kontrol("hızlı LLM yedek istek açmaz",
+                r.status_code == 200 and j.get("cevap") == "Hizli cevap." and _llm_say(s) == 1,
+                f"HTTP {r.status_code}, çağrı {_llm_say(s)}")
+
+        ayarlar.LLM_YEDEK_SN = 0
+        K._llm_secenek_onbellek.clear()
+        s = LlmYedekSahte(ilk_uyku=0.25, ilk_metin="Tek cevap.", yedek_metin="Olmamali.")
+        K._client = s
+        r = c.post("/ask_text", json={"soru": "Yedek dene"})
+        j = r.get_json() or {}
+        kontrol("LLM_YEDEK_SN=0 yedek açmaz",
+                r.status_code == 200 and j.get("cevap") == "Tek cevap." and _llm_say(s) == 1,
+                f"HTTP {r.status_code}, çağrı {_llm_say(s)}, cevap={j.get('cevap')!r}")
+    finally:
+        ayarlar.STT_YEDEK_SN = eski_stt_esik
+        ayarlar.LLM_YEDEK_SN = eski_llm_esik
+        K._stt_modeller = eski_stt_mod
+        K._llm_modeller = eski_llm_mod
+        K._llm_secenek_onbellek.clear()
+        K._llm_secenek_onbellek.update(eski_onbellek)
+        K._client = eski_client
+
     print("\n== Edge-TTS yedeği (gerçek) ==")
     s_iki = SahteOpenAI(tts_zaman_asimi=2)
     _, kaynak = K.tts_uret("Tek cümlelik bir cevap bu.", s_iki)
