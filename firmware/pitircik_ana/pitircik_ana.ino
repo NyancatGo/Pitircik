@@ -4,6 +4,7 @@
 // Wokwi sanal ikizinden tasindi; yapay zeka koprudedir, anahtar bu kartta YOKTUR.
 
 #include <Arduino.h>
+#include <esp_random.h>
 #include <Wire.h>
 #include <WiFi.h>
 #include <esp_wifi.h>
@@ -96,6 +97,8 @@ struct NetCmd {
   uint8_t  arg;          // sfx id / phrase idx
   uint32_t reqId;
   int16_t  m, e;
+  int16_t  s, i;         // S 0-10 dokunma, I 0-120 bosta sn (soru aninda)
+  float    h;            // H 0-2 sallama tepesi (soru aninda)
   int16_t  tempC;        // -999 = bilinmiyor
   char     text[256];
 };
@@ -148,6 +151,10 @@ static volatile int gOfflineIdx = 0;
 
 static volatile PitircikState gState = ST_IDLE;
 static volatile float gLastM = 50.0f, gLastE = 50.0f, gLastS = 0.0f, gLastH = 0.0f, gLastI = 0.0f;
+
+// Konusma hafizasi: 8 kucuk harf hex. UI (/unut) yazar, ag gorevi baslikta okur.
+static char gOturum[9] = "00000000";
+static portMUX_TYPE gOturumMux = portMUX_INITIALIZER_UNLOCKED;
 static volatile float gMpuTempC = NAN;
 static volatile float gTempOverrideC = NAN;
 static volatile uint16_t gFiredMask = 0;
@@ -867,13 +874,36 @@ static void makeOffline(Answer &a, const char *reason) {
   Serial.printf("[YZ] Cevap veren: Cevrimdisi (neden: %s)\r\n", reason);
 }
 
-static void addCommonHeaders(HTTPClient &http, int m, int e, int tempC) {
-  char h[24];
-  snprintf(h, sizeof(h), "M=%d;E=%d", m, e);
-  http.addHeader("X-Ruh-Hali", h);
+// Yeni kimlik yerel tamponda; gOturum'a kisa kritik bolgede kopyalanir.
+static void oturumUret(char *dst) {
+  snprintf(dst, 9, "%08x", (unsigned)esp_random());
+  dst[8] = '\0';
+}
+
+static void oturumYaz(const char *src) {
+  portENTER_CRITICAL(&gOturumMux);
+  strncpy(gOturum, src, 8);
+  gOturum[8] = '\0';
+  portEXIT_CRITICAL(&gOturumMux);
+}
+
+static void oturumOku(char *dst) {
+  portENTER_CRITICAL(&gOturumMux);
+  strncpy(dst, gOturum, 8);
+  dst[8] = '\0';
+  portEXIT_CRITICAL(&gOturumMux);
+}
+
+static void addCommonHeaders(HTTPClient &http, int m, int e, int s, float h, int i, int tempC) {
+  char oturum[9];
+  oturumOku(oturum);
+  http.addHeader("X-Oturum", oturum);
+  char hdr[48];
+  snprintf(hdr, sizeof(hdr), "M=%d;E=%d;S=%d;H=%.2f;I=%d", m, e, s, h, i);
+  http.addHeader("X-Ruh-Hali", hdr);
   if (tempC > -900) {
-    snprintf(h, sizeof(h), "%d", tempC);
-    http.addHeader("X-Sicaklik", h);
+    snprintf(hdr, sizeof(hdr), "%d", tempC);
+    http.addHeader("X-Sicaklik", hdr);
   }
 }
 
@@ -970,7 +1000,8 @@ static bool downloadSegment(const char *id, int n, size_t *gotBytes, bool *more)
 }
 
 // Kopruye soru gonder (ses ya da yazi). reasonOut: cevrimdisi nedeni.
-static void bridgeAsk(bool isAudio, const char *soru, size_t audioBytes, int m, int e, int tempC, Answer &a) {
+static void bridgeAsk(bool isAudio, const char *soru, size_t audioBytes,
+                      int m, int e, int s, float h, int i, int tempC, Answer &a) {
   if (gForceOffline) { makeOffline(a, "zorunlu cevrimdisi"); return; }
   if (WiFi.status() != WL_CONNECTED) { makeOffline(a, "Wi-Fi yok"); return; }
   if (!bridgeConfigured()) { makeOffline(a, "kopru IP girilmemis"); return; }
@@ -984,7 +1015,7 @@ static void bridgeAsk(bool isAudio, const char *soru, size_t audioBytes, int m, 
   http.setConnectTimeout(5000);
   http.setTimeout(25000);
   if (!http.begin(client, url)) { makeOffline(a, "http.begin hatasi"); return; }
-  addCommonHeaders(http, m, e, tempC);
+  addCommonHeaders(http, m, e, s, h, i, tempC);
   http.addHeader("X-Parcali", "1");
 
   uint32_t t0 = millis();
@@ -1307,7 +1338,7 @@ static void doRecord(const NetCmd &c) {
   }
   sendEvt(EVT_THINKING, 0, c.reqId);
   Answer a;
-  bridgeAsk(true, NULL, count * 2, c.m, c.e, c.tempC, a);
+  bridgeAsk(true, NULL, count * 2, c.m, c.e, c.s, c.h, c.i, c.tempC, a);
   speakAnswer(a, c.reqId);
 }
 
@@ -1333,7 +1364,7 @@ static void doMicOlc(const NetCmd &c) {
 
 static void doAskText(const NetCmd &c) {
   Answer a;
-  bridgeAsk(false, c.text, 0, c.m, c.e, c.tempC, a);
+  bridgeAsk(false, c.text, 0, c.m, c.e, c.s, c.h, c.i, c.tempC, a);
   speakAnswer(a, c.reqId);
 }
 
@@ -1429,7 +1460,7 @@ static void netTask(void *pv) {
 static void printHelp() {
   Serial.println("Komutlar: /ssid <ad> | /sifre <sifre> | /kopru <ip> | /baglan | /sor <metin> | /ses <0-100> | "
                  "/cevrimdisi | /cevrimici | /durum | /bulanik S H I | /sicaklik [C|sensor] | "
-                 "/yuz <ad> | /uyku <sn> | /mik <8-20> | /mikolc <1-6> | /yardim");
+                 "/yuz <ad> | /uyku <sn> | /mik <8-20> | /mikolc <1-6> | /unut | /yardim");
 }
 
 static void sendCmd(uint8_t type, uint8_t arg, uint32_t reqId, const char *text) {
@@ -1440,6 +1471,19 @@ static void sendCmd(uint8_t type, uint8_t arg, uint32_t reqId, const char *text)
   c.reqId = reqId;
   c.m = (int16_t)lroundf(gLastM);
   c.e = (int16_t)lroundf(gLastE);
+  // S, H, I soru basladigi andaki deger (M/E ile ayni an)
+  int s = (int)lroundf(gLastS);
+  if (s < 0) s = 0;
+  if (s > 10) s = 10;
+  c.s = (int16_t)s;
+  float h = gLastH;
+  if (h < 0.0f) h = 0.0f;
+  if (h > 2.0f) h = 2.0f;
+  c.h = h;
+  int idle = (int)lroundf(gLastI);
+  if (idle < 0) idle = 0;
+  if (idle > 120) idle = 120;
+  c.i = (int16_t)idle;
   float t = currentTempC();
   c.tempC = isnan(t) ? -999 : (int16_t)lroundf(t);
   if (text) { strncpy(c.text, text, sizeof(c.text) - 1); c.text[sizeof(c.text) - 1] = '\0'; }
@@ -1817,6 +1861,11 @@ static void uiTask(void *pv) {
             prefs.putInt("mik_shift", gMicShift);
             Serial.printf("Mikrofon azami kazanc: >> %d (kucuk sayi = daha yuksek tavan; kayit otomatik seviyelendirilir)\r\n", gMicShift);
           } else Serial.println("Kullanim: /mik <8-20> (azami kazanc; kayit otomatik seviyelendirilir)");
+        } else if (strcmp(line, "/unut") == 0) {
+          char id[9];
+          oturumUret(id);
+          oturumYaz(id);
+          Serial.printf("[Hafiza] yeni oturum %s (konusma hafizasi sifirlandi)\r\n", id);
         } else if (strcmp(line, "/yardim") == 0) {
           printHelp();
         } else {
@@ -1980,6 +2029,12 @@ void setup() {
   while (!Serial && (millis() - t0) < 2000) delay(10);
   Serial.println();
   Serial.println("Pitircik aciliyor...");
+  {
+    char id[9];
+    oturumUret(id);
+    oturumYaz(id);
+    Serial.printf("[Hafiza] oturum %s\r\n", id);
+  }
 
   xTextMutex = xSemaphoreCreateMutex();
   xFuzzyMutex = xSemaphoreCreateMutex();
