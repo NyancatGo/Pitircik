@@ -21,7 +21,7 @@ import unicodedata
 import uuid
 import wave
 from collections import OrderedDict
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from datetime import datetime
 
 import numpy as np
@@ -226,12 +226,15 @@ def _edge_tts_pcm16k(metin: str):
 _CUMLE_SONU = re.compile(r"(?<=[.!?…])\s+")
 
 
-def cumlelere_bol(metin: str) -> list:
-    """Cevabı cümlelere böler; 12 karakterden kısa parçaları ("Merhaba!") sonrakiyle birleştirir."""
+def cumlelere_bol(metin: str, ilk_min: int = 12) -> list:
+    """Cevabı cümlelere böler.
+    İlk parça `ilk_min` karakterden kısaysa sonrakiyle birleşir (varsayılan 12: eski davranış).
+    Sonraki parçalar 12 karakter kuralına uyar; kısa kuyruk son cümleye eklenir."""
     sonuc, tampon = [], ""
     for parca in _CUMLE_SONU.split(metin.strip()):
         tampon = f"{tampon} {parca.strip()}".strip()
-        if len(tampon) >= 12:
+        esik = ilk_min if not sonuc else 12
+        if len(tampon) >= esik:
             sonuc.append(tampon)
             tampon = ""
     if tampon:
@@ -267,13 +270,44 @@ def _openai_tts_16k(client, cumle: str) -> np.ndarray:
 def tts_cumleleri(cumleler: list, client, bosluk_ms: int = ayarlar.TTS_CUMLE_ARASI_MS):
     """OpenAI TTS'i cümle cümle PARALEL çalıştırır; her cümleyi köprü ses işlemesinden geçirip SIRAYLA verir.
     İlk cümle hazır olur olmaz verilir (sonrakiler arkada üretilmeye devam eder). Hata olursa istisna fırlatır.
+    TTS_YEDEK_ISTEK açıksa eşiği aşan cümleye bir yedek istek açılır; ilk başarıyla biten kullanılır.
     bosluk_ms: 2. cümleden itibaren başa eklenen sessizlik."""
+
+    def ilk_basarili(gorevler):
+        """İlk başarıyla bitenin sonucu. Biri hata verirse diğeri beklenir; ikisi de hata verirse yeniden fırlatılır.
+        Kaybeden istek beklenmez."""
+        if len(gorevler) == 1:
+            return gorevler[0].result()
+        bekleyen = set(gorevler)
+        hata = None
+        while bekleyen:
+            biten, bekleyen = wait(bekleyen, return_when=FIRST_COMPLETED)
+            for g in biten:
+                try:
+                    return g.result()
+                except Exception as e:  # noqa: BLE001
+                    hata = e
+        raise hata
+
     bosluk = bytes(2 * ayarlar.SAMPLE_RATE_ESP * bosluk_ms // 1000)
-    ex = ThreadPoolExecutor(max_workers=max(1, len(cumleler)))
+    ex = ThreadPoolExecutor(max_workers=max(1, 2 * len(cumleler)))
     try:
-        isler = [ex.submit(_openai_tts_16k, client, c) for c in cumleler]
-        for i, gorev in enumerate(isler):
-            pcm = postprocess_pcm16k(gorev.result(), ayarlar.NORMALIZE_TARGET_DBFS)
+        baslar, isler = [], []
+        for cumle in cumleler:
+            baslar.append(time.time())
+            isler.append(ex.submit(_openai_tts_16k, client, cumle))
+        for i, (cumle, gorev, bas) in enumerate(zip(cumleler, isler, baslar)):
+            adaylar = [gorev]
+            if ayarlar.TTS_YEDEK_ISTEK and not gorev.done():
+                esik = ayarlar.TTS_YEDEK_TABAN_SN + ayarlar.TTS_YEDEK_KARAKTER_SN * len(cumle)
+                kalan = esik - (time.time() - bas)
+                if kalan > 0:
+                    wait([gorev], timeout=kalan)
+                if not gorev.done():
+                    gecen = time.time() - bas
+                    log(f"  [TTS] cumle {i + 1} yavas ({gecen:.1f} sn) -> yedek istek")
+                    adaylar.append(ex.submit(_openai_tts_16k, client, cumle))
+            pcm = postprocess_pcm16k(ilk_basarili(adaylar), ayarlar.NORMALIZE_TARGET_DBFS)
             if pcm:
                 yield (bosluk + pcm) if i else pcm
     finally:
@@ -580,7 +614,8 @@ def isle(duyulan: str, stt_s: float, stt_model, m, e, sic, t0: float, parcali: b
     b = {"duyulan": duyulan, "cevap": cevap, "duygu": duygu, "ekran": ekran, "stt_s": stt_s, "llm_s": llm_s,
          "stt_model": stt_model, "llm_model": llm_model, "t0": t0}
     if parcali:
-        cumleler = cumlelere_bol(cevap) or [cevap]
+        # Yalnızca parçalı yol: kısa ilk cümle ("Merhaba!") tek başına kalsın. Eski yol varsayılan 12'yi kullanır.
+        cumleler = cumlelere_bol(cevap, ilk_min=ayarlar.ILK_PARCA_MIN_KR) or [cevap]
         kayit = SesParcalari(len(cumleler))
         kimlik = cache_ekle(kayit)
         threading.Thread(target=_parcali_ses_uret, args=(kayit, cumleler, b), daemon=True).start()
