@@ -1,0 +1,5 @@
+*.log
+kayitlar/
+__pycache__/
+*.pyc
+.venv/

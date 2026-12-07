@@ -1,0 +1,606 @@
+# -*- coding: utf-8 -*-
+"""
+Pıtırcık köprüsü (laptop, Python/Flask).
+
+ESP32'den gelen ses/yazıyı OpenAI'ye gönderir; cevabı (yazı + duygu + ekran metni + 16 kHz PCM ses) geri verir.
+API anahtarı YALNIZCA OPENAI_API_KEY ortam değişkeninden okunur; hiçbir yere yazılmaz.
+"""
+import asyncio
+import io
+import json
+import os
+import re
+import shutil
+import socket
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import unicodedata
+import uuid
+import wave
+from collections import OrderedDict
+from datetime import datetime
+
+import numpy as np
+from flask import Flask, jsonify, request, Response
+from scipy.ndimage import maximum_filter1d, uniform_filter1d
+from scipy.signal import butter, resample_poly, sosfiltfilt
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import ayarlar  # noqa: E402
+
+app = Flask(__name__)
+app.config["MAX_CONTENT_LENGTH"] = ayarlar.MAX_CONTENT_LENGTH
+
+# --------------------------------------------------------------------------
+# Durum
+# --------------------------------------------------------------------------
+_client = None                      # OpenAI istemcisi (anahtar yoksa None)
+_stt_modeller = list(ayarlar.STT_MODELLER)
+_llm_modeller = list(ayarlar.LLM_MODELLER)
+_llm_secenek_onbellek = {}          # model -> çalışan parametre seçenekleri
+_audio_cache = OrderedDict()
+_audio_lock = threading.Lock()
+_sayac_lock = threading.Lock()
+_log_lock = threading.Lock()
+
+
+def log(msg: str):
+    print(msg, flush=True)
+
+
+def guvenli_metin(s) -> str:
+    """Hata mesajlarında anahtar sızmasın."""
+    s = str(s)
+    s = re.sub(r"sk-[A-Za-z0-9_\-\*\.]+", "sk-***", s)
+    return s[:300]
+
+
+# --------------------------------------------------------------------------
+# Ekran metni temizleme (4 satır x 21 karakter, ASCII)
+# --------------------------------------------------------------------------
+_TR_HARITA = {
+    "ğ": "g", "Ğ": "G", "ş": "s", "Ş": "S", "ı": "i", "İ": "I",
+    "ö": "o", "Ö": "O", "ü": "u", "Ü": "U", "ç": "c", "Ç": "C",
+    "’": "'", "‘": "'", "“": '"', "”": '"', "–": "-", "—": "-", "…": "...",
+}
+
+
+def ekran_temizle(metin: str) -> str:
+    if not metin:
+        return ""
+    for k, v in _TR_HARITA.items():
+        metin = metin.replace(k, v)
+    metin = unicodedata.normalize("NFKD", metin)
+    metin = "".join(ch for ch in metin if ord(ch) < 128 and (ch >= " " or ch in "\n\t"))
+    kelimeler = metin.split()          # tüm boşluk/satır sonları tek boşluğa iner
+    satirlar = []
+    mevcut = ""
+    for kel in kelimeler:
+        while len(kel) > 21:           # tek kelime 21'den uzunsa böl
+            if mevcut:
+                satirlar.append(mevcut)
+                mevcut = ""
+            satirlar.append(kel[:21])
+            kel = kel[21:]
+        if not kel:
+            continue
+        if not mevcut:
+            mevcut = kel
+        elif len(mevcut) + 1 + len(kel) <= 21:
+            mevcut += " " + kel
+        else:
+            satirlar.append(mevcut)
+            mevcut = kel
+    if mevcut:
+        satirlar.append(mevcut)
+    if len(satirlar) > 4:
+        satirlar = satirlar[:4]
+        son = satirlar[3]
+        satirlar[3] = (son + "..") if len(son) + 2 <= 21 else (son[:19] + "..")
+    return "\n".join(satirlar)
+
+
+# --------------------------------------------------------------------------
+# Ses işleme
+# --------------------------------------------------------------------------
+def pcm16k_to_wav_bytes(pcm_bytes: bytes) -> io.BytesIO:
+    buf = io.BytesIO()
+    with wave.open(buf, "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(ayarlar.SAMPLE_RATE_ESP)
+        w.writeframes(pcm_bytes)
+    buf.seek(0)
+    buf.name = "kayit.wav"
+    return buf
+
+
+def resample_24k_to_16k(pcm24k: bytes) -> np.ndarray:
+    if len(pcm24k) % 2:
+        pcm24k = pcm24k[:-1]
+    x = np.frombuffer(pcm24k, dtype="<i2").astype(np.float32)
+    if x.size == 0:
+        return np.zeros(0, dtype=np.int16)
+    y = resample_poly(x, 2, 3)
+    return np.clip(np.round(y), -32768, 32767).astype(np.int16)
+
+
+def _peaking_eq_sos(sr: int, f0: float, q: float, gain_db: float) -> np.ndarray:
+    """Biquad peaking EQ SOS dizisi (Audio EQ Cookbook)."""
+    A = 10.0 ** (gain_db / 40.0)
+    w0 = 2.0 * np.pi * f0 / sr
+    alpha = np.sin(w0) / (2.0 * q)
+    cw0 = np.cos(w0)
+    b0 = 1.0 + alpha * A
+    b1 = -2.0 * cw0
+    b2 = 1.0 - alpha * A
+    a0 = 1.0 + alpha / A
+    a1 = -2.0 * cw0
+    a2 = 1.0 - alpha / A
+    return np.array([[b0 / a0, b1 / a0, b2 / a0, 1.0, a1 / a0, a2 / a0]], dtype=np.float64)
+
+
+def postprocess_pcm16k(samples: np.ndarray, target_dbfs: float = ayarlar.NORMALIZE_TARGET_DBFS) -> bytes:
+    x = np.asarray(samples).astype(np.float32)
+    if x.size == 0:
+        return b""
+    sr = ayarlar.SAMPLE_RATE_ESP
+    frame = sr // 100                              # 10 ms
+    n_frames = max(1, x.size // frame)
+    esik = 32768.0 * (10.0 ** (ayarlar.SILENCE_THRESHOLD_DBFS / 20.0))
+    aktif = []
+    for i in range(n_frames):
+        parca = x[i * frame:(i + 1) * frame] if i < n_frames - 1 else x[i * frame:]
+        rms = float(np.sqrt(np.mean(parca * parca))) if parca.size else 0.0
+        if rms > esik:
+            aktif.append(i)
+    if aktif:
+        pad = int(sr * ayarlar.SILENCE_PAD_MS / 1000)
+        bas = max(0, aktif[0] * frame - pad)
+        son = min(x.size, (aktif[-1] + 1) * frame + pad)
+        x = x[bas:son]
+    if x.size > 64:
+        # 240 Hz alti alt-bas ugultusunu kes, 2.8 kHz konusma netligini artir, 6.8 kHz ustunu yumusat
+        sos_hpf = butter(4, 240.0, btype="highpass", fs=sr, output="sos")
+        sos_eq = _peaking_eq_sos(sr, 2800.0, 1.0, 1.75)   # sosfiltfilt iki gecis yapar -> net +3.5 dB
+        sos_lpf = butter(2, 6800.0, btype="lowpass", fs=sr, output="sos")
+        x = sosfiltfilt(sos_hpf, x)
+        x = sosfiltfilt(sos_eq, x)
+        x = sosfiltfilt(sos_lpf, x)
+    tepe = float(np.max(np.abs(x))) if x.size else 0.0
+    if tepe > 0:
+        xn = x / tepe
+        # Bozunumsuz ileri-bakisli (look-ahead) zarf dengeleyici: ses kirpilmaz, sessiz heceler yukselir
+        env = uniform_filter1d(
+            maximum_filter1d(np.abs(xn), size=max(1, int(sr * 0.015))),
+            size=max(1, int(sr * 0.045)),
+        )
+        g = np.minimum(2.2, 0.55 / np.maximum(env, 0.05))
+        g = uniform_filter1d(g, size=max(1, int(sr * 0.025)))
+        xn = xn * g
+        yeni_tepe = float(np.max(np.abs(xn)))
+        hedef = 32767.0 * (10.0 ** (target_dbfs / 20.0))
+        x = xn * (hedef / yeni_tepe) if yeni_tepe > 0 else xn
+    x = np.clip(np.round(x), -32768, 32767).astype("<i2")
+    return x.tobytes()
+
+
+def _edge_tts_pcm16k(metin: str):
+    """Edge-TTS -> ffmpeg -> 16 kHz s16le mono. Başarısızsa None."""
+    ffmpeg = shutil.which("ffmpeg")
+    if not ffmpeg:
+        log("  [TTS] ffmpeg yok: Edge-TTS yedegi devre disi")
+        return None
+    try:
+        import edge_tts
+    except ImportError:
+        log("  [TTS] edge-tts kurulu degil")
+        return None
+    with tempfile.TemporaryDirectory() as tmp:
+        mp3 = os.path.join(tmp, "o.mp3")
+        raw = os.path.join(tmp, "o.raw")
+
+        async def uret():
+            await edge_tts.Communicate(metin, ayarlar.EDGE_TTS_SES).save(mp3)
+
+        try:
+            asyncio.run(uret())
+            r = subprocess.run(
+                [ffmpeg, "-y", "-loglevel", "error", "-i", mp3, "-ar", "16000", "-ac", "1", "-f", "s16le", raw],
+                capture_output=True, timeout=30)
+            if r.returncode != 0:
+                log("  [TTS] ffmpeg hatasi")
+                return None
+            with open(raw, "rb") as f:
+                data = f.read()
+            return np.frombuffer(data[: len(data) // 2 * 2], dtype="<i2")
+        except Exception as e:  # noqa: BLE001
+            log(f"  [TTS] Edge-TTS hatasi: {type(e).__name__}: {guvenli_metin(e)}")
+            return None
+
+
+def tts_uret(metin: str, client):
+    """(pcm16k_bytes, kaynak) döner; hiçbiri çalışmazsa (b'', 'yok')."""
+    if client is not None:
+        try:
+            r = client.audio.speech.create(
+                model=ayarlar.TTS_MODEL, voice=ayarlar.TTS_SES, input=metin,
+                instructions=ayarlar.TTS_TALIMAT, speed=ayarlar.TTS_HIZ, response_format="pcm")
+            ham = r.content if hasattr(r, "content") else r.read()
+            pcm = postprocess_pcm16k(resample_24k_to_16k(ham), ayarlar.NORMALIZE_TARGET_DBFS)
+            if pcm:
+                return pcm, "openai"
+        except Exception as e:  # noqa: BLE001
+            log(f"  [TTS] OpenAI TTS hatasi ({type(e).__name__}): {guvenli_metin(e)} -> Edge-TTS")
+    ed = _edge_tts_pcm16k(metin)
+    if ed is not None and ed.size:
+        return postprocess_pcm16k(ed, ayarlar.NORMALIZE_TARGET_DBFS), "edge"
+    return b"", "yok"
+
+
+# --------------------------------------------------------------------------
+# OpenAI çağrıları (model yedeği + parametre uyumu)
+# --------------------------------------------------------------------------
+def _model_yok(exc) -> bool:
+    ad = type(exc).__name__
+    s = str(exc).lower()
+    return (ad == "NotFoundError" or "model_not_found" in s or "does not exist" in s
+            or "do not have access to the model" in s)
+
+
+def _sona_at(liste, model):
+    """Bulunamayan modeli listenin sonuna at; sonraki isteklerde gecikme olmasin."""
+    if model in liste and len(liste) > 1:
+        liste.remove(model)
+        liste.append(model)
+
+
+def stt_cagri(client, pcm: bytes):
+    """(metin, model) döner."""
+    son_hata = None
+    for model in list(_stt_modeller):
+        try:
+            r = client.audio.transcriptions.create(
+                model=model, file=pcm16k_to_wav_bytes(pcm), language="tr")
+            metin = getattr(r, "text", None)
+            if metin is None and isinstance(r, str):
+                metin = r
+            return (metin or "").strip(), model
+        except Exception as e:  # noqa: BLE001
+            son_hata = e
+            if _model_yok(e):
+                log(f"  [STT] {model} bulunamadi -> siradaki model")
+                _sona_at(_stt_modeller, model)
+                continue
+            raise
+    raise son_hata if son_hata else RuntimeError("STT modeli yok")
+
+
+_SEMA = {
+    "name": "pitircik_cevap",
+    "strict": True,
+    "schema": {
+        "type": "object",
+        "properties": {
+            "cevap": {"type": "string"},
+            "duygu": {"type": "string", "enum": ["mutlu", "uzgun", "saskin", "notr"]},
+            "ekran": {"type": "string"},
+        },
+        "required": ["cevap", "duygu", "ekran"],
+        "additionalProperties": False,
+    },
+}
+
+
+def llm_cagri(client, soru: str, m: int, e: int, sicaklik):
+    """(dict, model) döner. dict: cevap, duygu, ekran."""
+    mesajlar = [
+        {"role": "system", "content": ayarlar.sistem_talimati_olustur(m, e, sicaklik)},
+        {"role": "user", "content": soru},
+    ]
+    son_hata = None
+    for model in list(_llm_modeller):
+        sec = _llm_secenek_onbellek.get(model) or {"rf": "schema", "tok": "max_completion_tokens", "reasoning": "minimal"}
+        sec = dict(sec)
+        for _deneme in range(8):
+            kw = {"model": model, "messages": mesajlar}
+            kw[sec["tok"]] = ayarlar.LLM_MAX_TOKENS
+            kw["response_format"] = ({"type": "json_schema", "json_schema": _SEMA}
+                                      if sec["rf"] == "schema" else {"type": "json_object"})
+            if sec["reasoning"]:
+                kw["reasoning_effort"] = sec["reasoning"]
+            try:
+                r = client.chat.completions.create(**kw)
+                icerik = r.choices[0].message.content
+                veri = json.loads(icerik)
+                _llm_secenek_onbellek[model] = dict(sec)
+                return veri, model
+            except Exception as ex:  # noqa: BLE001
+                son_hata = ex
+                if _model_yok(ex):
+                    log(f"  [LLM] {model} bulunamadi -> siradaki model")
+                    _sona_at(_llm_modeller, model)
+                    break
+                s = str(ex).lower()
+                if isinstance(ex, (json.JSONDecodeError, TypeError, KeyError, IndexError, AttributeError)):
+                    if sec["rf"] == "schema":
+                        sec["rf"] = "json_object"
+                        continue
+                    break
+                if "reasoning" in s:
+                    sec["reasoning"] = "low" if sec["reasoning"] == "minimal" else None
+                    continue
+                if "max_completion_tokens" in s and sec["tok"] == "max_completion_tokens":
+                    sec["tok"] = "max_tokens"
+                    continue
+                if "max_tokens" in s and sec["tok"] == "max_tokens":
+                    sec["tok"] = "max_completion_tokens"
+                    continue
+                if ("response_format" in s or "json_schema" in s) and sec["rf"] == "schema":
+                    sec["rf"] = "json_object"
+                    continue
+                raise
+    raise son_hata if son_hata else RuntimeError("LLM modeli yok")
+
+
+# --------------------------------------------------------------------------
+# Günlük sayaç, günlük dosyası, ses önbelleği
+# --------------------------------------------------------------------------
+def gunluk_sinir() -> int:
+    try:
+        return int(os.environ.get("PITIRCIK_GUNLUK_SINIR", ayarlar.GUNLUK_SINIR))
+    except ValueError:
+        return ayarlar.GUNLUK_SINIR
+
+
+def sayac_kontrol_ve_artir() -> bool:
+    """True: izin var (sayaç arttı). False: günlük sınır aşıldı."""
+    bugun = datetime.now().strftime("%Y-%m-%d")
+    with _sayac_lock:
+        yol = ayarlar.SAYAC_DOSYASI
+        sayi = 0
+        try:
+            with open(yol, "r", encoding="utf-8") as f:
+                d = json.load(f)
+            if d.get("tarih") == bugun:
+                sayi = int(d.get("sayi", 0))
+        except (OSError, ValueError):
+            pass
+        if sayi >= gunluk_sinir():
+            return False
+        try:
+            os.makedirs(os.path.dirname(str(yol)), exist_ok=True)
+            with open(yol, "w", encoding="utf-8") as f:
+                json.dump({"tarih": bugun, "sayi": sayi + 1}, f)
+        except OSError:
+            pass
+        return True
+
+
+def jsonl_yaz(kayit: dict):
+    try:
+        os.makedirs(str(ayarlar.KAYIT_KLASORU), exist_ok=True)
+        yol = os.path.join(str(ayarlar.KAYIT_KLASORU), f"sorular_{datetime.now():%Y-%m-%d}.jsonl")
+        with _log_lock:
+            with open(yol, "a", encoding="utf-8") as f:
+                f.write(json.dumps(kayit, ensure_ascii=False) + "\n")
+    except OSError as e:
+        log(f"  [LOG] yazilamadi: {e}")
+
+
+def cache_ekle(pcm: bytes) -> str:
+    kimlik = uuid.uuid4().hex[:8]
+    with _audio_lock:
+        _audio_cache[kimlik] = pcm
+        while len(_audio_cache) > ayarlar.AUDIO_CACHE_MAX:
+            _audio_cache.popitem(last=False)
+    return kimlik
+
+
+# --------------------------------------------------------------------------
+# İstek işleme
+# --------------------------------------------------------------------------
+_RUH_RE = re.compile(r"M\s*=\s*(-?\d+)\s*;\s*E\s*=\s*(-?\d+)")
+
+
+def ruh_hali_oku():
+    m = e = 50
+    mt = _RUH_RE.search(request.headers.get("X-Ruh-Hali", ""))
+    if mt:
+        m = max(0, min(100, int(mt.group(1))))
+        e = max(0, min(100, int(mt.group(2))))
+    sic = None
+    try:
+        h = request.headers.get("X-Sicaklik")
+        if h not in (None, ""):
+            sic = float(h)
+    except ValueError:
+        sic = None
+    return m, e, sic
+
+
+def isle(duyulan: str, stt_s: float, stt_model, m, e, sic, t0: float):
+    """STT sonrası ortak hat: LLM -> temizle -> TTS -> önbellek -> JSON."""
+    llm_s = 0.0
+    llm_model = None
+    if len(duyulan.strip()) < 2:
+        cevap, duygu, ekran = ayarlar.SESSIZ_CEVAP, "saskin", ayarlar.SESSIZ_EKRAN
+    else:
+        t = time.time()
+        veri, llm_model = llm_cagri(_client, duyulan, m, e, sic)
+        llm_s = time.time() - t
+        cevap = str(veri.get("cevap", "")).strip() or "Hmm, bir an düşündüm ama söyleyemedim."
+        duygu = veri.get("duygu", "notr")
+        if duygu not in ("mutlu", "uzgun", "saskin", "notr"):
+            duygu = "notr"
+        ekran = ekran_temizle(str(veri.get("ekran", "")) or cevap) or ekran_temizle(cevap)
+    t = time.time()
+    pcm, tts_kaynak = tts_uret(cevap, _client)
+    tts_s = time.time() - t
+    kimlik = cache_ekle(pcm) if pcm else ""
+    toplam = time.time() - t0
+    log(f"[{datetime.now():%H:%M:%S}] STT {stt_s:.1f} sn | LLM {llm_s:.1f} sn | TTS {tts_s:.1f} sn | "
+        f"toplam {toplam:.1f} sn | \"{duyulan}\" -> {duygu}")
+    jsonl_yaz({
+        "zaman": datetime.now().isoformat(timespec="seconds"),
+        "duyulan": duyulan, "cevap": cevap, "duygu": duygu, "ekran": ekran,
+        "sureler": {"stt": round(stt_s, 2), "llm": round(llm_s, 2), "tts": round(tts_s, 2), "toplam": round(toplam, 2)},
+        "modeller": {"stt": stt_model, "llm": llm_model, "tts": tts_kaynak},
+    })
+    return jsonify({"id": kimlik, "duyulan": duyulan, "cevap": cevap, "duygu": duygu,
+                    "ekran": ekran, "pcm_bytes": len(pcm)})
+
+
+def _on_kontrol():
+    """503 / 429 kontrolü; sorun yoksa None."""
+    if _client is None:
+        return jsonify({"hata": "OPENAI_API_KEY yok"}), 503
+    if not sayac_kontrol_ve_artir():
+        return jsonify({"hata": "gunluk sinir asildi"}), 429
+    return None
+
+
+@app.after_request
+def baglanti_kapat(resp):
+    resp.headers["Connection"] = "close"      # HTTP keep-alive yok
+    return resp
+
+
+@app.errorhandler(413)
+def _e413(_e):
+    return jsonify({"hata": "govde cok buyuk"}), 413
+
+
+@app.route("/ping", methods=["GET"])
+def ping():
+    return jsonify({"ok": True, "openai": _client is not None, "surum": ayarlar.SURUM})
+
+
+@app.route("/ask", methods=["POST"])
+def ask():
+    t0 = time.time()
+    if request.content_length is None:
+        return jsonify({"hata": "Content-Length zorunlu"}), 400
+    if request.content_length == 0:
+        return jsonify({"hata": "govde bos"}), 400
+    if request.content_length > ayarlar.MAX_ASK_BYTES:
+        return jsonify({"hata": "govde cok buyuk"}), 413
+    pcm = request.get_data()
+    if len(pcm) == 0:
+        return jsonify({"hata": "govde bos"}), 400
+    if len(pcm) > ayarlar.MAX_ASK_BYTES:
+        return jsonify({"hata": "govde cok buyuk"}), 413
+    pcm = pcm[: len(pcm) // 2 * 2]
+    on = _on_kontrol()
+    if on:
+        return on
+    m, e, sic = ruh_hali_oku()
+    try:
+        t = time.time()
+        duyulan, stt_model = stt_cagri(_client, pcm)
+        stt_s = time.time() - t
+        return isle(duyulan, stt_s, stt_model, m, e, sic, t0)
+    except Exception as ex:  # noqa: BLE001
+        log(f"  [HATA] /ask: {type(ex).__name__}: {guvenli_metin(ex)}")
+        return jsonify({"hata": "openai hatasi"}), 503
+
+
+@app.route("/ask_text", methods=["POST"])
+def ask_text():
+    t0 = time.time()
+    veri = request.get_json(silent=True) or {}
+    soru = str(veri.get("soru", "")).strip()
+    if not soru:
+        return jsonify({"hata": "soru bos"}), 400
+    on = _on_kontrol()
+    if on:
+        return on
+    m, e, sic = ruh_hali_oku()
+    try:
+        return isle(soru, 0.0, None, m, e, sic, t0)
+    except Exception as ex:  # noqa: BLE001
+        log(f"  [HATA] /ask_text: {type(ex).__name__}: {guvenli_metin(ex)}")
+        return jsonify({"hata": "openai hatasi"}), 503
+
+
+@app.route("/audio/<kimlik>", methods=["GET"])
+def audio(kimlik):
+    with _audio_lock:
+        pcm = _audio_cache.pop(kimlik, None)     # bir kez indirilince silinir
+    if pcm is None:
+        return jsonify({"hata": "yok"}), 404
+    resp = Response(pcm, mimetype="application/octet-stream")
+    resp.headers["Content-Length"] = str(len(pcm))
+    return resp
+
+
+# --------------------------------------------------------------------------
+# Başlangıç
+# --------------------------------------------------------------------------
+def yerel_ipler():
+    ipler = []
+    varsayilan = None
+    try:
+        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        s.connect(("8.8.8.8", 80))            # paket gönderilmez; yalnızca varsayılan arayüz seçilir
+        varsayilan = s.getsockname()[0]
+        s.close()
+    except OSError:
+        pass
+    try:
+        for ip in socket.gethostbyname_ex(socket.gethostname())[2]:
+            if not ip.startswith("127.") and ip not in ipler:
+                ipler.append(ip)
+    except OSError:
+        pass
+    if varsayilan and varsayilan not in ipler:
+        ipler.insert(0, varsayilan)
+    return ipler, varsayilan
+
+
+def modelleri_dogrula():
+    global _stt_modeller, _llm_modeller
+    try:
+        mevcut = {m.id for m in _client.models.list()}
+    except Exception as e:  # noqa: BLE001
+        log(f"  [MODEL] liste alinamadi ({type(e).__name__}); istek aninda yedege gecilecek")
+        return
+    for ad, liste in (("STT", "_stt_modeller"), ("LLM", "_llm_modeller")):
+        mevcut_liste = [m for m in globals()[liste] if m in mevcut]
+        if mevcut_liste:
+            globals()[liste] = mevcut_liste + [m for m in globals()[liste] if m not in mevcut_liste]
+        log(f"  [MODEL] {ad}: " + (globals()[liste][0] if mevcut_liste else globals()[liste][0] + " (listede yok, istek aninda denenecek)"))
+
+
+def baslat():
+    global _client
+    anahtar = os.environ.get("OPENAI_API_KEY", "").strip()
+    if anahtar:
+        try:
+            from openai import OpenAI
+            _client = OpenAI(api_key=anahtar, timeout=25.0, max_retries=0)
+            log("OPENAI_API_KEY bulundu (deger yazdirilmaz)")
+            modelleri_dogrula()
+        except Exception as e:  # noqa: BLE001
+            _client = None
+            log(f"OpenAI istemcisi baslatilamadi: {type(e).__name__}")
+    else:
+        _client = None
+        log("OPENAI_API_KEY bulunamadi -> OpenAI'siz calisiyorum (/ask 503 doner, ESP32 cevrimdisi olur)")
+    if not shutil.which("ffmpeg"):
+        log("UYARI: ffmpeg yok -> Edge-TTS yedegi devre disi")
+    ipler, varsayilan = yerel_ipler()
+    log("=" * 60)
+    for ip in ipler or ["127.0.0.1"]:
+        isaret = "   <- varsayilan ag (buyuk ihtimalle Wi-Fi)" if ip == varsayilan else ""
+        log(f"KOPRU HAZIR -> http://{ip}:{ayarlar.PORT}{isaret}")
+    log("ESP32'ye seri portta: /kopru <ip>")
+    log("=" * 60)
+
+
+if __name__ == "__main__":
+    baslat()
+    app.run(host=ayarlar.HOST, port=ayarlar.PORT, debug=False, use_reloader=False, threaded=True)
