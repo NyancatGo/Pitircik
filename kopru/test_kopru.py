@@ -205,6 +205,39 @@ def offline_testler():
     r = c.post("/ask", data=pcm_ses, content_type="application/octet-stream")
     kontrol("/ask 1 karakter -> 'duyamadım'", r.get_json()["duygu"] == "saskin")
 
+    print("\n== parçalı ses (X-Parcali: 1, GET /audio/<id>?p=n) ==")
+    ayarlar.SAYAC_DOSYASI = gecici / "sayac_parcali.json"
+    K._client = SahteOpenAI()
+    K._llm_secenek_onbellek.clear()
+    r = c.post("/ask_text", json={"soru": "Merhaba"}, headers={"X-Parcali": "1", "X-Ruh-Hali": "M=60;E=60"})
+    j = r.get_json() or {}
+    kontrol("JSON LLM'den hemen sonra döner, pcm_bytes = -1",
+            r.status_code == 200 and j.get("pcm_bytes") == -1 and j.get("id") and j.get("ekran"), f"HTTP {r.status_code}")
+    a0 = c.get(f"/audio/{j.get('id')}?p=0")
+    kontrol("p=0: 200, Content-Length dolu, X-Devam: 1",
+            a0.status_code == 200 and a0.headers.get("Content-Length") == str(len(a0.data))
+            and len(a0.data) > 3200 and a0.headers.get("X-Devam") == "1", f"{len(a0.data)} bayt")
+    a1 = c.get(f"/audio/{j.get('id')}?p=1")
+    kontrol("p=1: son parça, X-Devam: 0", a1.status_code == 200 and a1.headers.get("X-Devam") == "0" and len(a1.data) > 3200)
+    kontrol("parçalar çift bayt (s16le)", len(a0.data) % 2 == 0 and len(a1.data) % 2 == 0)
+    kontrol("son parçadan sonra kayıt silinir (404)", c.get(f"/audio/{j.get('id')}?p=1").status_code == 404)
+    j2 = c.post("/ask_text", json={"soru": "Merhaba"}, headers={"X-Parcali": "1"}).get_json()
+    kontrol("p geçersiz -> 400", c.get(f"/audio/{j2['id']}?p=-1").status_code == 400
+            and c.get(f"/audio/{j2['id']}?p=x").status_code == 400)
+    kontrol("olmayan parça -> 404", c.get(f"/audio/{j2['id']}?p=5").status_code == 404)
+    r = c.post("/ask", data=pcm_ses, content_type="application/octet-stream", headers={"X-Parcali": "1"})
+    j3 = r.get_json() or {}
+    kontrol("/ask (ses) parçalı: pcm_bytes = -1", r.status_code == 200 and j3.get("pcm_bytes") == -1)
+    tum = c.get(f"/audio/{j3.get('id')}")
+    kontrol("p'siz istek parçalı kaydın tamamını verir", tum.status_code == 200 and len(tum.data) > 6400)
+    kontrol("başlıksız eski istemci hâlâ tek parça alır",
+            c.post("/ask_text", json={"soru": "Merhaba"}).get_json().get("pcm_bytes", 0) > 0)
+    K._client = SahteOpenAI(tts_hata=True)
+    j4 = c.post("/ask_text", json={"soru": "Merhaba"}, headers={"X-Parcali": "1"}).get_json()
+    a = c.get(f"/audio/{j4['id']}?p=0")
+    kontrol("parçalı + OpenAI TTS hatası -> Edge-TTS tek parça",
+            a.status_code == 200 and a.headers.get("X-Devam") == "0" and len(a.data) > 8000)
+
     print("\n== cümle cümle paralel TTS ==")
     kontrol("cümlelere bölme (kısa 'Merhaba!' sonrakiyle birleşir)",
             K.cumlelere_bol("Merhaba! Bugün hava çok güzel. Ders çalışalım mı?")
@@ -225,7 +258,7 @@ def offline_testler():
     K.postprocess_pcm16k = lambda x, hedef=None: np.asarray(x, "<i2").tobytes()   # içeriği bozmadan izle
     try:
         t = time.time()
-        parcalar = list(K.tts_cumleleri("Birinci cümle burada. İkinci cümle de burada!", SiraSahte()))
+        parcalar = list(K.tts_cumleleri(["Birinci cümle burada.", "İkinci cümle de burada!"], SiraSahte()))
         sure = time.time() - t
     finally:
         K.postprocess_pcm16k = eski_pp
@@ -292,6 +325,7 @@ def offline_testler():
         kontrol("JSONL alanları (zaman, duyulan, cevap, duygu, sureler, modeller)",
                 all({"zaman", "duyulan", "cevap", "duygu", "sureler", "modeller"} <= set(s) for s in satirlar), f"{len(satirlar)} kayıt")
         kontrol("JSONL'de anahtar yok", "sk-" not in icerik)
+        kontrol("parçalı kayıtlarda 'ilk_ses' süresi var", any("ilk_ses" in s["sureler"] for s in satirlar))
 
 
 def canli_testler():
