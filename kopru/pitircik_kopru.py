@@ -264,12 +264,12 @@ def _openai_tts_16k(client, cumle: str) -> np.ndarray:
             raise
 
 
-def tts_cumleleri(metin: str, client):
+def tts_cumleleri(cumleler: list, client, bosluk_ms: int = ayarlar.TTS_CUMLE_ARASI_MS):
     """OpenAI TTS'i cümle cümle PARALEL çalıştırır; her cümleyi köprü ses işlemesinden geçirip SIRAYLA verir.
-    İlk cümle hazır olur olmaz verilir (sonrakiler arkada üretilmeye devam eder). Hata olursa istisna fırlatır."""
-    cumleler = cumlelere_bol(metin) or [metin]
-    bosluk = bytes(2 * ayarlar.SAMPLE_RATE_ESP * ayarlar.TTS_CUMLE_ARASI_MS // 1000)
-    ex = ThreadPoolExecutor(max_workers=len(cumleler))
+    İlk cümle hazır olur olmaz verilir (sonrakiler arkada üretilmeye devam eder). Hata olursa istisna fırlatır.
+    bosluk_ms: 2. cümleden itibaren başa eklenen sessizlik."""
+    bosluk = bytes(2 * ayarlar.SAMPLE_RATE_ESP * bosluk_ms // 1000)
+    ex = ThreadPoolExecutor(max_workers=max(1, len(cumleler)))
     try:
         isler = [ex.submit(_openai_tts_16k, client, c) for c in cumleler]
         for i, gorev in enumerate(isler):
@@ -284,7 +284,7 @@ def tts_uret(metin: str, client):
     """(pcm16k_bytes, kaynak) döner; hiçbiri çalışmazsa (b'', 'yok')."""
     if client is not None:
         try:
-            pcm = b"".join(tts_cumleleri(metin, client))
+            pcm = b"".join(tts_cumleleri(cumlelere_bol(metin) or [metin], client))
             if pcm:
                 return pcm, "openai"
         except Exception as e:  # noqa: BLE001
@@ -448,10 +448,46 @@ def jsonl_yaz(kayit: dict):
         log(f"  [LOG] yazilamadi: {e}")
 
 
-def cache_ekle(pcm: bytes) -> str:
+class SesParcalari:
+    """Cümle cümle üretilen cevap sesi ("X-Parcali: 1" gönderen ESP32 için).
+    Arka plandaki üretici ekle()/bitir() çağırır; GET /audio/<id>?p=n al(n) ile parça hazır olana kadar bekler."""
+
+    def __init__(self, toplam: int):
+        self.parcalar = []              # işlenmiş 16 kHz s16le mono parçalar (sırayla)
+        self.toplam = toplam            # beklenen parça sayısı; bitir() gerçek sayıya eşitler
+        self.bitti = False
+        self.kosul = threading.Condition()
+
+    def ekle(self, pcm: bytes):
+        with self.kosul:
+            self.parcalar.append(pcm)
+            self.kosul.notify_all()
+
+    def bitir(self):
+        with self.kosul:
+            self.bitti = True
+            self.toplam = len(self.parcalar)
+            self.kosul.notify_all()
+
+    def al(self, n: int, zaman_asimi: float):
+        """(pcm, devam_var) döner; parça yoksa / süre dolarsa (None, False)."""
+        with self.kosul:
+            self.kosul.wait_for(lambda: len(self.parcalar) > n or self.bitti, timeout=zaman_asimi)
+            if n < len(self.parcalar):
+                return self.parcalar[n], n + 1 < self.toplam
+            return None, False
+
+    def hepsi(self, zaman_asimi: float) -> bytes:
+        with self.kosul:
+            self.kosul.wait_for(lambda: self.bitti, timeout=zaman_asimi)
+            return b"".join(self.parcalar)
+
+
+def cache_ekle(veri) -> str:
+    """veri: tek parça PCM (bytes) ya da SesParcalari."""
     kimlik = uuid.uuid4().hex[:8]
     with _audio_lock:
-        _audio_cache[kimlik] = pcm
+        _audio_cache[kimlik] = veri
         while len(_audio_cache) > ayarlar.AUDIO_CACHE_MAX:
             _audio_cache.popitem(last=False)
     return kimlik
@@ -479,8 +515,55 @@ def ruh_hali_oku():
     return m, e, sic
 
 
-def isle(duyulan: str, stt_s: float, stt_model, m, e, sic, t0: float):
-    """STT sonrası ortak hat: LLM -> temizle -> TTS -> önbellek -> JSON."""
+def _kayit(b: dict, tts_s: float, tts_kaynak: str, ilk_ses=None):
+    """Konsol satırı + JSONL. b: duyulan, cevap, duygu, ekran, stt_s, llm_s, stt_model, llm_model, t0."""
+    toplam = time.time() - b["t0"]
+    sureler = {"stt": round(b["stt_s"], 2), "llm": round(b["llm_s"], 2), "tts": round(tts_s, 2), "toplam": round(toplam, 2)}
+    ilk = ""
+    if ilk_ses is not None:
+        sureler["ilk_ses"] = round(ilk_ses, 2)
+        ilk = f"ilk ses hazir {ilk_ses:.1f} sn | "
+    log(f"[{datetime.now():%H:%M:%S}] STT {b['stt_s']:.1f} sn | LLM {b['llm_s']:.1f} sn | TTS {tts_s:.1f} sn | "
+        f"{ilk}toplam {toplam:.1f} sn | \"{b['duyulan']}\" -> {b['duygu']}")
+    jsonl_yaz({
+        "zaman": datetime.now().isoformat(timespec="seconds"),
+        "duyulan": b["duyulan"], "cevap": b["cevap"], "duygu": b["duygu"], "ekran": b["ekran"],
+        "sureler": sureler,
+        "modeller": {"stt": b["stt_model"], "llm": b["llm_model"], "tts": tts_kaynak},
+    })
+
+
+def _parcali_ses_uret(kayit: SesParcalari, cumleler: list, b: dict):
+    """Arka plan: cümle sesleri hazır oldukça kayda ekler. OpenAI hiç ses veremezse tüm cevap için Edge-TTS."""
+    t = time.time()
+    ilk_ses = None
+    kaynak = "openai"
+    try:
+        for pcm in tts_cumleleri(cumleler, _client, bosluk_ms=0):   # cümle arası duraksama = ESP'nin indirme arası
+            kayit.ekle(pcm)
+            if ilk_ses is None:
+                ilk_ses = time.time() - b["t0"]
+    except Exception as e:  # noqa: BLE001
+        bos = not kayit.parcalar
+        log(f"  [TTS] OpenAI TTS hatasi ({type(e).__name__}): {guvenli_metin(e)} -> "
+            + ("Edge-TTS" if bos else "cevap kisa kesildi"))
+        if bos:
+            ed = _edge_tts_pcm16k(b["cevap"])
+            if ed is not None and ed.size:
+                kayit.ekle(postprocess_pcm16k(ed, ayarlar.NORMALIZE_TARGET_DBFS))
+                ilk_ses = time.time() - b["t0"]
+                kaynak = "edge"
+            else:
+                kaynak = "yok"
+    finally:
+        kayit.bitir()
+    _kayit(b, time.time() - t, kaynak, ilk_ses=ilk_ses)
+
+
+def isle(duyulan: str, stt_s: float, stt_model, m, e, sic, t0: float, parcali: bool = False):
+    """STT sonrası ortak hat: LLM -> temizle -> TTS -> önbellek -> JSON.
+    parcali=True: JSON LLM'den hemen sonra döner (pcm_bytes=-1); ses arka planda cümle cümle üretilir,
+    ESP32 GET /audio/<id>?p=0,1,... ile alır."""
     llm_s = 0.0
     llm_model = None
     if len(duyulan.strip()) < 2:
@@ -494,19 +577,20 @@ def isle(duyulan: str, stt_s: float, stt_model, m, e, sic, t0: float):
         if duygu not in ("mutlu", "uzgun", "saskin", "notr"):
             duygu = "notr"
         ekran = ekran_temizle(str(veri.get("ekran", "")) or cevap) or ekran_temizle(cevap)
+    b = {"duyulan": duyulan, "cevap": cevap, "duygu": duygu, "ekran": ekran, "stt_s": stt_s, "llm_s": llm_s,
+         "stt_model": stt_model, "llm_model": llm_model, "t0": t0}
+    if parcali:
+        cumleler = cumlelere_bol(cevap) or [cevap]
+        kayit = SesParcalari(len(cumleler))
+        kimlik = cache_ekle(kayit)
+        threading.Thread(target=_parcali_ses_uret, args=(kayit, cumleler, b), daemon=True).start()
+        return jsonify({"id": kimlik, "duyulan": duyulan, "cevap": cevap, "duygu": duygu,
+                        "ekran": ekran, "pcm_bytes": -1})
     t = time.time()
     pcm, tts_kaynak = tts_uret(cevap, _client)
     tts_s = time.time() - t
     kimlik = cache_ekle(pcm) if pcm else ""
-    toplam = time.time() - t0
-    log(f"[{datetime.now():%H:%M:%S}] STT {stt_s:.1f} sn | LLM {llm_s:.1f} sn | TTS {tts_s:.1f} sn | "
-        f"toplam {toplam:.1f} sn | \"{duyulan}\" -> {duygu}")
-    jsonl_yaz({
-        "zaman": datetime.now().isoformat(timespec="seconds"),
-        "duyulan": duyulan, "cevap": cevap, "duygu": duygu, "ekran": ekran,
-        "sureler": {"stt": round(stt_s, 2), "llm": round(llm_s, 2), "tts": round(tts_s, 2), "toplam": round(toplam, 2)},
-        "modeller": {"stt": stt_model, "llm": llm_model, "tts": tts_kaynak},
-    })
+    _kayit(b, tts_s, tts_kaynak)
     return jsonify({"id": kimlik, "duyulan": duyulan, "cevap": cevap, "duygu": duygu,
                     "ekran": ekran, "pcm_bytes": len(pcm)})
 
@@ -559,7 +643,7 @@ def ask():
         t = time.time()
         duyulan, stt_model = stt_cagri(_client, pcm)
         stt_s = time.time() - t
-        return isle(duyulan, stt_s, stt_model, m, e, sic, t0)
+        return isle(duyulan, stt_s, stt_model, m, e, sic, t0, parcali=_parcali_mi())
     except Exception as ex:  # noqa: BLE001
         log(f"  [HATA] /ask: {type(ex).__name__}: {guvenli_metin(ex)}")
         return jsonify({"hata": "openai hatasi"}), 503
@@ -577,20 +661,54 @@ def ask_text():
         return on
     m, e, sic = ruh_hali_oku()
     try:
-        return isle(soru, 0.0, None, m, e, sic, t0)
+        return isle(soru, 0.0, None, m, e, sic, t0, parcali=_parcali_mi())
     except Exception as ex:  # noqa: BLE001
         log(f"  [HATA] /ask_text: {type(ex).__name__}: {guvenli_metin(ex)}")
         return jsonify({"hata": "openai hatasi"}), 503
 
 
-@app.route("/audio/<kimlik>", methods=["GET"])
-def audio(kimlik):
-    with _audio_lock:
-        pcm = _audio_cache.pop(kimlik, None)     # bir kez indirilince silinir
-    if pcm is None:
-        return jsonify({"hata": "yok"}), 404
+def _parcali_mi() -> bool:
+    """ESP32 sesi cümle cümle almak istiyor mu? (yeni yazılım "X-Parcali: 1" gönderir)"""
+    return request.headers.get("X-Parcali", "").strip() == "1"
+
+
+def _pcm_cevabi(pcm: bytes) -> Response:
     resp = Response(pcm, mimetype="application/octet-stream")
     resp.headers["Content-Length"] = str(len(pcm))
+    return resp
+
+
+@app.route("/audio/<kimlik>", methods=["GET"])
+def audio(kimlik):
+    """Eski yol: tüm ses, bir kez indirilince silinir.
+    Parçalı yol (?p=n): n. cümle hazır olana kadar bekler; X-Devam: 1 = sonraki parça var, 0 = son parça.
+    Son parça (ya da olmayan parça) istendikten sonra kayıt silinir."""
+    p = request.args.get("p")
+    with _audio_lock:
+        kayit = _audio_cache.get(kimlik)
+        if kayit is not None and not isinstance(kayit, SesParcalari):
+            _audio_cache.pop(kimlik, None)
+    if kayit is None:
+        return jsonify({"hata": "yok"}), 404
+    if not isinstance(kayit, SesParcalari):
+        return _pcm_cevabi(kayit)
+    if p is None:                                   # parçalı kaydın tamamı (hata ayıklama için)
+        pcm, devam = kayit.hepsi(2 * ayarlar.PARCA_BEKLEME_SN), False
+    else:
+        try:
+            n = int(p)
+        except ValueError:
+            n = -1
+        if n < 0:
+            return jsonify({"hata": "p gecersiz"}), 400
+        pcm, devam = kayit.al(n, ayarlar.PARCA_BEKLEME_SN)
+    if not devam:
+        with _audio_lock:
+            _audio_cache.pop(kimlik, None)
+    if not pcm:
+        return jsonify({"hata": "parca yok"}), 404
+    resp = _pcm_cevabi(pcm)
+    resp.headers["X-Devam"] = "1" if devam else "0"
     return resp
 
 
