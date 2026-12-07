@@ -670,8 +670,10 @@ static void playMonoRam(const int16_t *pcm, size_t samples) {
   flushAmpSilence(80);
 }
 
-// flash'taki hazir cumle (bayt dizisi, little-endian int16); ses seviyesinden GECMEZ
-// (pitircik_cumleler.py kopru sesiyle ayni islemden gecirip /ses 85 yuksekliginde uretir)
+// flash'taki hazir cumle (bayt dizisi, little-endian int16)
+// pitircik_cumleler.py bunlari /ses 85 yuksekliginde uretir; bu yuzden olcek gSes/85:
+// /ses 85'te aynen (onayli ses), daha dusukte kopru sesiyle ayni oranda kisilir.
+#define PHRASE_REF_SES 85
 static void playPhrase(int idx) {
   if (!gAmpOk || idx < 0 || idx >= PHRASE_COUNT) return;
   const uint8_t *p = PHRASES[idx].data;
@@ -683,7 +685,11 @@ static void playPhrase(int idx) {
     if (n > 256) n = 256;
     for (size_t k = 0; k < n; k++) {
       size_t o = (i + k) * 2;
-      int16_t v = (int16_t)((uint16_t)p[o] | ((uint16_t)p[o + 1] << 8));
+      int32_t s = (int16_t)((uint16_t)p[o] | ((uint16_t)p[o + 1] << 8));
+      s = s * gSes / PHRASE_REF_SES;
+      if (s > 32767) s = 32767;
+      if (s < -32768) s = -32768;
+      int16_t v = (int16_t)s;
       st[2 * k] = v;
       st[2 * k + 1] = v;
     }
