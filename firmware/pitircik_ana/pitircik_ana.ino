@@ -105,8 +105,10 @@ struct NetEvt {
 // Sonuc: gercek (kopru) cevap ya da cevrimdisi yedek
 struct Answer {
   bool real;
+  bool parcali;          // pcm_bytes == -1: ses parca parca gelir
   DuyguTipi duygu;
   char ekran[160];
+  char audioId[24];
   size_t pcmBytes;
   int offlineIdx;
 };
@@ -844,9 +846,11 @@ static void makeOffline(Answer &a, const char *reason) {
   int idx = gOfflineIdx % OFFLINE_COUNT;
   gOfflineIdx = gOfflineIdx + 1;
   a.real = false;
+  a.parcali = false;
   a.duygu = DUYGU_NOTR;
   a.pcmBytes = 0;
   a.offlineIdx = idx;
+  a.audioId[0] = '\0';
   strncpy(a.ekran, OFFLINE_EKRAN[idx], sizeof(a.ekran) - 1);
   a.ekran[sizeof(a.ekran) - 1] = '\0';
   Serial.printf("[YZ] Cevap veren: Cevrimdisi (neden: %s)\r\n", reason);
@@ -904,6 +908,56 @@ static bool downloadAudio(const char *id, size_t expected, size_t *gotBytes) {
   return got == (size_t)len;
 }
 
+// /audio/<id>?p=<n> -> gPlayBuf. 200 ve gercek Content-Length sart.
+// Kopru parcayi uretene kadar bekleyebilir (n=0'da ~3 sn). X-Devam: 1 ise devam.
+static bool downloadSegment(const char *id, int n, size_t *gotBytes, bool *more) {
+  *gotBytes = 0;
+  *more = false;
+  char path[48];
+  snprintf(path, sizeof(path), "/audio/%s?p=%d", id, n);
+  char url[112];
+  bridgeUrl(path, url, sizeof(url));
+  WiFiClient client;
+  HTTPClient http;
+  http.setReuse(false);
+  http.setConnectTimeout(5000);
+  http.setTimeout(15000);
+  if (!http.begin(client, url)) return false;
+  const char *hdrKeys[] = {"X-Devam"};
+  http.collectHeaders(hdrKeys, 1);
+  int code = http.GET();
+  if (code != 200) {
+    Serial.printf("  [Kopru] /audio?p=%d HTTP %d\r\n", n, code);
+    http.end();
+    return false;
+  }
+  int len = http.getSize();
+  if (len <= 0 || (size_t)len > PLAY_MAX_BYTES) { http.end(); return false; }
+  bool cont = (http.header("X-Devam") == "1");
+  WiFiClient *stream = http.getStreamPtr();
+  if (!stream) { http.end(); return false; }
+  uint8_t *dst = (uint8_t *)gPlayBuf;
+  size_t got = 0;
+  uint32_t last = millis();
+  while (got < (size_t)len && (http.connected() || stream->available())) {
+    size_t avail = stream->available();
+    if (avail) {
+      size_t nread = (size_t)len - got;
+      if (nread > avail) nread = avail;
+      int r = stream->readBytes((char *)(dst + got), nread);
+      if (r > 0) { got += (size_t)r; last = millis(); }
+    } else {
+      if (millis() - last > 8000) break;
+      vTaskDelay(pdMS_TO_TICKS(5));
+    }
+  }
+  http.end();
+  *gotBytes = got;
+  if (got != (size_t)len) return false;
+  *more = cont;
+  return true;
+}
+
 // Kopruye soru gonder (ses ya da yazi). reasonOut: cevrimdisi nedeni.
 static void bridgeAsk(bool isAudio, const char *soru, size_t audioBytes, int m, int e, int tempC, Answer &a) {
   if (gForceOffline) { makeOffline(a, "zorunlu cevrimdisi"); return; }
@@ -920,6 +974,7 @@ static void bridgeAsk(bool isAudio, const char *soru, size_t audioBytes, int m, 
   http.setTimeout(25000);
   if (!http.begin(client, url)) { makeOffline(a, "http.begin hatasi"); return; }
   addCommonHeaders(http, m, e, tempC);
+  http.addHeader("X-Parcali", "1");
 
   uint32_t t0 = millis();
   int code;
@@ -953,26 +1008,42 @@ static void bridgeAsk(bool isAudio, const char *soru, size_t audioBytes, int m, 
   const char *cevap = d["cevap"] | "";
   const char *duygu = d["duygu"] | "notr";
   const char *ekran = d["ekran"] | "";
-  size_t pcmBytes = d["pcm_bytes"] | 0;
+  // isaretli oku: -1 = parcali. size_t olursa ArduinoJson -1'i 0 yapar.
+  int32_t pcmBytes = d["pcm_bytes"] | 0;
 
   Serial.printf("[YZ] Cevap veren: Kopru (HTTP 200, %lu ms)\r\n", (unsigned long)ms);
   if (isAudio) Serial.printf("  Duyulan: %s\r\n", duyulan);
-  Serial.printf("  Cevap: %s | duygu=%s | ses=%u bayt\r\n", cevap, duygu, (unsigned)pcmBytes);
+  if (pcmBytes >= 0) {
+    Serial.printf("  Cevap: %s | duygu=%s | ses=%u bayt\r\n", cevap, duygu, (unsigned)pcmBytes);
+  } else {
+    Serial.printf("  Cevap: %s | duygu=%s | ses=%ld bayt\r\n", cevap, duygu, (long)pcmBytes);
+  }
 
   a.real = true;
+  a.parcali = false;
   a.duygu = parseDuygu(duygu);
   a.offlineIdx = -1;
   a.pcmBytes = 0;
+  a.audioId[0] = '\0';
   char tmp[160];
   turkishToAscii(ekran[0] ? ekran : cevap, tmp, sizeof(tmp));   // koprü zaten temizledi; emniyet
   strncpy(a.ekran, tmp, sizeof(a.ekran) - 1);
   a.ekran[sizeof(a.ekran) - 1] = '\0';
 
-  if (pcmBytes > PLAY_MAX_BYTES) { makeOffline(a, "ses > 512 KB"); return; }
+  // karsilastirma isaretli kalsin; -1 bu sinira takilmasin
+  if (pcmBytes > (int32_t)PLAY_MAX_BYTES) { makeOffline(a, "ses > 512 KB"); return; }
+  if (pcmBytes == -1 && id[0] != '\0') {
+    a.parcali = true;
+    strncpy(a.audioId, id, sizeof(a.audioId) - 1);
+    a.audioId[sizeof(a.audioId) - 1] = '\0';
+    a.pcmBytes = 0;
+    Serial.printf("[YZ] ses parca parca gelecek (id=%s)\r\n", a.audioId);
+    return;
+  }
   if (pcmBytes > 0 && id[0] != '\0') {
     size_t got = 0;
     uint32_t t1 = millis();
-    if (!downloadAudio(id, pcmBytes, &got)) {
+    if (!downloadAudio(id, (size_t)pcmBytes, &got)) {
       Serial.printf("  [Kopru] ses indirilemedi (%u/%u bayt)\r\n", (unsigned)got, (unsigned)pcmBytes);
       makeOffline(a, "ses indirme hatasi");
       return;
@@ -987,6 +1058,46 @@ static void speakAnswer(Answer &a, uint32_t reqId) {
     Serial.println("  [YZ] Gec gelen yanit yok sayildi (UI emniyet siniri asilmisti).");
     return;
   }
+
+  if (a.real && a.parcali) {
+    // Parca 0 ekrandan once iner. Kopru bekleyebilir; bu arada UI reqId'yi artirmis olabilir.
+    size_t got = 0;
+    bool more = false;
+    uint32_t t1 = millis();
+    bool ok = downloadSegment(a.audioId, 0, &got, &more);
+    uint32_t segMs = millis() - t1;
+    if (reqId != gActiveReqId) {
+      Serial.println("  [YZ] Gec gelen yanit yok sayildi (UI emniyet siniri asilmisti).");
+      return;
+    }
+    if (!ok) {
+      makeOffline(a, "ses parcasi alinamadi");
+    } else {
+      xSemaphoreTake(xTextMutex, portMAX_DELAY);
+      strncpy(gSharedEkran, a.ekran, sizeof(gSharedEkran) - 1);
+      gSharedEkran[sizeof(gSharedEkran) - 1] = '\0';
+      xSemaphoreGive(xTextMutex);
+      sendEvt(EVT_TALK_START, (uint8_t)a.duygu, reqId);
+      int n = 0;
+      for (;;) {
+        Serial.printf("  [Kopru] parca %d: %u bayt (%lu ms)\r\n",
+                      n, (unsigned)got, (unsigned long)segMs);
+        playMonoRam(gPlayBuf, got / 2);
+        if (!more) break;
+        if (reqId != gActiveReqId) break;
+        n++;
+        t1 = millis();
+        if (!downloadSegment(a.audioId, n, &got, &more)) {
+          Serial.printf("  [Kopru] parca %d alinamadi, cevap bitiyor\r\n", n);
+          break;
+        }
+        segMs = millis() - t1;
+      }
+      sendEvt(EVT_TALK_DONE, (uint8_t)a.duygu, reqId);
+      return;
+    }
+  }
+
   xSemaphoreTake(xTextMutex, portMAX_DELAY);
   strncpy(gSharedEkran, a.ekran, sizeof(gSharedEkran) - 1);
   gSharedEkran[sizeof(gSharedEkran) - 1] = '\0';
@@ -1134,9 +1245,11 @@ static void netTask(void *pv) {
         case CMD_PLAY_PHRASE: {
           Answer a;
           a.real = false;
+          a.parcali = false;
           a.duygu = DUYGU_NOTR;
           a.pcmBytes = 0;
           a.offlineIdx = cmd.arg;
+          a.audioId[0] = '\0';
           a.ekran[0] = '\0';
           if (cmd.reqId == gActiveReqId) {
             sendEvt(EVT_TALK_START, 0, cmd.reqId);   // metin UI'de zaten gosteriliyor
