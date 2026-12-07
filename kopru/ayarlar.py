@@ -26,8 +26,13 @@ TTS_ALTERNATIF_SESLER = ["coral", "nova", "shimmer", "sage"]
 TTS_TALIMAT = "Tatlı, sevimli, sıcak ve neşeli genç bir arkadaş sesiyle konuş; doğal, güler yüzlü ve akıcı Türkçe olsun."
 
 EDGE_TTS_SES = "tr-TR-EmelNeural"
+TTS_ZAMAN_ASIMI = 6.0           # tek cümlelik TTS isteği (sn); aşılırsa bir kez daha denenir
+TTS_CUMLE_ARASI_MS = 100        # cümle cümle üretilen sesin arasına eklenen ek sessizlik
 
 LLM_MAX_TOKENS = 200
+# Akıl yürütme seviyesi deneme sırası (None = parametreyi gönderme). 7 Aralık ölçümü, gpt-6-luna:
+# none 1,66 sn | low 1,91 sn | 'minimal' desteklenmiyor (400)
+LLM_AKIL_SIRASI = ["none", "low", None]
 
 SILENCE_THRESHOLD_DBFS = -45.0
 SILENCE_PAD_MS = 120
