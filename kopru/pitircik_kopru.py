@@ -27,7 +27,7 @@ from datetime import datetime
 import numpy as np
 from flask import Flask, jsonify, request, Response
 from scipy.ndimage import maximum_filter1d, uniform_filter1d
-from scipy.signal import butter, resample_poly, sosfiltfilt
+from scipy.signal import butter, resample_poly, sosfilt, sosfiltfilt
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import ayarlar  # noqa: E402
@@ -42,6 +42,7 @@ _client = None                      # OpenAI istemcisi (anahtar yoksa None)
 _stt_modeller = list(ayarlar.STT_MODELLER)
 _llm_modeller = list(ayarlar.LLM_MODELLER)
 _llm_secenek_onbellek = {}          # model -> çalışan parametre seçenekleri
+_stt_ipucu_onbellek = {}            # model -> ipucu gönderilsin mi (False: model reddetti)
 _audio_cache = OrderedDict()
 _audio_lock = threading.Lock()
 _sayac_lock = threading.Lock()
@@ -367,27 +368,129 @@ def _sona_at(liste, model):
         liste.append(model)
 
 
+def _dbfs_yazi(tepe: float) -> str:
+    if tepe <= 1e-6:
+        return "-inf"
+    return f"{20.0 * np.log10(tepe / 32768.0):.1f}"
+
+
+def stt_on_isle(pcm: bytes) -> bytes:
+    """Mikrofon PCM'ini STT'den önce sadeleştirir. İşlenemezse girdi aynen döner."""
+    if not isinstance(pcm, (bytes, bytearray)):
+        return b""
+    ham = bytes(pcm)
+    try:
+        return _stt_on_isle_uygula(ham)
+    except Exception:  # noqa: BLE001
+        return ham
+
+
+def _stt_on_isle_uygula(pcm: bytes) -> bytes:
+    """DC çıkar, yüksek geçiren, kenar sessizliğini kırp, tepeyi hedefe çek."""
+    if len(pcm) < 2:
+        return pcm
+    kullan = pcm if len(pcm) % 2 == 0 else pcm[:-1]
+    if len(kullan) < 2:
+        return pcm
+    sr = ayarlar.SAMPLE_RATE_ESP
+    cerceve = int(sr * 0.020)                       # 20 ms
+    if cerceve < 1 or len(kullan) < cerceve * 2:    # bir çerçeveden kısa (ör. 100 örnek)
+        return pcm
+    x = np.frombuffer(kullan, dtype="<i2").astype(np.float64)
+    giris_n = int(x.size)
+    x -= float(np.mean(x))                          # DC
+    sos = butter(2, float(ayarlar.STT_HPF_HZ), btype="highpass", fs=sr, output="sos")
+    x = np.asarray(sosfilt(sos, x), dtype=np.float64)
+    n_cer = giris_n // cerceve
+    rms = np.empty(n_cer, dtype=np.float64)
+    for i in range(n_cer):
+        p = x[i * cerceve:(i + 1) * cerceve]
+        rms[i] = float(np.sqrt(np.mean(p * p))) if p.size else 0.0
+    taban = float(np.percentile(rms, 10))           # gürültü tabanı
+    mutlak = 32768.0 * (10.0 ** (-55.0 / 20.0))     # -55 dBFS
+    goreli = taban * (10.0 ** (8.0 / 20.0))         # tabanın 8 dB üstü
+    konusma = [i for i in range(n_cer) if rms[i] > goreli and rms[i] > mutlak]
+    if konusma:
+        pay = int(sr * float(ayarlar.STT_KIRP_PAD_MS) / 1000.0)
+        bas = max(0, konusma[0] * cerceve - pay)
+        son = min(x.size, (konusma[-1] + 1) * cerceve + pay)
+        if son - bas >= int(0.3 * sr):              # daha kısası kelime keser; dokunma
+            x = x[bas:son]
+    tepe = float(np.max(np.abs(x))) if x.size else 0.0
+    if tepe > 0.0:
+        hedef = min(32767.0, 32768.0 * (10.0 ** (float(ayarlar.STT_HEDEF_DBFS) / 20.0)))
+        kazanc = hedef / tepe
+        tavan = 10.0 ** (float(ayarlar.STT_MAX_KAZANC_DB) / 20.0)
+        if kazanc > tavan:
+            kazanc = tavan
+        if tepe * kazanc > 32767.0:                 # tam skalanın üstüne çıkma
+            kazanc = 32767.0 / tepe
+        x = x * kazanc
+    y = np.clip(np.round(x), -32768, 32767).astype("<i2")
+    tepe_son = float(np.max(np.abs(y))) if y.size else 0.0
+    log(f"  [STT] girdi {giris_n / sr:.1f} sn -> {y.size / sr:.1f} sn, "
+        f"tepe {_dbfs_yazi(tepe)} -> {_dbfs_yazi(tepe_son)} dBFS")
+    return y.tobytes()
+
+
+def _stt_kelimeler(metin: str) -> list:
+    return [k for k in re.split(r"[^\w]+", (metin or "").lower()) if k]
+
+
+def _stt_yanki_temizle(metin: str) -> str:
+    """Sessizlikte model ipucu listesini okursa boş say (mevcut 'duyamadım' yolu).
+    Yankı = listeden en az 3 kelime ve başka hiçbir şey yok. "Pıtırcık!" ya da "Bulanık mantık?" gibi
+    kısa gerçek sorular korunur."""
+    metin = (metin or "").strip()
+    if not metin:
+        return ""
+    kelimeler = _stt_kelimeler(metin)
+    ipucu = set(_stt_kelimeler(ayarlar.STT_IPUCU))
+    if not kelimeler or (len(kelimeler) >= 3 and all(k in ipucu for k in kelimeler)):
+        log("  [STT] ipucu yankisi -> bos sayildi")
+        return ""
+    return metin
+
+
+def _stt_transkripsiyon(client, model: str, pcm: bytes, ipucu: bool):
+    """Tek STT isteği. Her çağrı yeni bir WAV kurar (BytesIO bir kez okunur)."""
+    kw = {"model": model, "file": pcm16k_to_wav_bytes(pcm), "language": "tr"}
+    if ipucu:
+        kw["prompt"] = ayarlar.STT_IPUCU
+    return client.audio.transcriptions.create(**kw)
+
+
 def stt_cagri(client, pcm: bytes):
-    """(metin, model) döner."""
+    """(metin, model) döner. STT_ON_ISLEME açıksa PCM önce sadeleştirilir.
+    Model ipucunu reddederse aynı model ipucusuz bir kez daha denenir; bu hatırlanır."""
+    if ayarlar.STT_ON_ISLEME:
+        pcm = stt_on_isle(pcm)
     son_hata = None
     for model in list(_stt_modeller):
-        try:
-            # Her deneme kendi WAV'ını kurar (BytesIO bir kez okunur). m=model: döngüde geç bağlama olmasın.
-            r = _yedekli_cagir(
-                lambda m=model: client.audio.transcriptions.create(
-                    model=m, file=pcm16k_to_wav_bytes(pcm), language="tr"),
-                ayarlar.STT_YEDEK_SN, "STT")
-            metin = getattr(r, "text", None)
-            if metin is None and isinstance(r, str):
-                metin = r
-            return (metin or "").strip(), model
-        except Exception as e:  # noqa: BLE001
-            son_hata = e
-            if _model_yok(e):
-                log(f"  [STT] {model} bulunamadi -> siradaki model")
-                _sona_at(_stt_modeller, model)
-                continue
-            raise
+        ipucu_gonder = _stt_ipucu_onbellek.get(model, True)
+        for _deneme in range(2):
+            # İpucu kararı lambda'dan önce sabitlenir; yedek istek aynı kararı kullanır.
+            ip = bool(ipucu_gonder and ayarlar.STT_IPUCU)
+            try:
+                r = _yedekli_cagir(
+                    lambda m=model, ip=ip, govde=pcm: _stt_transkripsiyon(client, m, govde, ip),
+                    ayarlar.STT_YEDEK_SN, "STT")
+                metin = getattr(r, "text", None)
+                if metin is None and isinstance(r, str):
+                    metin = r
+                return _stt_yanki_temizle((metin or "").strip()), model
+            except Exception as e:  # noqa: BLE001
+                son_hata = e
+                if _model_yok(e):
+                    log(f"  [STT] {model} bulunamadi -> siradaki model")
+                    _sona_at(_stt_modeller, model)
+                    break
+                if ip and "prompt" in str(e).lower():
+                    _stt_ipucu_onbellek[model] = False
+                    ipucu_gonder = False
+                    log(f"  [STT] {model} ipucu kabul etmedi -> ipucusuz")
+                    continue
+                raise
     raise son_hata if son_hata else RuntimeError("STT modeli yok")
 
 

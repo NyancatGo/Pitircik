@@ -42,6 +42,9 @@
 #define REC_MAX_BYTES     (REC_MAX_SAMPLES * 2)   // 192000
 #define REC_MIN_SAMPLES   8000             // 0,5 sn
 #define REC_SKIP_SAMPLES  2000             // mikrofon oturma gurultusu + eski tampon
+#define REC_TAIL_TRIM_MS  80               // buton birakma tik'i (yalniz buton yolu)
+#define MIC_HAM_SHIFT     8                // 24 bit veri, 32 bit cercevede; tam cozunurluk
+#define MIC_OTO_EK_KAT    4.0f             // /mik tavaninin ustune en fazla +12 dB
 #define PLAY_MAX_BYTES    (512 * 1024)
 
 #define DEBOUNCE_MS        40
@@ -80,7 +83,8 @@ enum CmdType : uint8_t {
   CMD_SFX,            // ses efekti
   CMD_OPENING,        // acilis cumlesi
   CMD_PLAY_PHRASE,    // hazir cumle (UI emniyet siniri)
-  CMD_RECONNECT       // /baglan
+  CMD_RECONNECT,      // /baglan
+  CMD_MIC_OLC         // /mikolc: butonsuz olcum, kopruye gitmez
 };
 
 enum SfxId : uint8_t { SFX_TOUCH = 0, SFX_DIZZY, SFX_REC_START, SFX_SHORT_BEEP, SFX_ERROR, SFX_BOOT };
@@ -129,7 +133,7 @@ static char gKopruIp[32] = "";
 static uint16_t gKopruPort = 5000;
 static int gSes = 50;
 static int gUykuSn = 60;
-static int gMicShift = 14;
+static int gMicShift = 14;              // /mik: azami kazanc (kayit otomatik seviyelendirilir)
 static bool gWifiBgOnly = true;
 static wifi_power_t gTxPower = WIFI_POWER_13dBm;
 
@@ -150,6 +154,7 @@ static volatile uint16_t gFiredMask = 0;
 static float currentTempC();
 
 static int16_t *gRecBuf = NULL;
+static float *gRecRaw = NULL;             // kirpmadan ham kayit; NULL ise eski yol
 static int16_t *gPlayBuf = NULL;
 
 static bool gOledOk = false, gMpuOk = false, gMicOk = false, gAmpOk = false;
@@ -1117,6 +1122,160 @@ static void speakAnswer(Answer &a, uint32_t reqId) {
   sendEvt(EVT_TALK_DONE, (uint8_t)a.duygu, reqId);
 }
 
+// /mik'in eski olcegi: ham (>> MIC_HAM_SHIFT) * oldGain == >> gMicShift
+static float micOldGain() {
+  int sh = gMicShift - MIC_HAM_SHIFT;
+  if (sh < 0) sh = 0;
+  if (sh > 16) sh = 16;
+  return 1.0f / (float)(1u << (unsigned)sh);
+}
+
+// Bos okumada dondurmeden bekle. I2S zaman asimi zaten bekler; bu yedektir.
+static void micIdle() {
+  vTaskDelay(pdMS_TO_TICKS(5));
+}
+
+// Ortak okuma: isinma atilir, DC filtresi uygulanir.
+// gRecRaw varsa kirpmadan float; yoksa eski >> gMicShift + sert kirpma.
+// stopOnRelease: buton yolu (gPttHeld). *released, dongu buton birakilinca bittiyse true.
+static size_t captureMic(size_t limit, uint32_t guardMs, bool stopOnRelease, bool *released) {
+  if (released) *released = false;
+  if (limit > REC_MAX_SAMPLES) limit = REC_MAX_SAMPLES;
+
+  int32_t buf[256];
+  size_t skipped = 0;
+  int guard = 0;
+  while (skipped < REC_SKIP_SAMPLES && guard < 40) {
+    size_t n = micI2S.readBytes((char *)buf, sizeof(buf)) / 4;
+    if (n == 0) { guard++; micIdle(); continue; }
+    skipped += n;
+  }
+
+  size_t count = 0;
+  float px = 0.0f, py = 0.0f;
+  bool first = true;
+  bool useRaw = (gRecRaw != NULL);
+  uint32_t t0 = millis();
+  while (count < limit && (millis() - t0) < guardMs) {
+    if (stopOnRelease && !gPttHeld) {
+      if (released) *released = true;
+      break;
+    }
+    size_t n = micI2S.readBytes((char *)buf, sizeof(buf)) / 4;
+    if (n == 0) { micIdle(); continue; }
+    for (size_t i = 0; i < n && count < limit; i++) {
+      float x = (float)(buf[i] >> (useRaw ? MIC_HAM_SHIFT : gMicShift));
+      if (first) { px = x; first = false; }
+      float y = x - px + 0.995f * py;          // DC cikaran yuksek geciren filtre
+      px = x;
+      py = y;
+      if (useRaw) {
+        gRecRaw[count++] = y;
+      } else {
+        if (y > 32767.0f) y = 32767.0f;
+        if (y < -32768.0f) y = -32768.0f;
+        gRecBuf[count++] = (int16_t)y;
+      }
+    }
+  }
+  return count;
+}
+
+// Kazanc sonrasi en sessiz 100 ms pencerenin RMS'i (dBFS).
+static float noiseFloorDbfs(size_t count) {
+  if (count == 0 || !gRecBuf) return -99.0f;
+  size_t win = (size_t)((100u * (uint32_t)AUDIO_RATE) / 1000u);
+  if (win < 1) win = 1;
+  if (win > count) win = count;
+  int64_t sq = 0;
+  for (size_t i = 0; i < win; i++) {
+    int32_t s = gRecBuf[i];
+    sq += (int64_t)s * (int64_t)s;
+  }
+  int64_t best = sq;
+  for (size_t i = win; i < count; i++) {
+    int32_t add = gRecBuf[i];
+    int32_t sub = gRecBuf[i - win];
+    sq += (int64_t)add * (int64_t)add - (int64_t)sub * (int64_t)sub;
+    if (sq < best) best = sq;
+  }
+  if (best < 0) best = 0;
+  float rms = (float)sqrt((double)best / (double)win);
+  return rms > 0.5f ? 20.0f * log10f(rms / 32768.0f) : -99.0f;
+}
+
+// Kirp (istege bagli), seviyele, gRecBuf'a yaz, tek satir log.
+// doTrim: buton birakildi. atLimit: 6 sn ornek tavani (kirpma yok, "[6 sn siniri]").
+static size_t finishMic(size_t count, bool doTrim, bool atLimit, bool withNoise) {
+  if (count > REC_MAX_SAMPLES) count = REC_MAX_SAMPLES;
+  if (doTrim && !atLimit) {
+    size_t trim = (size_t)(((uint32_t)REC_TAIL_TRIM_MS * (uint32_t)AUDIO_RATE) / 1000u);
+    if (trim > 0 && count >= (size_t)REC_MIN_SAMPLES + trim) count -= trim;
+  }
+
+  float oldGain = micOldGain();
+  float gain = oldGain;
+  float hamAmp = 0.0f;
+  int peak = 0;
+  double sq = 0.0;
+
+  if (gRecRaw) {
+    float rawPeak = 0.0f;
+    for (size_t i = 0; i < count; i++) {
+      float a = gRecRaw[i];
+      if (a < 0.0f) a = -a;
+      if (a > rawPeak) rawPeak = a;
+    }
+    float maxGain = oldGain * MIC_OTO_EK_KAT;
+    float target = 32767.0f * powf(10.0f, -3.0f / 20.0f);   // tepe -3 dBFS
+    if (rawPeak > 0.0f) {
+      gain = target / rawPeak;
+      if (gain > maxGain) gain = maxGain;
+    }
+    hamAmp = rawPeak * oldGain;
+    for (size_t i = 0; i < count; i++) {
+      float s = gRecRaw[i] * gain;
+      if (s > 32767.0f) s = 32767.0f;
+      if (s < -32768.0f) s = -32768.0f;
+      int32_t r = (int32_t)lroundf(s);
+      if (r > 32767) r = 32767;
+      if (r < -32768) r = -32768;
+      int16_t sample = (int16_t)r;
+      gRecBuf[i] = sample;
+      int a = sample < 0 ? -(int)sample : (int)sample;
+      if (a > peak) peak = a;
+      sq += (double)sample * (double)sample;
+    }
+  } else {
+    for (size_t i = 0; i < count; i++) {
+      int16_t sample = gRecBuf[i];
+      int a = sample < 0 ? -(int)sample : (int)sample;
+      if (a > peak) peak = a;
+      sq += (double)sample * (double)sample;
+    }
+    hamAmp = (float)peak;
+    gain = oldGain;
+  }
+
+  float dur = (float)count / (float)AUDIO_RATE;
+  float rms = count ? (float)sqrt(sq / (double)count) : 0.0f;
+  float hamDb = hamAmp > 0.0f ? 20.0f * log10f(hamAmp / 32768.0f) : -99.0f;
+  float pk = peak > 0 ? 20.0f * log10f((float)peak / 32768.0f) : -99.0f;
+  float rd = rms > 0.5f ? 20.0f * log10f(rms / 32768.0f) : -99.0f;
+  float gainDb = (oldGain > 0.0f && gain > 0.0f) ? 20.0f * log10f(gain / oldGain) : 0.0f;
+  if (withNoise) {
+    float taban = noiseFloorDbfs(count);
+    Serial.printf("[Kayit] %.2f sn, %u bayt, ham tepe %.1f dBFS, kazanc %+.1f dB, tepe %.1f dBFS, RMS %.1f dBFS, gurultu tabani %.1f dBFS (shift=%d)%s\r\n",
+                  dur, (unsigned)(count * 2), hamDb, gainDb, pk, rd, taban, gMicShift,
+                  atLimit ? " [6 sn siniri]" : "");
+  } else {
+    Serial.printf("[Kayit] %.2f sn, %u bayt, ham tepe %.1f dBFS, kazanc %+.1f dB, tepe %.1f dBFS, RMS %.1f dBFS (shift=%d)%s\r\n",
+                  dur, (unsigned)(count * 2), hamDb, gainDb, pk, rd, gMicShift,
+                  atLimit ? " [6 sn siniri]" : "");
+  }
+  return count;
+}
+
 // bas-konus kaydi
 static void doRecord(const NetCmd &c) {
   sfxPlay(SFX_REC_START);
@@ -1125,45 +1284,10 @@ static void doRecord(const NetCmd &c) {
     sendEvt(EVT_REC_SHORT, 0, c.reqId);
     return;
   }
-  int32_t buf[256];
-  size_t skipped = 0;
-  int guard = 0;
-  while (skipped < REC_SKIP_SAMPLES && guard < 40) {
-    size_t n = micI2S.readBytes((char *)buf, sizeof(buf)) / 4;
-    if (n == 0) { guard++; continue; }
-    skipped += n;
-  }
-
-  size_t count = 0;
-  float px = 0.0f, py = 0.0f;
-  bool first = true;
-  int peak = 0;
-  double sq = 0.0;
-  uint32_t t0 = millis();
-  while (gPttHeld && count < REC_MAX_SAMPLES && (millis() - t0) < 7000) {
-    size_t n = micI2S.readBytes((char *)buf, sizeof(buf)) / 4;
-    if (n == 0) continue;
-    for (size_t i = 0; i < n && count < REC_MAX_SAMPLES; i++) {
-      float x = (float)(buf[i] >> gMicShift);
-      if (first) { px = x; first = false; }
-      float y = x - px + 0.995f * py;          // DC cikaran yuksek geciren filtre
-      px = x;
-      py = y;
-      if (y > 32767.0f) y = 32767.0f;
-      if (y < -32768.0f) y = -32768.0f;
-      int16_t s = (int16_t)y;
-      gRecBuf[count++] = s;
-      int a = s < 0 ? -(int)s : (int)s;
-      if (a > peak) peak = a;
-      sq += (double)s * (double)s;
-    }
-  }
-  float dur = (float)count / (float)AUDIO_RATE;
-  float rms = count ? (float)sqrt(sq / (double)count) : 0.0f;
-  float pk = peak > 0 ? 20.0f * log10f((float)peak / 32768.0f) : -99.0f;
-  float rd = rms > 0.5f ? 20.0f * log10f(rms / 32768.0f) : -99.0f;
-  Serial.printf("[Kayit] %.2f sn, %u bayt, tepe %.1f dBFS, RMS %.1f dBFS (shift=%d)%s\r\n",
-                dur, (unsigned)(count * 2), pk, rd, gMicShift, count >= REC_MAX_SAMPLES ? " [6 sn siniri]" : "");
+  bool released = false;
+  size_t count = captureMic(REC_MAX_SAMPLES, 7000, true, &released);
+  bool atLimit = (count >= REC_MAX_SAMPLES);
+  count = finishMic(count, released, atLimit, false);
 
   if (c.reqId != gActiveReqId) {
     Serial.println("[Kayit] iptal (UI durum degistirdi)");
@@ -1179,6 +1303,26 @@ static void doRecord(const NetCmd &c) {
   Answer a;
   bridgeAsk(true, NULL, count * 2, c.m, c.e, c.tempC, a);
   speakAnswer(a, c.reqId);
+}
+
+// /mikolc: N sn olcum. Tik yok, UI yok, kopru yok. Ayni isleme.
+static void doMicOlc(const NetCmd &c) {
+  PitircikState st = gState;
+  if (st != ST_IDLE && st != ST_HAPPY && st != ST_SLEEPY) {
+    Serial.println("simdi olmaz");
+    return;
+  }
+  if (!gMicOk) {
+    Serial.println("[Kayit] mikrofon yok");
+    return;
+  }
+  unsigned sec = c.arg;
+  if (sec < 1) sec = 1;
+  if (sec > 6) sec = 6;
+  size_t limit = (size_t)sec * (size_t)AUDIO_RATE;
+  uint32_t guardMs = sec * 1000u + 1000u;
+  size_t count = captureMic(limit, guardMs, false, NULL);
+  finishMic(count, false, false, true);
 }
 
 static void doAskText(const NetCmd &c) {
@@ -1267,6 +1411,7 @@ static void netTask(void *pv) {
           }
           bridgePing();
           break;
+        case CMD_MIC_OLC:    doMicOlc(cmd); break;
       }
     }
   }
@@ -1278,7 +1423,7 @@ static void netTask(void *pv) {
 static void printHelp() {
   Serial.println("Komutlar: /ssid <ad> | /sifre <sifre> | /kopru <ip> | /baglan | /sor <metin> | /ses <0-100> | "
                  "/cevrimdisi | /cevrimici | /durum | /bulanik S H I | /sicaklik [C|sensor] | "
-                 "/yuz <ad> | /uyku <sn> | /mik <8-20> | /yardim");
+                 "/yuz <ad> | /uyku <sn> | /mik <8-20> | /mikolc <1-6> | /yardim");
 }
 
 static void sendCmd(uint8_t type, uint8_t arg, uint32_t reqId, const char *text) {
@@ -1648,13 +1793,24 @@ static void uiTask(void *pv) {
             prefs.putInt("uyku_sn", gUykuSn);
             Serial.printf("Uyku suresi: %d sn\r\n", gUykuSn);
           } else Serial.println("Kullanim: /uyku <3-3600 sn>");
+        } else if (strncmp(line, "/mikolc", 7) == 0 && (line[7] == ' ' || line[7] == '\0')) {
+          int v = 0;
+          if (sscanf(line + 7, "%d", &v) == 1 && v >= 1 && v <= 6) {
+            if (gState == ST_IDLE || gState == ST_HAPPY || gState == ST_SLEEPY) {
+              sendCmd(CMD_MIC_OLC, (uint8_t)v, 0, NULL);
+            } else {
+              Serial.println("simdi olmaz");
+            }
+          } else {
+            Serial.println("Kullanim: /mikolc <1-6>");
+          }
         } else if (strncmp(line, "/mik", 4) == 0 && (line[4] == ' ' || line[4] == '\0')) {
           int v = 0;
           if (sscanf(line + 4, "%d", &v) == 1 && v >= 8 && v <= 20) {
             gMicShift = v;
             prefs.putInt("mik_shift", gMicShift);
-            Serial.printf("Mikrofon kaydirma: >> %d (kucuk sayi = daha yuksek kazanc)\r\n", gMicShift);
-          } else Serial.println("Kullanim: /mik <8-20>");
+            Serial.printf("Mikrofon azami kazanc: >> %d (kucuk sayi = daha yuksek tavan; kayit otomatik seviyelendirilir)\r\n", gMicShift);
+          } else Serial.println("Kullanim: /mik <8-20> (azami kazanc; kayit otomatik seviyelendirilir)");
         } else if (strcmp(line, "/yardim") == 0) {
           printHelp();
         } else {
@@ -1844,10 +2000,12 @@ void setup() {
   gMpuOk = initMpuRaw();
   if (!gMpuOk) Serial.println("[UI] MPU6050 bulunamadi (0x68) -> sallama kapali");
 
-  // PSRAM tamponlari (bir kez)
+  // PSRAM tamponlari (bir kez). gRecRaw basarisizsa eski kirpan yol kalir.
   gRecBuf = (int16_t *)ps_malloc(REC_MAX_BYTES);
   gPlayBuf = (int16_t *)ps_malloc(PLAY_MAX_BYTES);
   if (!gRecBuf || !gPlayBuf) haltPsram();
+  gRecRaw = (float *)ps_malloc((size_t)REC_MAX_SAMPLES * sizeof(float));
+  if (!gRecRaw) Serial.println("[Kayit] gRecRaw ayrilamadi (384 KB) -> eski kirpan yol");
 
   // I2S: once mikrofon, sonra amfi (mic_test / ses_test'te dogrulanan ayarlar)
   micI2S.setTimeout(200);

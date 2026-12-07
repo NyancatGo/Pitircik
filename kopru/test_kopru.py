@@ -134,6 +134,41 @@ def offline_testler():
         kontrol("WAV başlığı 16 kHz mono 16-bit", (wf.getframerate(), wf.getnchannels(), wf.getsampwidth()) == (16000, 1, 2))
     kontrol("WAV .name", K.pcm16k_to_wav_bytes(b"\x00\x00").name == "kayit.wav")
 
+    print("\n== STT ön işleme ==")
+    sr = 16000
+    dc = 2500.0
+    n_ton = sr // 2
+    t_ton = np.arange(n_ton) / sr
+    ton = 8000.0 * np.sin(2 * np.pi * 440.0 * t_ton)
+    ham_f = np.concatenate([np.full(sr, dc), ton + dc, np.full(sr, dc)])
+    pcm_on = np.clip(np.round(ham_f), -32768, 32767).astype("<i2").tobytes()
+    giris = np.frombuffer(pcm_on, dtype="<i2").astype(np.float64)
+    cikti = K.stt_on_isle(pcm_on)
+    y = np.frombuffer(cikti, dtype="<i2").astype(np.float64)
+    sure = y.size / sr
+    tepe = float(np.max(np.abs(y))) if y.size else 0.0
+    tepe_db = 20.0 * np.log10(tepe / 32768.0) if tepe else -999.0
+    kontrol("STT kırpma ~1.1 sn (0.5 + 2×0.3)", abs(sure - 1.1) <= 0.12 and y.size < giris.size, f"{sure:.3f} sn")
+    kontrol("STT tepe ≈ -3 dBFS, kırpma yok", abs(tepe_db + 3.0) < 0.25 and tepe < 32767, f"{tepe_db:.2f} dBFS, tepe {tepe:.0f}")
+    kontrol("STT DC offset kalktı", abs(float(giris.mean())) > 500 and abs(float(y.mean())) < 40,
+            f"giriş {giris.mean():.0f} çıkış {y.mean():.2f}")
+    ton_q = 200.0 * np.sin(2 * np.pi * 440.0 * t_ton)
+    pcm_q = np.clip(np.round(np.concatenate([np.zeros(sr), ton_q, np.zeros(sr)])), -32768, 32767).astype("<i2").tobytes()
+    yq = np.frombuffer(K.stt_on_isle(pcm_q), dtype="<i2").astype(np.float64)
+    tq = float(np.max(np.abs(yq))) if yq.size else 0.0
+    kontrol("STT kazanç tavanı +20 dB, kırpma yok", 800 < tq < 6000, f"tepe {tq:.0f}")
+    zs = np.zeros(sr * 2, dtype="<i2").tobytes()
+    kontrol("STT tam sessizlikte uzunluk aynı", len(K.stt_on_isle(zs)) == len(zs))
+    kisa = (np.sin(np.arange(100) * 0.37) * 4000 + 250).astype("<i2").tobytes()
+    kontrol("STT 100 örnek değişmez", K.stt_on_isle(kisa) == kisa)
+    kontrol("STT boş / tek bayt / tek örnek değişmez",
+            K.stt_on_isle(b"") == b"" and K.stt_on_isle(b"\x01") == b"\x01" and K.stt_on_isle(b"\x34\x12") == b"\x34\x12")
+    try:
+        tek_uzun = K.stt_on_isle(zs + b"\xff")
+        kontrol("STT tek sayılı uzun girdi hata vermez", isinstance(tek_uzun, bytes) and len(tek_uzun) > 0)
+    except Exception as e:  # noqa: BLE001
+        kontrol("STT tek sayılı uzun girdi hata vermez", False, type(e).__name__)
+
     print("\n== Flask (anahtarsız) ==")
     gecici = Path(tempfile.mkdtemp(prefix="pitircik_test_"))
     ayarlar.SAYAC_DOSYASI = gecici / "sayac.json"
@@ -156,6 +191,7 @@ def offline_testler():
     sahte = SahteOpenAI()
     K._client = sahte
     K._llm_secenek_onbellek.clear()
+    K._stt_ipucu_onbellek.clear()
     K._stt_modeller = list(ayarlar.STT_MODELLER)
     K._llm_modeller = list(ayarlar.LLM_MODELLER)
     sorular = ["Merhaba, kimsin?", "Bana ders çalışma tavsiyesi ver", "PWM nedir?"]
@@ -409,6 +445,7 @@ def offline_testler():
             super().__init__()
             self.ilk_uyku = ilk_uyku
             self.wavlar = []
+            self.promptlar = []
             self._kilit = threading.Lock()
             self._n = 0
 
@@ -428,6 +465,7 @@ def offline_testler():
                 self._n += 1
                 sira = self._n
                 self.wavlar.append((bas4, okunur, id(dosya)))
+                self.promptlar.append(kw.get("prompt"))
                 self.cagrilar.append(("stt", kw["model"]))
             if sira == 1 and self.ilk_uyku:
                 time.sleep(self.ilk_uyku)
@@ -475,6 +513,7 @@ def offline_testler():
     eski_stt_esik, eski_llm_esik = ayarlar.STT_YEDEK_SN, ayarlar.LLM_YEDEK_SN
     eski_stt_mod, eski_llm_mod = list(K._stt_modeller), list(K._llm_modeller)
     eski_onbellek = {k: dict(v) for k, v in K._llm_secenek_onbellek.items()}
+    eski_ipucu = dict(K._stt_ipucu_onbellek)
     eski_client = K._client
     pcm_stt = b"\x01\x00" * 160
     try:
@@ -483,6 +522,7 @@ def offline_testler():
         K._stt_modeller = ["gpt-4o-mini-transcribe"]
         K._llm_modeller = list(ayarlar.LLM_MODELLER)
         K._llm_secenek_onbellek.clear()
+        K._stt_ipucu_onbellek.clear()
 
         s = SttYedekSahte(ilk_uyku=0.8)
         t = time.time()
@@ -495,6 +535,8 @@ def offline_testler():
                 len(s.wavlar) == 2 and len({w[2] for w in s.wavlar}) == 2
                 and all(bas == b"RIFF" and ok for bas, ok, _dosya in s.wavlar),
                 str([(bas, ok) for bas, ok, _dosya in s.wavlar]))
+        kontrol("yavaş STT yedeği de ipucu aldı",
+                s.promptlar == [ayarlar.STT_IPUCU, ayarlar.STT_IPUCU], str(s.promptlar))
 
         s = SttYedekSahte()
         metin, _stt_model = K.stt_cagri(s, pcm_stt)
@@ -554,7 +596,100 @@ def offline_testler():
         K._llm_modeller = eski_llm_mod
         K._llm_secenek_onbellek.clear()
         K._llm_secenek_onbellek.update(eski_onbellek)
+        K._stt_ipucu_onbellek.clear()
+        K._stt_ipucu_onbellek.update(eski_ipucu)
         K._client = eski_client
+
+    print("\n== STT ipucu ve yankı ==")
+
+    class IpucuSahte(SahteOpenAI):
+        """prompt varsa reddeder. Her çağrının modelini, ipucunu ve WAV kimliğini tutar."""
+
+        def __init__(self, reddet=False, transcript="merhaba robot"):
+            super().__init__(transcript=transcript)
+            self.reddet = reddet
+            self.stt_kayit = []
+
+        def _stt(self, **kw):
+            dosya = kw["file"]
+            n = -1
+            try:
+                with wave.open(dosya, "rb") as w:
+                    n = w.getnframes()
+            except Exception:
+                n = -1
+            self.stt_kayit.append((kw["model"], kw.get("prompt"), n, id(dosya)))
+            self.cagrilar.append(("stt", kw["model"]))
+            if kw["model"] == "gpt-transcribe":
+                raise Exception("Error code: 404 - model_not_found: The model `gpt-transcribe` does not exist")
+            if self.reddet and "prompt" in kw:
+                raise Exception("Unsupported parameter: 'prompt'")
+            assert kw["file"].name == "kayit.wav" and kw["language"] == "tr"
+            return SimpleNamespace(text=self.transcript)
+
+    eski_stt_mod = list(K._stt_modeller)
+    eski_ipucu = dict(K._stt_ipucu_onbellek)
+    eski_on = ayarlar.STT_ON_ISLEME
+    try:
+        K._stt_modeller = ["gpt-4o-mini-transcribe"]
+        K._stt_ipucu_onbellek.clear()
+        ayarlar.STT_ON_ISLEME = True
+        s = IpucuSahte()
+        metin, model = K.stt_cagri(s, pcm_on)
+        n_beklenen = int(round(1.1 * 16000))
+        kontrol("STT isteği ipucu taşır, ön işlenmiş WAV",
+                metin == "merhaba robot" and model == "gpt-4o-mini-transcribe"
+                and len(s.stt_kayit) == 1 and s.stt_kayit[0][1] == ayarlar.STT_IPUCU
+                and abs(s.stt_kayit[0][2] - n_beklenen) <= int(0.12 * 16000),
+                f"kare {s.stt_kayit[0][2] if s.stt_kayit else None}")
+        ayarlar.STT_ON_ISLEME = False
+        s = IpucuSahte()
+        K.stt_cagri(s, pcm_on)
+        kontrol("STT_ON_ISLEME kapalıyken WAV girdi uzunluğunda",
+                len(s.stt_kayit) == 1 and s.stt_kayit[0][2] == len(pcm_on) // 2,
+                f"kare {s.stt_kayit[0][2] if s.stt_kayit else None}")
+        ayarlar.STT_ON_ISLEME = True
+        K._stt_ipucu_onbellek.clear()
+        s = IpucuSahte(reddet=True)
+        metin, _model = K.stt_cagri(s, pcm_stt)
+        kontrol("ipucu reddi -> ikinci çağrı ipucusuz, taze WAV",
+                metin == "merhaba robot" and [k[1] for k in s.stt_kayit] == [ayarlar.STT_IPUCU, None]
+                and len({k[3] for k in s.stt_kayit}) == 2,
+                str([(k[0], k[1] is not None) for k in s.stt_kayit]))
+        s.stt_kayit.clear()
+        metin, _model = K.stt_cagri(s, pcm_stt)
+        kontrol("ipucu reddi hatırlanır (sonraki istek tek çağrı, ipucusuz)",
+                metin == "merhaba robot" and len(s.stt_kayit) == 1 and s.stt_kayit[0][1] is None,
+                str(s.stt_kayit))
+
+        K._stt_modeller = list(ayarlar.STT_MODELLER)
+        K._stt_ipucu_onbellek.clear()
+        K._llm_secenek_onbellek.clear()
+        ayarlar.SAYAC_DOSYASI = gecici / "sayac_ipucu.json"
+        sahte_y = SahteOpenAI(transcript="Pıtırcık, Bartın, ESP32, PWM.")
+        K._client = sahte_y
+        n_llm = len([x for x in sahte_y.cagrilar if x[0] == "llm"])
+        r = c.post("/ask", data=pcm_ses, content_type="application/octet-stream")
+        j = r.get_json() or {}
+        kontrol("ipucu yankısı -> /ask sessiz yol, duyulan boş",
+                r.status_code == 200 and j.get("duyulan") == "" and j.get("duygu") == "saskin"
+                and j.get("ekran") == ayarlar.SESSIZ_EKRAN and j.get("cevap") == ayarlar.SESSIZ_CEVAP
+                and len([x for x in sahte_y.cagrilar if x[0] == "llm"]) == n_llm,
+                f"HTTP {r.status_code} duyulan={j.get('duyulan')!r}")
+        sahte_y.transcript = "Pıtırcık bugün hava nasıl"
+        r = c.post("/ask", data=pcm_ses, content_type="application/octet-stream")
+        j = r.get_json() or {}
+        kontrol("Pıtırcık artı başka sözler durur",
+                r.status_code == 200 and j.get("duyulan") == "Pıtırcık bugün hava nasıl" and j.get("duygu") == "mutlu",
+                f"HTTP {r.status_code} duyulan={j.get('duyulan')!r}")
+        kontrol("kısa gerçek soru yankı sayılmaz ('Bulanık mantık?', 'Pıtırcık!')",
+                K._stt_yanki_temizle("Bulanık mantık?") == "Bulanık mantık?"
+                and K._stt_yanki_temizle("Pıtırcık!") == "Pıtırcık!")
+    finally:
+        ayarlar.STT_ON_ISLEME = eski_on
+        K._stt_modeller = eski_stt_mod
+        K._stt_ipucu_onbellek.clear()
+        K._stt_ipucu_onbellek.update(eski_ipucu)
 
     print("\n== Edge-TTS yedeği (gerçek) ==")
     s_iki = SahteOpenAI(tts_zaman_asimi=2)
