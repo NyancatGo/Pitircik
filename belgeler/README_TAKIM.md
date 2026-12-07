@@ -7,6 +7,8 @@ Pıtırcık, masada duran sesli yapay zekâ robotudur (BTS421). Bu kılavuz yaz�
 - **Mimari:** ESP32-S3 (gözler, sensörler, bulanık mantık, ses kaydı ve çalma) + laptop köprüsü (OpenAI: ses→yazı, cevap, yazı→ses). Köprü ESP32'yi API anahtarından ve ağır işten kurtarır; **anahtar laptopta, Windows ortam değişkeninde kalır.**
 - **Neden 16 kHz?** Amfi ve mikrofon zinciri 16 kHz'de; OpenAI TTS 24 kHz verir, köprü 16 kHz'e çevirir.
 - **İnternet giderse?** Pıtırcık susmaz: flash'taki hazır cümlelerle çevrimdışı konuşur.
+- **Konuşma hafızası:** robot açıkken son 10 soru-cevabı hatırlar ("Peki bunu nerede kullanırım?" gibi devam soruları çalışır). Robot her açılışta yeni bir oturum kimliği üretir; kapanıp açılınca ya da `/unut` yazılınca hafıza sıfırlanır. Köprü yeniden başlarsa da sıfırlanır. Ayar: `kopruyarlar.py` → `HAFIZA_TUR`.
+- **Kendini ve durumunu bilir:** tarih/saat, kendi donanımı ve sınırları (kamera yok, internette arama yok), ruh hâli ve son hisleri (az önce sevildi mi, sallandı mı, ne kadar yalnız kaldı) talimatla modele verilir. Bilmediğini uydurmaz, anlamsız ya da yanlış duyulmuş soruda tekrar sormanı ister.
 - **Cevap sesi cümle cümle gelir.** Köprü cevabı cümlelere ayırır. İlk cümle hazır olunca robot onu çalar; sonraki cümle bu arada hazırlanır, çalma bitince robot onu ister. "Merhaba!" gibi kısa bir ilk cümle tek başına çalar.
 - **Ne kadar beklenir? (7 Aralık)** OpenAI normalken ses, butonu bıraktıktan yaklaşık 3 sn sonra başlar. OpenAI yavaşsa 5–7 sn. Köprü yavaş çağrıya bir yedek istek gönderir ve önce biteni kullanır. Eskiden 22 sn takılıp çevrimdışı cümleye düşen cevap artık kısa kesilir.
 - **Bulanık mantık:** eFLL ile Mamdani + centroid; 3 girdi (sevilme, sallanma, ilgisizlik), 2 çıktı (mutluluk, enerji), 12 kural. MOD ekranında hangi kuralların ateşlendiği canlı görünür.
@@ -94,6 +96,7 @@ Bilgiler kartta saklanır (kaynak kodda yok). Wi-Fi bağlanamazsa Pıtırcık ç
 | `/uyku <sn>` | Uykuya geçme süresi (demo için `/uyku 20`) |
 | `/mik <8-20>` | Mikrofonun **en yüksek** kazancı (küçük sayı = daha yüksek tavan; varsayılan 14). Kayıt her seferinde otomatik seviyelenir: yüksek ses kırpılmaz, kısık ses en fazla +12 dB yükseltilir |
 | `/mikolc <1-6>` | Mikrofonu N saniye **sessizce** ölçer (tık sesi yok, yüz değişmez, köprüye gitmez). Tepe, kazanç, RMS ve gürültü tabanını yazar. Yalnızca robot boştayken (IDLE/HAPPY/SLEEPY) |
+| `/unut` | Konuşma hafızasını sıfırlar (yeni oturum kimliği). Sunumda baştan başlamak için |
 | `/yardim` | Komut listesi. `/tx` ve `/proto` çalışır ama bu listede yazmaz |
 
 ## 6. Kullanım (robot üzerinde)
@@ -128,6 +131,7 @@ Cümle sırası `cumleler.txt`'te: 0–6 çevrimdışı (ekran metniyle aynı s�
 | Pıtırcık köprüye ulaşamıyor | Mobil Etkin Nokta: telefonda laptopun ağına bağlan, tarayıcıda `http://192.168.137.1:5000/ping` aç. Telefon hotspot'u: `http://<laptop-ip>:5000/ping`. Açılmıyorsa Güvenlik Duvarı'nda Python'a **özel ağ** izni ver |
 | Hep çevrimdışı cümle söylüyor | `/durum`: WiFi=OK, Kopru=OK, openai=var olmalı. `OPENAI_API_KEY` yoksa köprü 503 verir (ortam değişkenini ekleyip köprüyü yeniden başlat) |
 | Ses yok ama robot konuşuyor gibi (TALKING) | `/durum`'da `Amfi=ok` görmek yetmez. Bu satır kartın ses çıkışının açıldığını söyler; amfinin güç aldığını göremez. Amfinin ayrı USB kablosunu kontrol et, tak-çıkar |
+| Robot arada köprüye ulaşamıyor (`connection refused`, `/ping` saniyeler sürüyor) | Laptop internete **5 GHz** Wi-Fi ile bağlıyken etkin nokta 2,4 GHz'de yayın yapıyorsa tek Wi-Fi kartı iki bant arasında gidip gelir; robotun paketleri gecikir ya da kaybolur (8 Aralık yurt ağında görüldü). Çözüm: laptopa interneti kabloyla ya da telefondan **USB ile** ver, ya da laptopu 2,4 GHz bir ağa bağla |
 | Cevap geç geliyor | Köprü penceresindeki STT / LLM / TTS sürelerine bak. OpenAI yavaşsa yedek istek zaten devreye girer. Hepsi birden uzunsa laptopun interneti kötü olabilir: terminalde `ping -n 20 1.1.1.1` yaz; **paket kaybı** (gönderilip geri gelmeyen paket) %5'ten fazlaysa sorun internettedir. Bazı ağlar (yurt, okul) ping'i engeller; o zaman `curl -o NUL -w "%{time_total}" https://api.openai.com/v1/models` yaz: 1–2 sn'nin altı iyidir (7 Aralık akşamı telefonun mobil verisinde %26–60 kayıp vardı). Telefonu çekimi iyi yere koy ya da laptopa başka internet bağla |
 | Ses yok / cızırtı | Amfinin USB kablosu **USB-A → Type-C** mi, GND jumper'ı takılı mı, önce amfi sonra kart takılmış mı? `/ses 70` dene |
 | Beni yanlış duyuyor | Seri çıktıda `[Kayit]` satırına bak: `kazanc +12.0 dB` hep tavandaysa ses çok kısık → robota yaklaş ya da `/mik 13`. Köprü penceresindeki `[STT] girdi ... sn` satırı köprünün sesi nasıl temizlediğini gösterir. Özel adlar (Pıtırcık, Bartın, PWM…) için ipucu listesi `kopru\ayarlar.py` → `STT_IPUCU`; yeni bir ad sık yanlış duyuluyorsa listeye ekle |

@@ -20,7 +20,7 @@ import time
 import unicodedata
 import uuid
 import wave
-from collections import OrderedDict
+from collections import OrderedDict, deque
 from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from datetime import datetime
 
@@ -47,6 +47,9 @@ _audio_cache = OrderedDict()
 _audio_lock = threading.Lock()
 _sayac_lock = threading.Lock()
 _log_lock = threading.Lock()
+# Oturum (X-Oturum) -> son turlar. Robot acikken hatirlanir; yeni kimlik veya kopru yeniden baslarsa sifir.
+_hafiza = OrderedDict()
+_hafiza_lock = threading.Lock()
 
 
 def log(msg: str):
@@ -510,12 +513,17 @@ _SEMA = {
 }
 
 
-def llm_cagri(client, soru: str, m: int, e: int, sicaklik):
-    """(dict, model) döner. dict: cevap, duygu, ekran."""
-    mesajlar = [
-        {"role": "system", "content": ayarlar.sistem_talimati_olustur(m, e, sicaklik)},
-        {"role": "user", "content": soru},
-    ]
+def llm_cagri(client, soru: str, m: int, e: int, sicaklik, gecmis=None,
+              sevilme=None, sallanma=None, ilgisizlik=None):
+    """(dict, model) döner. dict: cevap, duygu, ekran.
+    gecmis: bu oturumun onceki turlari [(soru, cevap, duygu, ekran), ...] (yoksa bos)."""
+    mesajlar = [{"role": "system", "content": ayarlar.sistem_talimati_olustur(
+        m, e, sicaklik, None, sevilme, sallanma, ilgisizlik)}]
+    for eski_soru, eski_cevap, eski_duygu, eski_ekran in (gecmis or ()):
+        mesajlar.append({"role": "user", "content": eski_soru})
+        mesajlar.append({"role": "assistant", "content": json.dumps(
+            {"cevap": eski_cevap, "duygu": eski_duygu, "ekran": eski_ekran}, ensure_ascii=False)})
+    mesajlar.append({"role": "user", "content": soru})
     son_hata = None
     for model in list(_llm_modeller):
         sec = _llm_secenek_onbellek.get(model) or {"rf": "schema", "tok": "max_completion_tokens",
@@ -661,14 +669,39 @@ def cache_ekle(veri) -> str:
 # İstek işleme
 # --------------------------------------------------------------------------
 _RUH_RE = re.compile(r"M\s*=\s*(-?\d+)\s*;\s*E\s*=\s*(-?\d+)")
+_RUH_ALAN_RE = re.compile(r"(?:^|;)\s*([SHI])\s*=\s*([^;]*)")
+_OTURUM_RE = re.compile(r"^[A-Za-z0-9_-]{4,32}$")
+
+
+def _his_kisitla(metin, alt, ust, tam_sayi: bool):
+    """Basliktaki sayiyi sinira kirpar. Yoksa veya sayi degilse None."""
+    if metin is None:
+        return None
+    metin = metin.strip()
+    if tam_sayi:
+        if not re.fullmatch(r"-?\d+", metin):
+            return None
+        deger = int(metin)
+    else:
+        if not re.fullmatch(r"-?\d+(?:\.\d+)?", metin):
+            return None
+        deger = float(metin)
+    return max(alt, min(ust, deger))
 
 
 def ruh_hali_oku():
+    """(m, e, sicaklik, sevilme, sallanma, ilgisizlik).
+    Eski robot yalniz M/E gonderir. S (0-10), H (0-2) ve I (0-120) yoksa ya da bozuksa None; sayi varsa kirpilir."""
     m = e = 50
-    mt = _RUH_RE.search(request.headers.get("X-Ruh-Hali", ""))
+    baslik = request.headers.get("X-Ruh-Hali", "") or ""
+    mt = _RUH_RE.search(baslik)
     if mt:
         m = max(0, min(100, int(mt.group(1))))
         e = max(0, min(100, int(mt.group(2))))
+    alanlar = {harf: ham for harf, ham in _RUH_ALAN_RE.findall(baslik)}
+    sevilme = _his_kisitla(alanlar.get("S"), 0, 10, True)
+    sallanma = _his_kisitla(alanlar.get("H"), 0.0, 2.0, False)
+    ilgisizlik = _his_kisitla(alanlar.get("I"), 0, 120, True)
     sic = None
     try:
         h = request.headers.get("X-Sicaklik")
@@ -676,22 +709,61 @@ def ruh_hali_oku():
             sic = float(h)
     except ValueError:
         sic = None
-    return m, e, sic
+    return m, e, sic, sevilme, sallanma, ilgisizlik
+
+
+def oturum_oku():
+    """Gecerli X-Oturum. Yoksa veya `^[A-Za-z0-9_-]{4,32}$` disindaysa None (hafiza kapali)."""
+    ham = (request.headers.get("X-Oturum") or "").strip()
+    if _OTURUM_RE.fullmatch(ham):
+        return ham
+    return None
+
+
+def hafiza_getir(oturum):
+    """Oturumun eski turleri, eskiden yeniye. Gecersiz oturumda bos liste. Varsa en son kullanilan olur."""
+    if not oturum:
+        return []
+    with _hafiza_lock:
+        kuyruk = _hafiza.get(oturum)
+        if kuyruk is None:
+            return []
+        _hafiza.move_to_end(oturum)
+        return list(kuyruk)
+
+
+def hafiza_ekle(oturum, soru, cevap, duygu, ekran):
+    """Gercek bir turu ekler. Oturum sayisi HAFIZA_OTURUM_MAX'i asarsa en eski oturum dusurulur."""
+    if not oturum:
+        return
+    with _hafiza_lock:
+        kuyruk = _hafiza.get(oturum)
+        if kuyruk is None:
+            kuyruk = deque(maxlen=ayarlar.HAFIZA_TUR)
+            _hafiza[oturum] = kuyruk
+        else:
+            _hafiza.move_to_end(oturum)
+        kuyruk.append((soru, cevap, duygu, ekran))
+        while len(_hafiza) > ayarlar.HAFIZA_OTURUM_MAX:
+            _hafiza.popitem(last=False)
 
 
 def _kayit(b: dict, tts_s: float, tts_kaynak: str, ilk_ses=None):
-    """Konsol satırı + JSONL. b: duyulan, cevap, duygu, ekran, stt_s, llm_s, stt_model, llm_model, t0."""
+    """Konsol satırı + JSONL. b: duyulan, cevap, duygu, ekran, stt_s, llm_s, stt_model, llm_model, t0, hafiza_tur.
+    Oturum kimligi yazilmaz."""
     toplam = time.time() - b["t0"]
+    hafiza_tur = int(b.get("hafiza_tur", 0))
     sureler = {"stt": round(b["stt_s"], 2), "llm": round(b["llm_s"], 2), "tts": round(tts_s, 2), "toplam": round(toplam, 2)}
     ilk = ""
     if ilk_ses is not None:
         sureler["ilk_ses"] = round(ilk_ses, 2)
         ilk = f"ilk ses hazir {ilk_ses:.1f} sn | "
     log(f"[{datetime.now():%H:%M:%S}] STT {b['stt_s']:.1f} sn | LLM {b['llm_s']:.1f} sn | TTS {tts_s:.1f} sn | "
-        f"{ilk}toplam {toplam:.1f} sn | \"{b['duyulan']}\" -> {b['duygu']}")
+        f"{ilk}toplam {toplam:.1f} sn | hafiza {hafiza_tur} | \"{b['duyulan']}\" -> {b['duygu']}")
     jsonl_yaz({
         "zaman": datetime.now().isoformat(timespec="seconds"),
         "duyulan": b["duyulan"], "cevap": b["cevap"], "duygu": b["duygu"], "ekran": b["ekran"],
+        "hafiza_tur": hafiza_tur,
         "sureler": sureler,
         "modeller": {"stt": b["stt_model"], "llm": b["llm_model"], "tts": tts_kaynak},
     })
@@ -724,25 +796,33 @@ def _parcali_ses_uret(kayit: SesParcalari, cumleler: list, b: dict):
     _kayit(b, time.time() - t, kaynak, ilk_ses=ilk_ses)
 
 
-def isle(duyulan: str, stt_s: float, stt_model, m, e, sic, t0: float, parcali: bool = False):
+def isle(duyulan: str, stt_s: float, stt_model, m, e, sic, t0: float, parcali: bool = False,
+         sevilme=None, sallanma=None, ilgisizlik=None, oturum=None):
     """STT sonrası ortak hat: LLM -> temizle -> TTS -> önbellek -> JSON.
     parcali=True: JSON LLM'den hemen sonra döner (pcm_bytes=-1); ses arka planda cümle cümle üretilir,
-    ESP32 GET /audio/<id>?p=0,1,... ile alır."""
+    ESP32 GET /audio/<id>?p=0,1,... ile alır.
+    Hafizaya yalniz gercek LLM cevabi yazilir (sessiz yol, bos cevap yedegi ve istisna yazilmaz)."""
     llm_s = 0.0
     llm_model = None
+    hafiza_tur = 0
     if len(duyulan.strip()) < 2:
         cevap, duygu, ekran = ayarlar.SESSIZ_CEVAP, "saskin", ayarlar.SESSIZ_EKRAN
     else:
+        gecmis = hafiza_getir(oturum)
+        hafiza_tur = len(gecmis)
         t = time.time()
-        veri, llm_model = llm_cagri(_client, duyulan, m, e, sic)
+        veri, llm_model = llm_cagri(_client, duyulan, m, e, sic, gecmis, sevilme, sallanma, ilgisizlik)
         llm_s = time.time() - t
-        cevap = str(veri.get("cevap", "")).strip() or "Hmm, bir an düşündüm ama söyleyemedim."
+        ham_cevap = str(veri.get("cevap", "")).strip()
+        cevap = ham_cevap or "Hmm, bir an düşündüm ama söyleyemedim."
         duygu = veri.get("duygu", "notr")
         if duygu not in ("mutlu", "uzgun", "saskin", "notr"):
             duygu = "notr"
         ekran = ekran_temizle(str(veri.get("ekran", "")) or cevap) or ekran_temizle(cevap)
+        if ham_cevap:
+            hafiza_ekle(oturum, duyulan, cevap, duygu, ekran)
     b = {"duyulan": duyulan, "cevap": cevap, "duygu": duygu, "ekran": ekran, "stt_s": stt_s, "llm_s": llm_s,
-         "stt_model": stt_model, "llm_model": llm_model, "t0": t0}
+         "stt_model": stt_model, "llm_model": llm_model, "t0": t0, "hafiza_tur": hafiza_tur}
     if parcali:
         # Yalnızca parçalı yol: kısa ilk cümle ("Merhaba!") tek başına kalsın. Eski yol varsayılan 12'yi kullanır.
         cumleler = cumlelere_bol(cevap, ilk_min=ayarlar.ILK_PARCA_MIN_KR) or [cevap]
@@ -803,12 +883,14 @@ def ask():
     on = _on_kontrol()
     if on:
         return on
-    m, e, sic = ruh_hali_oku()
+    m, e, sic, sevilme, sallanma, ilgisizlik = ruh_hali_oku()
+    oturum = oturum_oku()
     try:
         t = time.time()
         duyulan, stt_model = stt_cagri(_client, pcm)
         stt_s = time.time() - t
-        return isle(duyulan, stt_s, stt_model, m, e, sic, t0, parcali=_parcali_mi())
+        return isle(duyulan, stt_s, stt_model, m, e, sic, t0, parcali=_parcali_mi(),
+                    sevilme=sevilme, sallanma=sallanma, ilgisizlik=ilgisizlik, oturum=oturum)
     except Exception as ex:  # noqa: BLE001
         log(f"  [HATA] /ask: {type(ex).__name__}: {guvenli_metin(ex)}")
         return jsonify({"hata": "openai hatasi"}), 503
@@ -824,9 +906,10 @@ def ask_text():
     on = _on_kontrol()
     if on:
         return on
-    m, e, sic = ruh_hali_oku()
+    m, e, sic, sevilme, sallanma, ilgisizlik = ruh_hali_oku()
     try:
-        return isle(soru, 0.0, None, m, e, sic, t0, parcali=_parcali_mi())
+        return isle(soru, 0.0, None, m, e, sic, t0, parcali=_parcali_mi(),
+                    sevilme=sevilme, sallanma=sallanma, ilgisizlik=ilgisizlik, oturum=oturum_oku())
     except Exception as ex:  # noqa: BLE001
         log(f"  [HATA] /ask_text: {type(ex).__name__}: {guvenli_metin(ex)}")
         return jsonify({"hata": "openai hatasi"}), 503

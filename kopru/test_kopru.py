@@ -12,6 +12,7 @@ import tempfile
 import threading
 import time
 import wave
+from datetime import datetime
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -743,6 +744,246 @@ def offline_testler():
                 all({"zaman", "duyulan", "cevap", "duygu", "sureler", "modeller"} <= set(s) for s in satirlar), f"{len(satirlar)} kayıt")
         kontrol("JSONL'de anahtar yok", "sk-" not in icerik)
         kontrol("parçalı kayıtlarda 'ilk_ses' süresi var", any("ilk_ses" in s["sureler"] for s in satirlar))
+
+    print("\n== ruh hali basligi (S/H/I) ve oturum kimligi ==")
+
+    def _ruh(baslik, sicaklik=None):
+        hdr = {"X-Ruh-Hali": baslik}
+        if sicaklik is not None:
+            hdr["X-Sicaklik"] = sicaklik
+        with K.app.test_request_context(headers=hdr):
+            return K.ruh_hali_oku()
+
+    def _oturum_baslik(deger):
+        hdr = {} if deger is None else {"X-Oturum": deger}
+        with K.app.test_request_context(headers=hdr):
+            return K.oturum_oku()
+
+    m, e, sic, sev, sal, ilg = _ruh("M=150;E=-4;S=25;H=9;I=500", "31")
+    kontrol("S/H/I ve M/E sinira kirpilir", (m, e, sic, sev, sal, ilg) == (100, 0, 31.0, 10, 2.0, 120))
+    m, e, sic, sev, sal, ilg = _ruh("M=60;E=55")
+    kontrol("yalniz M/E: hisler None", (m, e) == (60, 55) and sev is None and sal is None and ilg is None and sic is None)
+    m, e, sic, sev, sal, ilg = _ruh("bu baslik cop")
+    kontrol("cop X-Ruh-Hali varsayilan, cokmez", (m, e) == (50, 50) and sev is None and sal is None and ilg is None)
+    m, e, sic, sev, sal, ilg = _ruh("M=12;E=34;S=x;H=;I=1.5")
+    kontrol("bozuk S/H/I None, M/E durur", (m, e) == (12, 34) and sev is None and sal is None and ilg is None)
+    m, e, sic, sev, sal, ilg = _ruh("M=1;E=2;S=-3;H=-0.2;I=-5")
+    kontrol("negatif S/H/I 0'a kirpilir", (sev, sal, ilg) == (0, 0.0, 0))
+    kontrol("oturum: 4-32 harf/rakam/_/- kabul",
+            _oturum_baslik("ab12") == "ab12" and _oturum_baslik("A" * 32) == "A" * 32
+            and _oturum_baslik("ok_Id-9") == "ok_Id-9")
+    kontrol("oturum: yok, kisa, uzun, bosluk, nokta reddedilir",
+            _oturum_baslik(None) is None and _oturum_baslik("") is None and _oturum_baslik("abc") is None
+            and _oturum_baslik("A" * 33) is None and _oturum_baslik("ab cd") is None
+            and _oturum_baslik("ab.cd") is None and _oturum_baslik("ab/cd") is None)
+
+    print("\n== konusma hafizasi (X-Oturum) ==")
+    K._hafiza.clear()
+    K._llm_secenek_onbellek.clear()
+    K._stt_ipucu_onbellek.clear()
+    K._llm_modeller = list(ayarlar.LLM_MODELLER)
+    K._stt_modeller = list(ayarlar.STT_MODELLER)
+    ayarlar.SAYAC_DOSYASI = gecici / "sayac_hafiza.json"
+    sahte_h = SahteOpenAI(cevap_metni="Ilk cevap burada.")
+    K._client = sahte_h
+
+    def _mesajlar(istemci=None):
+        kaynak = sahte_h if istemci is None else istemci
+        llm = [x for x in kaynak.cagrilar if x[0] == "llm"]
+        return llm[-1][2]["messages"]
+
+    def _sor(soru, oturum=None, ekstra=None):
+        hdr = dict(ekstra or {})
+        if oturum is not None:
+            hdr["X-Oturum"] = oturum
+        return c.post("/ask_text", json={"soru": soru}, headers=hdr)
+
+    oturum = "k7m2q9wx"
+    r1 = _sor("Ilk soru nedir", oturum)
+    j1 = r1.get_json() or {}
+    m1 = _mesajlar()
+    kontrol("ilk tur yalniz sistem+kullanici",
+            r1.status_code == 200 and [x["role"] for x in m1] == ["system", "user"] and m1[1]["content"] == "Ilk soru nedir")
+    kontrol("HTTP cevabinda hafiza alani yok", "hafiza" not in j1 and "oturum" not in j1)
+    r2 = _sor("Peki ya ikincisi", oturum)
+    j2 = r2.get_json() or {}
+    m2 = _mesajlar()
+    beklenen_json = json.dumps({"cevap": j1.get("cevap"), "duygu": j1.get("duygu"), "ekran": j1.get("ekran")},
+                               ensure_ascii=False)
+    kontrol("ayni oturum: onceki soru ve cevap JSON'u, sonra yeni soru",
+            r2.status_code == 200 and [x["role"] for x in m2] == ["system", "user", "assistant", "user"]
+            and m2[1]["content"] == "Ilk soru nedir" and m2[2]["content"] == beklenen_json
+            and m2[3]["content"] == "Peki ya ikincisi")
+    kontrol("ikinci cevap da 200", j2.get("cevap"))
+    dosyalar_h = list(gecici.glob("sorular_*.jsonl"))
+    if dosyalar_h:
+        satirlar_h = [json.loads(s) for s in dosyalar_h[0].read_text(encoding="utf-8").splitlines() if s.strip()]
+        ikinci = [s for s in satirlar_h if s.get("duyulan") == "Peki ya ikincisi"]
+        kontrol("JSONL hafiza_tur = kullanilan tur sayisi",
+                len(ikinci) == 1 and ikinci[0].get("hafiza_tur") == 1 and "k7m2q9wx" not in json.dumps(ikinci[0]))
+    else:
+        kontrol("JSONL hafiza_tur = kullanilan tur sayisi", False, "dosya yok")
+
+    K._hafiza.clear()
+    for i in range(12):
+        _sor(f"Soru {i}", oturum)
+    m12 = _mesajlar()
+    kullanici = [x["content"] for x in m12 if x["role"] == "user"]
+    roller = [x["role"] for x in m12]
+    kontrol("12 istekte yalniz son 10 tur gider",
+            roller == ["system"] + ["user", "assistant"] * 10 + ["user"]
+            and kullanici[0] == "Soru 1" and kullanici[-1] == "Soru 11" and "Soru 0" not in kullanici,
+            f"{len(kullanici)} kullanici")
+
+    r_b = _sor("Baska oturum sorusu", "bbbb5678")
+    mb = _mesajlar()
+    kontrol("farkli X-Oturum izole",
+            r_b.status_code == 200 and [x["role"] for x in mb] == ["system", "user"]
+            and mb[1]["content"] == "Baska oturum sorusu")
+
+    _sor("Basliksiz bir")
+    r_yok = _sor("Basliksiz iki")
+    my = _mesajlar()
+    kontrol("X-Oturum yok -> hafiza yok",
+            r_yok.status_code == 200 and [x["role"] for x in my] == ["system", "user"]
+            and my[1]["content"] == "Basliksiz iki")
+    _sor("Gecersiz bir", "ab")
+    r_gec = _sor("Gecersiz iki", "ab")
+    mg = _mesajlar()
+    kontrol("gecersiz X-Oturum -> hafiza yok",
+            r_gec.status_code == 200 and [x["role"] for x in mg] == ["system", "user"]
+            and mg[1]["content"] == "Gecersiz iki" and "ab" not in K._hafiza)
+    _sor("Noktali bir", "ab.cd12")
+    r_nok = _sor("Noktali iki", "ab.cd12")
+    mn = _mesajlar()
+    kontrol("noktali oturum gecersiz, mesajlar sistem+kullanici",
+            r_nok.status_code == 200 and [x["role"] for x in mn] == ["system", "user"]
+            and mn[1]["content"] == "Noktali iki")
+
+    _sor("Gercek bir soru", "sessiz01")
+    sahte_h.transcript = ""
+    n_llm = len([x for x in sahte_h.cagrilar if x[0] == "llm"])
+    r_ses = c.post("/ask", data=pcm_ses, content_type="application/octet-stream", headers={"X-Oturum": "sessiz01"})
+    j_ses = r_ses.get_json() or {}
+    kontrol("bos transkript LLM cagirmaz",
+            r_ses.status_code == 200 and j_ses.get("cevap") == ayarlar.SESSIZ_CEVAP
+            and len([x for x in sahte_h.cagrilar if x[0] == "llm"]) == n_llm)
+    r_sonra = _sor("Sessizden sonra", "sessiz01")
+    ms = _mesajlar()
+    kontrol("sessiz yol hafizaya yazilmaz",
+            r_sonra.status_code == 200 and [x["content"] for x in ms if x["role"] == "user"] == ["Gercek bir soru", "Sessizden sonra"])
+    sahte_h.transcript = "Bugün hava nasıl"
+
+    _sor("Hata oncesi", "hata0001")
+    sahte_h.llm_hata = Exception("llm coktu")
+    r_hata = _sor("Bu dusmeli", "hata0001")
+    kontrol("LLM istisnasi 503", r_hata.status_code == 503)
+    sahte_h.llm_hata = None
+    r_dur = _sor("Bu durmali", "hata0001")
+    mh = _mesajlar()
+    kontrol("LLM istisnasi hafizaya yazilmaz",
+            r_dur.status_code == 200 and [x["content"] for x in mh if x["role"] == "user"] == ["Hata oncesi", "Bu durmali"])
+
+    class BosCevapSahte(SahteOpenAI):
+        def __init__(self):
+            super().__init__(cevap_metni="Dolu cevap.")
+            self.bos = True
+
+        def _llm(self, **kw):
+            if not self.bos:
+                return super()._llm(**kw)
+            self.cagrilar.append(("llm", kw["model"], dict(kw)))
+            if kw["model"] in ("gpt-6-luna", "gpt-5.4-nano"):
+                raise Exception("Error code: 404 - model_not_found")
+            if kw.get("reasoning_effort") in ("minimal", "none"):
+                raise Exception("Unsupported value: reasoning_effort")
+            cevap = {"cevap": "   ", "duygu": "notr", "ekran": ""}
+            return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(
+                content=json.dumps(cevap, ensure_ascii=False)))])
+
+    bos = BosCevapSahte()
+    bos.bos = False
+    K._client = bos
+    K._llm_secenek_onbellek.clear()
+    K._llm_modeller = list(ayarlar.LLM_MODELLER)
+    _sor("Bos oncesi", "bosotur01")
+    bos.bos = True
+    r_bos = _sor("Bos soru", "bosotur01")
+    j_bos = r_bos.get_json() or {}
+    kontrol("bos cevap yedek metin, 200",
+            r_bos.status_code == 200 and j_bos.get("cevap") == "Hmm, bir an düşündüm ama söyleyemedim.")
+    bos.bos = False
+    r_dolu = _sor("Bosun sonrasi", "bosotur01")
+    md = _mesajlar(bos)
+    kontrol("bos cevap yedegi hafizaya yazilmaz",
+            r_dolu.status_code == 200 and [x["content"] for x in md if x["role"] == "user"] == ["Bos oncesi", "Bosun sonrasi"])
+
+    K._client = sahte_h
+    K._llm_secenek_onbellek.clear()
+    K._llm_modeller = list(ayarlar.LLM_MODELLER)
+    r_p = _sor("Parcali soru", "parc0001", {"X-Parcali": "1"})
+    j_p = r_p.get_json() or {}
+    kontrol("parcali yol 200", r_p.status_code == 200 and j_p.get("pcm_bytes") == -1)
+    if j_p.get("id"):
+        p_n = 0
+        while True:
+            a_p = c.get(f"/audio/{j_p['id']}?p={p_n}")
+            if a_p.status_code != 200 or a_p.headers.get("X-Devam") != "1":
+                break
+            p_n += 1
+    r_pd = _sor("Parcali devam", "parc0001")
+    mp = _mesajlar()
+    kontrol("parcali yol da hafizaya yazar",
+            r_pd.status_code == 200 and [x["content"] for x in mp if x["role"] == "user"] == ["Parcali soru", "Parcali devam"])
+
+    eski_tavan = ayarlar.HAFIZA_OTURUM_MAX
+    ayarlar.HAFIZA_OTURUM_MAX = 2
+    try:
+        K._hafiza.clear()
+        _sor("A ilk", "aaaa1111")
+        _sor("B ilk", "bbbb2222")
+        _sor("A ikinci", "aaaa1111")
+        _sor("C ilk", "cccc3333")
+        kontrol("LRU tavan: en fazla 2 oturum, dokunulan kalir",
+                len(K._hafiza) == 2 and "aaaa1111" in K._hafiza and "bbbb2222" not in K._hafiza
+                and "cccc3333" in K._hafiza)
+        r_a = _sor("A ucuncu", "aaaa1111")
+        ma = _mesajlar()
+        kullanici_a = [x["content"] for x in ma if x["role"] == "user"]
+        kontrol("LRU: dokunulan oturum hatirlar",
+                r_a.status_code == 200 and kullanici_a[:2] == ["A ilk", "A ikinci"] and kullanici_a[-1] == "A ucuncu")
+        r_bb = _sor("B yeni", "bbbb2222")
+        mbb = _mesajlar()
+        kontrol("LRU: dusen oturum unutulur",
+                r_bb.status_code == 200 and [x["role"] for x in mbb] == ["system", "user"]
+                and mbb[1]["content"] == "B yeni")
+    finally:
+        ayarlar.HAFIZA_OTURUM_MAX = eski_tavan
+
+    print("\n== sistem talimati: hisler ve tarih ==")
+    K._hafiza.clear()
+    K._client = SahteOpenAI()
+    K._llm_secenek_onbellek.clear()
+    K._llm_modeller = list(ayarlar.LLM_MODELLER)
+    yil = str(datetime.now().year)
+    r_his = c.post("/ask_text", json={"soru": "Nasilsin bugun"},
+                   headers={"X-Ruh-Hali": "M=60;E=55;S=3;H=1.2;I=75"})
+    icerik = _mesajlar(K._client)[0]["content"]
+    kontrol("S/H/I sistem talimatinda his cumlesi, 200",
+            r_his.status_code == 200 and "dokunularak sevildin" in icerik and "sert sallandın" in icerik
+            and "75" in icerik and "Son hislerin" in icerik)
+    kontrol("sistem talimatinda bugunun yili", yil in icerik and "Tarih ve saat" in icerik, yil)
+    r_me = c.post("/ask_text", json={"soru": "Sadece mutluluk"}, headers={"X-Ruh-Hali": "M=40;E=80"})
+    icerik_me = _mesajlar(K._client)[0]["content"]
+    kontrol("yalniz M/E his satiri yok, 200",
+            r_me.status_code == 200 and "Son hislerin" not in icerik_me and "mutluluk=40/100" in icerik_me
+            and yil in icerik_me)
+    r_cop = c.post("/ask_text", json={"soru": "Cop baslik"}, headers={"X-Ruh-Hali": "?? cop ??"})
+    j_cop = r_cop.get_json() or {}
+    icerik_cop = _mesajlar(K._client)[0]["content"]
+    kontrol("cop ruh hali 200, varsayilan, his yok",
+            r_cop.status_code == 200 and j_cop.get("duygu") in ("mutlu", "uzgun", "saskin", "notr")
+            and "mutluluk=50/100" in icerik_cop and "Son hislerin" not in icerik_cop)
 
 
 def canli_testler():

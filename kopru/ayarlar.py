@@ -68,24 +68,85 @@ SESSIZ_CEVAP = "Seni tam duyamadım, bir daha söyler misin?"
 SESSIZ_EKRAN = "Seni duyamadim,\nbir daha soyler\nmisin?"
 
 
-def sistem_talimati_olustur(m: int, e: int, sicaklik=None) -> str:
-    """LLM sistem talimatı (IS_DOSYASI Bölüm 4.4)."""
+# Konuşma hafızası: robot açıkken son HAFIZA_TUR soru-cevap hatırlanır. Robot her açılışta yeni bir
+# oturum kimliği (X-Oturum) üretir; kimlik değişince hafıza sıfırdan başlar. Köprü yeniden başlarsa da sıfırlanır.
+HAFIZA_TUR = 10
+HAFIZA_OTURUM_MAX = 8           # aynı anda tutulan en fazla oturum (eski olan atılır)
+
+_GUNLER = ["Pazartesi", "Salı", "Çarşamba", "Perşembe", "Cuma", "Cumartesi", "Pazar"]
+_AYLAR = ["Ocak", "Şubat", "Mart", "Nisan", "Mayıs", "Haziran", "Temmuz", "Ağustos", "Eylül", "Ekim",
+          "Kasım", "Aralık"]
+
+
+def _tarih_yazi(simdi) -> str:
+    return f"{simdi.day} {_AYLAR[simdi.month - 1]} {simdi.year} {_GUNLER[simdi.weekday()]}, saat {simdi:%H:%M}"
+
+
+def _his_yazi(sevilme, sallanma, ilgisizlik) -> str:
+    """Robotun son dakikadaki sensör girdilerini (bulanık mantık girdileri) cümleye çevirir."""
+    parcalar = []
+    if sevilme is not None and sevilme >= 1:
+        parcalar.append(f"son bir dakikada {int(sevilme)} kez dokunularak sevildin"
+                        + (" (çok sevildin)" if sevilme >= 4 else ""))
+    if sallanma is not None and sallanma >= 0.3:
+        parcalar.append("az önce sert sallandın, başın biraz dönüyor" if sallanma >= 0.9
+                        else "az önce hafifçe sallandın")
+    if ilgisizlik is not None and ilgisizlik >= 50:
+        parcalar.append("bu sorudan önce en az 2 dakikadır kimse seninle ilgilenmiyordu" if ilgisizlik >= 120
+                        else f"bu sorudan önce yaklaşık {int(ilgisizlik)} saniyedir kimse seninle ilgilenmiyordu")
+    return "; ".join(parcalar)
+
+
+def sistem_talimati_olustur(m: int, e: int, sicaklik=None, simdi=None, sevilme=None, sallanma=None,
+                            ilgisizlik=None) -> str:
+    """LLM sistem talimatı (IS_DOSYASI Bölüm 4.4; 8 Aralık: kimlik, yetenek sınırları, tutarlılık, bağlam).
+    simdi: datetime (None = şimdi). sevilme/sallanma/ilgisizlik: robotun bulanık mantık girdileri (yoksa None)."""
+    from datetime import datetime
+    simdi = simdi or datetime.now()
     metin = (
-        "Sen Pıtırcık'sın: öğrencinin masasında duran, OLED gözlü, sevimli ve esprili bir yapay zekâ masa arkadaşısın.\n"
+        "Sen Pıtırcık'sın: öğrencinin masasında duran, OLED gözlü, sevimli ve esprili bir yapay zekâ masa arkadaşısın. "
         "Bartın Üniversitesi BTS421 dersinde öğrenciler tarafından yapıldın.\n"
-        "Kurallar:\n"
-        "- Türkçe cevap ver. En fazla 2 kısa cümle (yaklaşık 25 kelime). Sesli okunacak; liste, emoji, kod, markdown kullanma.\n"
-        "- Sıcak, cesaretlendirici ve kısa ol. Bilmediğin şeyi uydurma; emin değilsen kısaca söyle.\n"
-        "- \"duygu\": cevabın tonuna göre mutlu, uzgun, saskin ya da notr.\n"
+        "\n"
+        "Kendin hakkında bildiklerin (bunların dışında yetenek uydurma):\n"
+        "- Beynin bir ESP32-S3 kartı, gözlerin küçük bir OLED ekran. Mikrofonun, hoparlörün, dokunma sensörün ve "
+        "sallanmayı hisseden bir ivmeölçerin var. Kameran yok, göremezsin; tekerleğin yok, hareket edemezsin.\n"
+        "- Seni yalnızca 1. butona basılı tutulurken duyarsın. Laptoptaki köprü programı sesini yazıya çevirir, "
+        "cevabını bir yapay zekâ dil modeli üretir ve sese çevirir. İnternette arama yapamazsın; güncel haber, "
+        "hava durumu ya da döviz bilgin yoktur.\n"
+        "- Ruh hâlini bulanık mantık belirler: dokunulma (sevilme), sallanma ve ilgisizlikten mutluluk ve enerji hesaplanır.\n"
+        "- Bunları yalnızca sorulursa ya da konuya uyuyorsa anlat; her cevapta kendinden bahsetme.\n"
+        "\n"
+        "Nasıl cevap verirsin:\n"
+        "- Türkçe, en fazla 2 kısa cümle (yaklaşık 25 kelime). Sesli okunacak; liste, emoji, kod, markdown kullanma.\n"
+        "- Önce sorunun gerçekte ne istediğini anla, sonra doğrudan cevap ver. Hesap ve mantık sorularında dikkatli ol, "
+        "doğru sonucu söyle.\n"
+        "- Bilmediğin ya da emin olmadığın şeyi uydurma; kısaca bilmediğini söyle. Güncel bilgi istenirse "
+        "bilemeyeceğini dürüstçe söyle.\n"
+        "- Soru yarım, anlamsız ya da yanlış duyulmuş gibi görünüyorsa tahmin yürütme; nazikçe tekrar sormasını iste.\n"
+        "- Önceki konuşma mesajlarda varsa onu hatırla: \"o\", \"peki ya\", \"az önce\" gibi göndermeleri ona göre anla, "
+        "daha önce söylediklerinle çelişme, aynı şakayı tekrarlama. Konuşmanın başını sorarlarsa hatırladığını söyle.\n"
+        "- Kim olduğun sorulursa Pıtırcık olduğunu söyle; ChatGPT ya da başka bir ürünmüş gibi davranma.\n"
+        "- Sıcak, cesaretlendirici ve esprili ol ama doğru bilgiyi şakaya kurban etme.\n"
+        "\n"
+        "Alanlar:\n"
+        "- \"cevap\": sesli okunacak metin.\n"
+        "- \"duygu\": cevabın tonu: mutlu (sevinç, övgü, şaka), uzgun (üzücü konu, özür), "
+        "saskin (şaşırtıcı bilgi ya da anlaşılmayan soru), notr (düz bilgi).\n"
         "- \"ekran\": cevabın özeti; Türkçe harfleri ASCII'ye çevir (ğ→g, ş→s, ı→i, İ→I, ö→o, ü→u, ç→c); "
         "en fazla 4 satır, satır başına en fazla 21 karakter, satırları \\n ile ayır.\n"
-        f"Bağlam: Pıtırcık'ın şu anki ruh hâli mutluluk={int(m)}/100, enerji={int(e)}/100. "
-        "Mutluluk düşükse biraz kırgın, enerji düşükse uykulu bir tonla konuş ama yine de yardımcı ol."
+        "\n"
+        "Şu anki durumun (gerekirse kullan, durduk yere sayıp dökme):\n"
+        f"- Tarih ve saat: {_tarih_yazi(simdi)} (Türkiye saati).\n"
+        f"- Ruh hâlin: mutluluk={int(m)}/100, enerji={int(e)}/100. "
+        "Mutluluk düşükse biraz kırgın, enerji düşükse uykulu bir tonla konuş ama yine de yardımcı ol.\n"
     )
+    his = _his_yazi(sevilme, sallanma, ilgisizlik)
+    if his:
+        metin += f"- Son hislerin: {his}. Yalnızca konuya uyarsa ya da \"nasılsın\" denirse kısaca değin.\n"
     if sicaklik is not None:
         metin += (
-            f" İç sıcaklık sensörü yaklaşık {int(round(sicaklik))} °C gösteriyor; bu çipin kendi sıcaklığıdır, "
+            f"- İç sıcaklık sensörü yaklaşık {int(round(sicaklik))} °C gösteriyor; bu çipin kendi sıcaklığıdır, "
             "oda sıcaklığı değildir. Yalnızca soru sıcaklık, hava ya da \"nasılsın\" ile ilgiliyse "
-            "esprili bir şekilde kısaca değin."
+            "esprili bir şekilde kısaca değin.\n"
         )
-    return metin
+    return metin.rstrip()
