@@ -7,6 +7,11 @@ if not exist "%PY%" (
   pause
   exit /b 1
 )
+rem Pencere anahtar eklenmeden once acilmis bir programdan baslatildiysa anahtari kullanici ayarlarindan al
+rem (deger hicbir yere yazdirilmaz)
+if not defined OPENAI_API_KEY (
+  for /f "tokens=2,*" %%A in ('reg query "HKCU\Environment" /v OPENAI_API_KEY 2^>nul ^| findstr /i "OPENAI_API_KEY"') do set "OPENAI_API_KEY=%%B"
+)
 if defined OPENAI_API_KEY (
   echo OPENAI_API_KEY: VAR
 ) else (
