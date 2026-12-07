@@ -128,11 +128,12 @@ Bu belge, Bartın Üniversitesi **BTS421** dersi için geliştirilen **Pıtırc�
 | Faz 3 (Wi-Fi + `/sor`) | **TAMAM** | `192.168.137.1` ile canlı `/ping` 24 ms ve `/sor` doğrulandı |
 | Faz 4 (Bas-konuş mikrofon) | **ÇALIŞIYOR** | Canlı `/ask` duyuyor. İlk ses hedefi bitti (bölüm 7, madde 3). T8'in 10 soruluk doğruluğu sürüyor |
 | Faz 5 (Çevrimdışı `phrases.h`) | **TAMAM** | 7 Aralık: `sage` sesiyle yeniden üretildi, yüklendi; açılış + `/cevrimdisi` ile `/sor` seri testte çaldı |
-| Faz 6 (Cila & demo) | **KISMEN** | Belgeler ve gecikme TAMAM (7 Aralık). T1, T7, T11, T13, T14 geçti; kalan kabul testleri sürüyor |
+| Faz 6 (Cila & demo) | **KISMEN** | Belgeler ve gecikme TAMAM (7 Aralık). T1–T7, T11, T13, T14 geçti; kalan: T8, T9, T10, T12, T15 |
 
 **T1–T15 özeti (7 Aralık):**
-- Geçenler: T1 (açılış), T7 (`/sor`), T11 (çevrimdışı), T13 (`PITIRCIK_GUNLUK_SINIR=2` → 429, robot çevrimdışı cümleyi söyledi), T14 (anahtar sızıntısı yok).
-- Sürenler: T2–T6 (dokunma, sallama, Buton 2, uyku), T8 (10 sesli soru), T9 (0,2 sn), T10 (7 sn), T12 (Wi-Fi'siz açılış), T15 (30 dk).
+- Geçenler: T1 (açılış), T2 (dokunma), T3 (sallama), T4 (THINKING'de sallama yok sayıldı), T5 (Buton 2 MOD ekranı), T6 (60 sn'de SLEEPY, dokununca uyanır), T7 (`/sor`), T11 (çevrimdışı), T13 (`PITIRCIK_GUNLUK_SINIR=2` → 429, robot çevrimdışı cümleyi söyledi), T14 (anahtar sızıntısı yok).
+- Kalan: T8 (10 sesli soru), T9 (0,2 sn), T10 (7 sn), T12 (Wi-Fi'siz açılış), T15 (30 dk). T8 ve T15 internet iyiyken yapılmalı.
+- T2 notu: 1 dk içinde 2+ dokunuşta M=65,7 (>65) olur; IDLE yüzü de HAPPY görünür (tasarım). Tek dokunuşta 2 sn sonra normal göze döner — kullanıcı doğruladı. Kullanıcı ilk başta "mutlu yüz geçmiyor" sandı; istenirse dokunma tepkisi IDLE-mutlu yüzden farklı yapılabilir (sormadan değiştirme).
 
 ---
 
@@ -148,6 +149,9 @@ Bu belge, Bartın Üniversitesi **BTS421** dersi için geliştirilen **Pıtırc�
    - Sonuç: buton bırakılınca ilk ses OpenAI normalken ~3 sn, yavaşken 5–7 sn (7 Aralık akşamı çok yavaştı, bir kez 14 sn).
 4. ~~Belgeleri güncelle (`README_TAKIM.md` & `DEMO_SENARYOSU.md`)~~ **TAMAM (7 Aralık):** Mobil Etkin Nokta `192.168.137.1`, `wifi_ayarla.bat`, `sesleri_dinle.bat`, `/tx`, `/proto`, `/ses 85`, amfi kablosu arızası, parçalı ses.
 5. **Kabul testleri (T1–T15) + 30 dk dayanıklılık — sürüyor:**
-   - 7 Aralık geçenler: T1, T7, T11, T13, T14. T13: `PITIRCIK_GUNLUK_SINIR=2` ile robot 429 aldı ve çevrimdışı cümleyi söyledi.
-   - Kalan: T2–T6, T8 (≥ 8/10 doğru `duyulan`, gerekirse `/mik <8-20>`), T9, T10, T12, T15 (2 dk'da bir soru + `/durum` heap/PSRAM).
+   - 7 Aralık geçenler: T1–T7, T11, T13, T14 (ayrıntı yukarıdaki T1–T15 özeti).
+   - Kalan: T8 (≥ 8/10 doğru `duyulan`, gerekirse `/mik <8-20>`), T9, T10, T12, T15 (2 dk'da bir soru + `/durum` heap/PSRAM).
+   - **7 Aralık akşamı internet bulgusu:** son saatteki yavaşlık (LLM 14 sn, STT 4–6 sn, TTS zaman aşımı) OpenAI'den değil, laptopun internetinden (telefonun mobil verisi) çıktı: laptop↔telefon %0 kayıp / 8 ms, ama 1.1.1.1 ve api.openai.com'a %26–60 kayıp, 0,2–3,3 sn ping. Teşhis: `ping -n 20 1.1.1.1`. Öneri: laptop interneti eduroam/okul Wi-Fi'sinden alıp Mobil Etkin Nokta ile robota paylaşabilir (robot eduroam'a bağlanamaz ama laptopun etkin noktasına bağlanır) — sunumdan önce dene.
+   - **Doğrulanacak:** T5 sonrası COM5 kayboldu ama robot çalışmaya devam etti → kart USB'si sallarken gevşemiş olabilir; kart amfi tarafından beslenmeye devam ediyor olabilir. Kabloyu kontrol ettir; gerekirse besleme yolunu incele (kablo değişikliği için kullanıcı onayı şart).
+   - Seri test yardımcıları (oturuma özel scratchpad'de, kalıcı değil): `seri_oturum.ps1` kart tak-çıkarda yeniden bağlanan kayıtçı; `seri_komut.txt`'e yazılan satırları karta gönderir.
 6. **Faz 7 (Telegram kumandası — isteğe bağlı):** Yalnızca tüm fazlar biterse ve kullanıcı isterse sorup başla.
