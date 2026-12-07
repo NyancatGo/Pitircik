@@ -256,6 +256,16 @@ def _wmo_yazi(kod):
         return "bilinmeyen hava"
 
 
+def _wmo_kod(kod):
+    """WMO kodu (tam sayı). Bool ve bozuk değer None."""
+    try:
+        if isinstance(kod, bool):
+            return None
+        return int(kod)
+    except (TypeError, ValueError):
+        return None
+
+
 def _onda(deger, basamak=1):
     sayi = round(float(deger), basamak)
     if abs(sayi - round(sayi)) < 1e-9:
@@ -264,11 +274,13 @@ def _onda(deger, basamak=1):
 
 
 def _gun_ozet(gunluk, indeks):
+    kod = gunluk["weather_code"][indeks]
     return {
         "en_yuksek": _onda(gunluk["temperature_2m_max"][indeks]),
         "en_dusuk": _onda(gunluk["temperature_2m_min"][indeks]),
         "yagmur_olasiligi": int(round(float(gunluk["precipitation_probability_max"][indeks]))),
-        "durum": _wmo_yazi(gunluk["weather_code"][indeks]),
+        "durum": _wmo_yazi(kod),
+        "kod": _wmo_kod(kod),
     }
 
 
@@ -303,6 +315,7 @@ def _hava_getir(sehir):
         "simdi": {
             "sicaklik": _onda(simdi["temperature_2m"]),
             "durum": _wmo_yazi(simdi["weather_code"]),
+            "kod": _wmo_kod(simdi["weather_code"]),
             "ruzgar_kmh": _onda(simdi["wind_speed_10m"]),
             "nem": int(round(float(simdi["relative_humidity_2m"]))),
         },

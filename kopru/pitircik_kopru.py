@@ -661,12 +661,74 @@ def _baglam_sayac_uygula(baglam, eylemler):
             sayaclar.append({"tur": tur})
 
 
+def _arac_iz_isle(iz, ad, sonuc):
+    """Bu isteğin kutlama / hava izi. Kutlama yalnızca gerçekten silinen maddede."""
+    if not isinstance(iz, dict) or not isinstance(sonuc, dict) or "hata" in sonuc:
+        return
+    if ad == "yapilacak_tamamla" and sonuc.get("tamam") is True:
+        iz["kutlama"] = True
+    elif ad == "hava_durumu" and isinstance(sonuc.get("simdi"), dict):
+        iz["hava"] = sonuc
+
+
+_HAVA_SIMDI_RE = re.compile(r"\b(?:simdi\w*|suanda\w*|su an\w*)")
+_HAVA_BUGUN_RE = re.compile(
+    r"\b(?:bugun\w*|bu gun\w*|bu aksam\w*|bu sabah\w*|bu gece\w*|bu ogle\w*)")
+_HAVA_YARIN_RE = re.compile(r"\byarin\w*")
+
+
+def _hava_kod_al(hava, gun):
+    blok = hava.get(gun) if isinstance(hava, dict) else None
+    if isinstance(blok, dict):
+        return blok.get("kod")
+    return None
+
+
+def _wmo_duygu(kod, model_duygu):
+    """WMO → yüz. 0–1 mutlu; bulut/sis modelde kalır; yağış üzgün; fırtına şaşkın."""
+    try:
+        if isinstance(kod, bool):
+            return model_duygu
+        k = int(kod)
+    except (TypeError, ValueError):
+        return model_duygu
+    if 0 <= k <= 1:
+        return "mutlu"
+    if k in (2, 3) or 45 <= k <= 48:
+        return model_duygu
+    if 51 <= k <= 67 or 71 <= k <= 77 or 80 <= k <= 86:
+        return "uzgun"
+    if 95 <= k <= 99:
+        return "saskin"
+    return model_duygu
+
+
+def _hava_yuzu(soru, cevap, model_duygu, hava):
+    """Geçerli havadan son duygu. Soru şimdi/bugün ise şimdiki kod; değilse
+    cevabın anlattığı gün; anlaşılmazsa yine şimdi."""
+    simdi = _hava_kod_al(hava, "simdi")
+    soru_n = asistan_araclari._birim_norm(soru)
+    if _HAVA_SIMDI_RE.search(soru_n) or _HAVA_BUGUN_RE.search(soru_n):
+        return _wmo_duygu(simdi, model_duygu)
+    cevap_n = asistan_araclari._birim_norm(cevap)
+    secilen = []
+    if _HAVA_YARIN_RE.search(cevap_n):
+        secilen.append(_hava_kod_al(hava, "yarin"))
+    if _HAVA_BUGUN_RE.search(cevap_n):
+        secilen.append(_hava_kod_al(hava, "bugun"))
+    if _HAVA_SIMDI_RE.search(cevap_n):
+        secilen.append(simdi)
+    kod = secilen[0] if len(secilen) == 1 else simdi
+    return _wmo_duygu(kod, model_duygu)
+
+
 def llm_cagri(client, soru: str, m: int, e: int, sicaklik, gecmis=None,
               sevilme=None, sallanma=None, ilgisizlik=None, sayaclar=None, arac_kullan=None):
-    """(dict, model, eylemler) döner. dict: cevap, duygu, ekran.
+    """(dict, model, eylemler, arac_iz) döner. dict: cevap, duygu, ekran.
     gecmis: bu oturumun onceki turlari [(soru, cevap, duygu, ekran), ...] (yoksa bos).
     Araç turu en fazla ARAC_TUR_MAX. Hafızaya araç mesajı yazılmaz; onu çağıran yapar.
-    arac_kullan=False ise (selam) tools gönderilmez."""
+    arac_kullan=False ise (selam) tools gönderilmez.
+    arac_iz: {"kutlama": bool, "hava": dict|None} — yalnızca bu istek."""
     if arac_kullan is None:
         arac_kullan = bool(ayarlar.ARACLAR_ACIK)
     temel = [{"role": "system", "content": ayarlar.sistem_talimati_olustur(
@@ -678,6 +740,7 @@ def llm_cagri(client, soru: str, m: int, e: int, sicaklik, gecmis=None,
     temel.append({"role": "user", "content": soru})
     son_hata = None
     tavan = max(0, int(ayarlar.ARAC_TUR_MAX))
+    arac_iz = {"kutlama": False, "hava": None}
     for model in list(_llm_modeller):
         mesajlar = list(temel)
         eylemler = []
@@ -712,6 +775,7 @@ def llm_cagri(client, soru: str, m: int, e: int, sicaklik, gecmis=None,
                     arg = cagri["function"]["arguments"]
                     t_arac = time.time()
                     sonuc, yeni = asistan_araclari.arac_calistir(ad, arg, baglam)
+                    _arac_iz_isle(arac_iz, ad, sonuc)
                     log(f"  [ARAC] {ad}({_arac_ozet(ad, arg)}) {time.time() - t_arac:.1f} sn")
                     if yeni:
                         eylemler.extend(e for e in yeni if isinstance(e, dict))
@@ -737,7 +801,7 @@ def llm_cagri(client, soru: str, m: int, e: int, sicaklik, gecmis=None,
                 son_hata = TypeError("LLM JSON nesne degil")
                 sonraki = not eylemler
                 break
-            return veri, model, eylemler
+            return veri, model, eylemler, arac_iz
         if sonraki:
             continue
         break
@@ -1015,13 +1079,15 @@ def _parcali_ses_uret(kayit: SesParcalari, cumleler: list, b: dict):
 
 
 def _ses_cevabi(duyulan, cevap, duygu, ekran, stt_s, llm_s, stt_model, llm_model, t0, parcali,
-                hafiza_tur, eylemler):
-    """TTS + JSON. /ask, /ask_text, /soyle ve /selam aynı gövdeyi kullanır."""
+                hafiza_tur, eylemler, kutlama=False):
+    """TTS + JSON. /ask, /ask_text, /soyle ve /selam aynı gövdeyi kullanır.
+    kutlama: bu istekte yapılacaklar maddesi gerçekten düştüyse True."""
     eylemler = list(eylemler or [])
     b = {"duyulan": duyulan, "cevap": cevap, "duygu": duygu, "ekran": ekran, "stt_s": stt_s, "llm_s": llm_s,
          "stt_model": stt_model, "llm_model": llm_model, "t0": t0, "hafiza_tur": hafiza_tur,
          "eylemler": eylemler}
-    govde = {"duyulan": duyulan, "cevap": cevap, "duygu": duygu, "ekran": ekran, "eylemler": eylemler}
+    govde = {"duyulan": duyulan, "cevap": cevap, "duygu": duygu, "ekran": ekran,
+             "eylemler": eylemler, "kutlama": bool(kutlama)}
     if parcali:
         # Yalnızca parçalı yol: kısa ilk cümle ("Merhaba!") tek başına kalsın. Eski yol varsayılan 12'yi kullanır.
         cumleler = cumlelere_bol(cevap, ilk_min=ayarlar.ILK_PARCA_MIN_KR) or [cevap]
@@ -1049,13 +1115,14 @@ def isle(duyulan: str, stt_s: float, stt_model, m, e, sic, t0: float, parcali: b
     llm_model = None
     hafiza_tur = 0
     eylemler = []
+    kutlama = False
     if len(duyulan.strip()) < 2:
         cevap, duygu, ekran = ayarlar.SESSIZ_CEVAP, "saskin", ayarlar.SESSIZ_EKRAN
     else:
         gecmis = hafiza_getir(oturum)
         hafiza_tur = len(gecmis)
         t = time.time()
-        veri, llm_model, eylemler = llm_cagri(
+        veri, llm_model, eylemler, arac_iz = llm_cagri(
             _client, duyulan, m, e, sic, gecmis, sevilme, sallanma, ilgisizlik, sayaclar=sayaclar)
         llm_s = time.time() - t
         ham_cevap = str(veri.get("cevap", "")).strip()
@@ -1063,11 +1130,15 @@ def isle(duyulan: str, stt_s: float, stt_model, m, e, sic, t0: float, parcali: b
         duygu = veri.get("duygu", "notr")
         if duygu not in ("mutlu", "uzgun", "saskin", "notr"):
             duygu = "notr"
+        hava = arac_iz.get("hava") if isinstance(arac_iz, dict) else None
+        if isinstance(hava, dict) and "hata" not in hava:
+            duygu = _hava_yuzu(duyulan, cevap, duygu, hava)
         ekran = ekran_temizle(str(veri.get("ekran", "")) or cevap) or ekran_temizle(cevap)
         if ham_cevap:
             hafiza_ekle(oturum, duyulan, cevap, duygu, ekran)
+        kutlama = bool(arac_iz.get("kutlama")) if isinstance(arac_iz, dict) else False
     return _ses_cevabi(duyulan, cevap, duygu, ekran, stt_s, llm_s, stt_model, llm_model,
-                       t0, parcali, hafiza_tur, eylemler)
+                       t0, parcali, hafiza_tur, eylemler, kutlama)
 
 
 def _on_kontrol():
@@ -1210,7 +1281,7 @@ def selam():
     sayaclar = zamanlayici_oku()
     try:
         t = time.time()
-        veri, llm_model, _eylem = llm_cagri(
+        veri, llm_model, _eylem, _iz = llm_cagri(
             _client, _selam_istegi(), m, e, sic, None, sevilme, sallanma, ilgisizlik,
             sayaclar=sayaclar, arac_kullan=False)
         llm_s = time.time() - t
