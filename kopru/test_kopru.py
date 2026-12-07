@@ -20,6 +20,7 @@ import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import ayarlar  # noqa: E402
+import asistan_araclari as A  # noqa: E402
 import pitircik_kopru as K  # noqa: E402
 
 SONUCLAR = []
@@ -984,6 +985,497 @@ def offline_testler():
     kontrol("cop ruh hali 200, varsayilan, his yok",
             r_cop.status_code == 200 and j_cop.get("duygu") in ("mutlu", "uzgun", "saskin", "notr")
             and "mutluluk=50/100" in icerik_cop and "Son hislerin" not in icerik_cop)
+
+    print("\n== asistan araçları ==")
+    arac_testleri(c, gecici)
+
+
+def _llm_kayitlari(sahte):
+    return [x for x in sahte.cagrilar if x[0] == "llm"]
+
+
+def arac_testleri(c, gecici):
+    """Araçlar, araç döngüsü, /soyle, /selam, /ping. Hava HTTP'si taklit edilir."""
+    import io
+    from contextlib import redirect_stdout
+    from urllib.parse import unquote
+
+    eski_yol = ayarlar.YAPILACAKLAR_DOSYASI
+    eski_max = ayarlar.YAPILACAK_MAX
+    eski_tur = ayarlar.ARAC_TUR_MAX
+    eski_sayac = ayarlar.SAYAC_DOSYASI
+    eski_acik = ayarlar.ARACLAR_ACIK
+    eski_modeller = list(K._llm_modeller)
+    eski_onbellek = {k: dict(v) for k, v in K._llm_secenek_onbellek.items()}
+    eski_client = K._client
+    eski_http = A._http_json
+    hava_cagrilari = []
+
+    def sahte_hava(url, zaman_asimi):
+        hava_cagrilari.append((url, zaman_asimi))
+        acik = unquote(url)
+        if "geocoding-api.open-meteo.com" in url:
+            if "Patlayan" in acik:
+                raise TimeoutError("timeout")
+            if "Yokboyle" in acik:
+                return {"results": []}
+            return {"results": [{"name": "Bartın", "latitude": 41.63, "longitude": 32.34}]}
+        if "api.open-meteo.com" in url:
+            return {
+                "current": {"temperature_2m": 12.3, "weather_code": 0,
+                            "wind_speed_10m": 8.0, "relative_humidity_2m": 70},
+                "daily": {
+                    "temperature_2m_max": [15.2, 14.0],
+                    "temperature_2m_min": [8.0, 7.5],
+                    "precipitation_probability_max": [10, 40],
+                    "weather_code": [2, 61],
+                },
+            }
+        raise OSError("bilinmeyen url")
+
+    def hazir(sahte):
+        K._client = sahte
+        K._hafiza.clear()
+        K._llm_modeller = ["gpt-5-mini"]
+        K._llm_secenek_onbellek.clear()
+        K._llm_secenek_onbellek["gpt-5-mini"] = {
+            "rf": "schema", "tok": "max_completion_tokens", "reasoning": "low", "arac": True}
+        return sahte
+
+    def son_kw(sahte):
+        return _llm_kayitlari(sahte)[-1][2]
+
+    class PlanliSahte(SahteOpenAI):
+        """İlk başarılı çağrıda araç, sonrakinde JSON. Yalnızca tools varken araç döner."""
+
+        def __init__(self, plan, cevap="Tamam."):
+            super().__init__(cevap_metni=cevap)
+            self.plan = list(plan)
+            self.arac_n = 0
+
+        def _llm(self, **kw):
+            self.cagrilar.append(("llm", kw["model"], dict(kw)))
+            if kw["model"] in ("gpt-6-luna", "gpt-5.4-nano"):
+                raise Exception("Error code: 404 - model_not_found")
+            if kw.get("reasoning_effort") in ("minimal", "none"):
+                raise Exception("Unsupported value: reasoning_effort 'none'")
+            if "max_tokens" in kw:
+                raise Exception("Unsupported parameter: 'max_tokens'")
+            if "tools" in kw and self.plan and self.plan[0][0] == "arac":
+                _, cagrilar = self.plan.pop(0)
+                self.arac_n += 1
+                calls = []
+                for i, (ad, arg) in enumerate(cagrilar):
+                    calls.append(SimpleNamespace(
+                        id=f"c{self.arac_n}{i}", type="function",
+                        function=SimpleNamespace(name=ad, arguments=json.dumps(arg, ensure_ascii=False))))
+                return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(
+                    content=None, tool_calls=calls))])
+            if self.plan and self.plan[0][0] == "cevap":
+                self.plan.pop(0)
+            cevap = {"cevap": self.cevap_metni, "duygu": "mutlu", "ekran": "Tamam"}
+            return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(
+                content=json.dumps(cevap, ensure_ascii=False)))])
+
+    class SonsuzArac(SahteOpenAI):
+        def __init__(self):
+            super().__init__(cevap_metni="Tur bitti.")
+            self.arac_n = 0
+
+        def _llm(self, **kw):
+            self.cagrilar.append(("llm", kw["model"], dict(kw)))
+            if kw["model"] in ("gpt-6-luna", "gpt-5.4-nano"):
+                raise Exception("Error code: 404 - model_not_found")
+            if kw.get("reasoning_effort") in ("minimal", "none"):
+                raise Exception("Unsupported value: reasoning_effort 'none'")
+            if "max_tokens" in kw:
+                raise Exception("Unsupported parameter: 'max_tokens'")
+            if "tools" in kw:
+                self.arac_n += 1
+                call = SimpleNamespace(
+                    id=f"h{self.arac_n}", type="function",
+                    function=SimpleNamespace(name="hesapla", arguments='{"ifade": "1+1"}'))
+                return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(
+                    content=None, tool_calls=[call]))])
+            cevap = {"cevap": "Tur bitti.", "duygu": "notr", "ekran": "Tur bitti"}
+            return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(
+                content=json.dumps(cevap, ensure_ascii=False)))])
+
+    class AracReddet(SahteOpenAI):
+        def _llm(self, **kw):
+            self.cagrilar.append(("llm", kw["model"], dict(kw)))
+            if kw["model"] in ("gpt-6-luna", "gpt-5.4-nano"):
+                raise Exception("Error code: 404 - model_not_found")
+            if kw.get("reasoning_effort") in ("minimal", "none"):
+                raise Exception("Unsupported value: reasoning_effort 'none'")
+            if "max_tokens" in kw:
+                raise Exception("Unsupported parameter: 'max_tokens'")
+            if "tools" in kw:
+                raise Exception("Unsupported parameter: 'tools'")
+            cevap = {"cevap": "Aracsiz cevap.", "duygu": "notr", "ekran": "Aracsiz"}
+            return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(
+                content=json.dumps(cevap, ensure_ascii=False)))])
+
+    try:
+        A._http_json = sahte_hava
+        A._hava_onbellek.clear()
+        ayarlar.SAYAC_DOSYASI = gecici / "sayac_arac.json"
+        ayarlar.YAPILACAKLAR_DOSYASI = gecici / "alt" / "yapilacaklar.json"
+        ayarlar.ARACLAR_ACIK = True
+
+        adlar = [t["function"]["name"] for t in A.ARAC_SEMALARI]
+        kontrol("araç şeması adları ve strict",
+                adlar == ["hava_durumu", "zamanlayici_kur", "pomodoro_baslat", "hatirlatici_kur",
+                          "sayac_iptal", "yapilacak_ekle", "yapilacaklari_listele", "yapilacak_tamamla",
+                          "yapilacaklari_temizle", "hesapla", "birim_cevir"]
+                and all(t["function"]["strict"] is True
+                        and t["function"]["parameters"]["additionalProperties"] is False
+                        and set(t["function"]["parameters"]["required"]) == set(t["function"]["parameters"]["properties"])
+                        for t in A.ARAC_SEMALARI))
+
+        print("\n== hava ==")
+        r, e = A.arac_calistir("hava_durumu", {"sehir": None}, {})
+        aciklar = [unquote(u) for u, _ in hava_cagrilari]
+        kontrol("varsayılan şehir Bartın, alanlar dolu",
+                e == [] and r.get("sehir") == "Bartın" and r.get("simdi", {}).get("sicaklik") == 12.3
+                and r["simdi"]["durum"] == "açık" and r["simdi"]["ruzgar_kmh"] == 8 and r["simdi"]["nem"] == 70
+                and r["bugun"]["durum"] == "parçalı bulutlu" and r["bugun"]["yagmur_olasiligi"] == 10
+                and r["yarin"]["durum"] == "hafif yağmur" and r["yarin"]["en_dusuk"] == 7.5,
+                str(r)[:180])
+        kontrol("Open-Meteo URL ve zaman aşımı",
+                any("geocoding-api.open-meteo.com/v1/search" in u and "language=tr" in u and "count=1" in u
+                    and "Bartın" in u for u in aciklar)
+                and any("api.open-meteo.com/v1/forecast" in u and "forecast_days=2" in u and "timezone=auto" in u
+                        and "current=temperature_2m,weather_code,wind_speed_10m,relative_humidity_2m" in u
+                        and "daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max,weather_code" in u
+                        for u in aciklar)
+                and hava_cagrilari and hava_cagrilari[0][1] == ayarlar.HAVA_ZAMAN_ASIMI)
+        n_hava = len(hava_cagrilari)
+        r2, _e2 = A.arac_calistir("hava_durumu", {"sehir": "Bartın"}, {})
+        kontrol("hava önbellek isabeti", len(hava_cagrilari) == n_hava and r2.get("sehir") == "Bartın")
+        n_hava = len(hava_cagrilari)
+        A.arac_calistir("hava_durumu", {"sehir": "Ankara"}, {})
+        kontrol("başka şehir önbelleği kaçırır", len(hava_cagrilari) > n_hava)
+        r_h, e_h = A.arac_calistir("hava_durumu", {"sehir": "Patlayan"}, {})
+        kontrol("hava HTTP hatası sözlük, fırlatmaz", e_h == [] and "hata" in r_h, str(r_h))
+        r_y, _ey = A.arac_calistir("hava_durumu", {"sehir": "Yokboyle"}, {})
+        kontrol("şehir yok", r_y.get("hata") == "Şehir bulunamadı.")
+
+        print("\n== hesap ==")
+        r, e = A.arac_calistir("hesapla", {"ifade": "3,5 x 2"}, {})
+        kontrol("3,5 x 2 = 7", e == [] and r.get("deger") == 7 and "3.5" in r.get("ifade", "") and "*" in r["ifade"], str(r))
+        r, e = A.arac_calistir("hesapla", {"ifade": "sqrt(4)"}, {})
+        kontrol("sqrt(4) = 2", e == [] and r.get("deger") == 2, str(r))
+        r, e = A.arac_calistir("hesapla", {"ifade": "sin(90)"}, {})
+        kontrol("sin(90°) = 1", e == [] and r.get("deger") == 1, str(r))
+        r, e = A.arac_calistir("hesapla", {"ifade": "cos(0)"}, {})
+        kontrol("cos(0°) = 1", e == [] and r.get("deger") == 1, str(r))
+        r, e = A.arac_calistir("hesapla", {"ifade": "tan(45)"}, {})
+        kontrol("tan(45°) = 1", e == [] and r.get("deger") == 1, str(r))
+        r, e = A.arac_calistir("hesapla", {"ifade": "sin(30)"}, {})
+        kontrol("sin(30°) = 0.5", e == [] and abs(r.get("deger", 9) - 0.5) < 1e-6, str(r))
+        ek_hesap = {"log(100)": 2, "ln(1)": 0, "abs(-3)": 3, "7//2": 3, "(2+3)*4": 20}
+        eksik = []
+        for ifade, beklenen in ek_hesap.items():
+            rr, ee = A.arac_calistir("hesapla", {"ifade": ifade}, {})
+            if ee or rr.get("deger") != beklenen:
+                eksik.append(f"{ifade}->{rr}")
+        kontrol("log, ln, abs, //, parantez", not eksik, "; ".join(eksik))
+        for kotu in ["__import__('os')", "(12).bit_length()", "abc", "2**10000", "(lambda: 1)()"]:
+            rr, ee = A.arac_calistir("hesapla", {"ifade": kotu}, {})
+            kontrol(f"hesap reddeder {kotu}", "hata" in rr and ee == [] and "deger" not in rr, str(rr))
+
+        print("\n== birim ==")
+        r, e = A.arac_calistir("birim_cevir", {"deger": 5, "kaynak": "inç", "hedef": "cm"}, {})
+        kontrol("5 inç = 12.7 cm", e == [] and abs(float(r.get("deger", 0)) - 12.7) < 1e-6, str(r))
+        r, e = A.arac_calistir("birim_cevir", {"deger": 100, "kaynak": "F", "hedef": "C"}, {})
+        kontrol("100 F = 37.8 C", e == [] and abs(float(r.get("deger", 0)) - 37.8) < 1e-9, str(r))
+        r, e = A.arac_calistir("birim_cevir", {"deger": 1, "kaynak": "kg", "hedef": "cm"}, {})
+        kontrol("uyumsuz birim hata", "hata" in r and e == [], str(r))
+        r, e = A.arac_calistir("birim_cevir", {"deger": 36, "kaynak": "km/sa", "hedef": "m/sn"}, {})
+        kontrol("36 km/sa = 10 m/sn", e == [] and r.get("deger") == 10, str(r))
+        r, e = A.arac_calistir("birim_cevir", {"deger": 1024, "kaynak": "KB", "hedef": "MB"}, {})
+        kontrol("1024 KB = 1 MB (1024)", e == [] and r.get("deger") == 1, str(r))
+
+        print("\n== yapılacaklar ==")
+        r, _e = A.arac_calistir("yapilacak_ekle", {"madde": "süt al"}, {})
+        A.arac_calistir("yapilacak_ekle", {"madde": "ekmek"}, {})
+        A.arac_calistir("yapilacak_ekle", {"madde": "yumurta"}, {})
+        liste, _e = A.arac_calistir("yapilacaklari_listele", {}, {})
+        bugun = datetime.now().strftime("%Y-%m-%d")
+        kontrol("liste ekleme ve tarih",
+                [m["metin"] for m in liste.get("maddeler", [])] == ["süt al", "ekmek", "yumurta"]
+                and liste["maddeler"][0]["tarih"] == bugun and liste["maddeler"][0]["no"] == 1
+                and ayarlar.YAPILACAKLAR_DOSYASI.exists(), str(liste))
+        disk = json.loads(ayarlar.YAPILACAKLAR_DOSYASI.read_text(encoding="utf-8"))
+        kontrol("dosya JSON ve klasör oluştu", disk["maddeler"][1]["metin"] == "ekmek")
+        r, _e = A.arac_calistir("yapilacak_tamamla", {"madde": "2"}, {})
+        liste, _e = A.arac_calistir("yapilacaklari_listele", {}, {})
+        kontrol("numara ile tamamla", r.get("metin") == "ekmek"
+                and [m["metin"] for m in liste["maddeler"]] == ["süt al", "yumurta"])
+        r, _e = A.arac_calistir("yapilacak_tamamla", {"madde": "süt"}, {})
+        kontrol("metin ile tamamla", r.get("metin") == "süt al")
+        A.arac_calistir("yapilacaklari_temizle", {}, {})
+        liste, _e = A.arac_calistir("yapilacaklari_listele", {}, {})
+        kontrol("liste temiz", liste.get("sayi") == 0 and liste.get("maddeler") == [])
+        ayarlar.YAPILACAK_MAX = 2
+        A.arac_calistir("yapilacak_ekle", {"madde": "a"}, {})
+        A.arac_calistir("yapilacak_ekle", {"madde": "b"}, {})
+        r, _e = A.arac_calistir("yapilacak_ekle", {"madde": "c"}, {})
+        liste, _e = A.arac_calistir("yapilacaklari_listele", {}, {})
+        kontrol("yapılacak üst sınırı", "hata" in r and liste.get("sayi") == 2, str(r))
+        ayarlar.YAPILACAK_MAX = eski_max
+        A.arac_calistir("yapilacaklari_temizle", {}, {})
+        hatalar = []
+
+        def _ekle_paralel(i):
+            try:
+                A.arac_calistir("yapilacak_ekle", {"madde": f"m{i}"}, {})
+            except Exception as ex:  # noqa: BLE001
+                hatalar.append(ex)
+
+        isciler = [threading.Thread(target=_ekle_paralel, args=(i,)) for i in range(10)]
+        for isci in isciler:
+            isci.start()
+        for isci in isciler:
+            isci.join()
+        liste, _e = A.arac_calistir("yapilacaklari_listele", {}, {})
+        kontrol("yapılacak kilit, 10 ekleme", not hatalar and liste.get("sayi") == 10, str(liste.get("sayi")))
+        bos, _e = A.arac_calistir("yapilacak_ekle", {"madde": "  "}, {})
+        kontrol("boş madde hata", "hata" in bos)
+
+        print("\n== sayaç eylemleri ==")
+        r, e = A.arac_calistir("zamanlayici_kur", {"dakika": 5, "etiket": "çay"}, {"sayaclar": [{}, {}, {}]})
+        kontrol("zamanlayıcı eylemi", e == [{"tur": "zamanlayici", "sn": 300, "metin": "çay için süre doldu."}], str(e))
+        r, e = A.arac_calistir("zamanlayici_kur", {"dakika": 1.5, "etiket": "ders"}, {})
+        kontrol("1.5 dk = 90 sn", e and e[0]["sn"] == 90, str(e))
+        r, e = A.arac_calistir("zamanlayici_kur", {"dakika": 0, "etiket": "x"}, {})
+        kontrol("0 dk reddedilir", "hata" in r and e == [])
+        r, e = A.arac_calistir("zamanlayici_kur", {"dakika": 181, "etiket": "x"}, {})
+        kontrol("180 dk üstü reddedilir", "hata" in r and e == [])
+        dolu = {"sayaclar": [{"tur": "zamanlayici"}] * ayarlar.SAYAC_MAX}
+        r, e = A.arac_calistir("zamanlayici_kur", {"dakika": 1, "etiket": "x"}, dolu)
+        kontrol("SAYAC_MAX doluyken eylem yok", "hata" in r and e == [], str(r))
+        r, e = A.arac_calistir("pomodoro_baslat",
+                               {"calisma_dk": None, "mola_dk": None, "tur_sayisi": None}, {})
+        kontrol("pomodoro varsayılan eylem",
+                len(e) == 1 and e[0]["tur"] == "pomodoro" and e[0]["calisma_sn"] == 25 * 60
+                and e[0]["mola_sn"] == 5 * 60 and e[0]["tur_sayisi"] == 4
+                and e[0]["metinler"] == A.POMODORO_METINLERI, str(e)[:200])
+        r, e = A.arac_calistir("hatirlatici_kur", {"dakika": 10, "mesaj": "ilaç"}, {})
+        kontrol("hatırlatma eylemi", e == [{"tur": "hatirlatma", "sn": 600, "metin": "Hatırlatma: ilaç"}], str(e))
+        r, e = A.arac_calistir("sayac_iptal", {"hedef": "hepsi"}, {})
+        kontrol("iptal eylemi", e == [{"tur": "iptal", "hedef": "hepsi"}])
+        r, e = A.arac_calistir("sayac_iptal", {"hedef": "yok"}, {})
+        kontrol("kötü iptal hedefi", "hata" in r and e == [])
+        r, e = A.arac_calistir("yok_boyle_arac", "{}", {})
+        kontrol("bilinmeyen araç hata", "hata" in r and e == [] and "Bilinmeyen" in r["hata"], str(r))
+
+        print("\n== X-Zamanlayici ==")
+
+        def _baslik(deger):
+            hdr = {} if deger is None else {"X-Zamanlayici": deger}
+            with K.app.test_request_context(headers=hdr):
+                return K.zamanlayici_oku()
+
+        kontrol("başlık sayaçları", _baslik("P=calisma,830,2,4;H=120;Z=300") == [
+            {"tur": "pomodoro", "evre": "calisma", "kalan_sn": 830, "tur_no": 2, "tur_sayisi": 4},
+            {"tur": "hatirlatma", "kalan_sn": 120},
+            {"tur": "zamanlayici", "kalan_sn": 300},
+        ])
+        cop = _baslik("P=calisma,830,2,4;cop;Z=abc;H=120;Q=9;Z=300;P=uyku,1,1,1")
+        kontrol("çöp sayaç yok sayılır",
+                len(cop) == 3 and cop[0]["tur_no"] == 2 and cop[1]["tur"] == "hatirlatma"
+                and cop[2] == {"tur": "zamanlayici", "kalan_sn": 300})
+        yedi = _baslik(";".join(f"Z={i}" for i in range(1, 8)))
+        kontrol("en fazla 6 sayaç", len(yedi) == 6 and yedi[-1]["kalan_sn"] == 6 and yedi[0]["kalan_sn"] == 1)
+        kontrol("başlıksız sayaç boş", _baslik(None) == [] and _baslik("??") == [])
+
+        print("\n== araç döngüsü (/ask_text) ==")
+        hazir(SahteOpenAI())
+        r = c.post("/ask_text", json={"soru": "Sade bir soru"})
+        j = r.get_json() or {}
+        kontrol("eylemler her cevapta var (boş olabilir)",
+                r.status_code == 200 and j.get("eylemler") == [] and "pcm_bytes" in j)
+
+        plan = [("arac", [
+            ("hava_durumu", {"sehir": "Bartın"}),
+            ("zamanlayici_kur", {"dakika": 5, "etiket": "çay"}),
+            ("pomodoro_baslat", {"calisma_dk": None, "mola_dk": None, "tur_sayisi": None}),
+            ("hatirlatici_kur", {"dakika": 10, "mesaj": "ilaç"}),
+            ("sayac_iptal", {"hedef": "hepsi"}),
+        ]), ("cevap", "Kurulum tamam.")]
+        s = hazir(PlanliSahte(plan, cevap="Kurulum tamam."))
+        buf = io.StringIO()
+        with redirect_stdout(buf):
+            r = c.post("/ask_text", json={"soru": "Sayaclari kur"}, headers={"X-Oturum": "aracmem1"})
+        j = r.get_json() or {}
+        beklenen = [
+            {"tur": "zamanlayici", "sn": 300, "metin": "çay için süre doldu."},
+            {"tur": "pomodoro", "calisma_sn": 1500, "mola_sn": 300, "tur_sayisi": 4,
+             "metinler": dict(A.POMODORO_METINLERI)},
+            {"tur": "hatirlatma", "sn": 600, "metin": "Hatırlatma: ilaç"},
+            {"tur": "iptal", "hedef": "hepsi"},
+        ]
+        kontrol("uçtan uca eylemler", r.status_code == 200 and j.get("eylemler") == beklenen and j.get("cevap") == "Kurulum tamam.",
+                str(j.get("eylemler"))[:240])
+        llm = _llm_kayitlari(s)
+        arac_mesaj = [m for m in llm[-1][2]["messages"] if m.get("role") == "tool"] if llm else []
+        kontrol("araç turu mesajları", len(llm) == 2 and len(arac_mesaj) == 5 and "Bartın" in arac_mesaj[0]["content"])
+        log_metin = buf.getvalue()
+        kontrol("araç log satırı",
+                "[ARAC] hava_durumu(Bartın)" in log_metin and "[ARAC] zamanlayici_kur(5 dk)" in log_metin
+                and "sk-" not in log_metin, log_metin[-200:])
+        dosyalar = list(Path(ayarlar.KAYIT_KLASORU).glob("sorular_*.jsonl"))
+        satir = []
+        if dosyalar:
+            for ham in dosyalar[-1].read_text(encoding="utf-8").splitlines():
+                if ham.strip():
+                    kayit = json.loads(ham)
+                    if kayit.get("duyulan") == "Sayaclari kur":
+                        satir.append(kayit)
+        kontrol("JSONL eylemler", len(satir) == 1 and satir[0].get("eylemler") == beklenen, str(len(satir)))
+        r2 = c.post("/ask_text", json={"soru": "Devam eder misin"}, headers={"X-Oturum": "aracmem1"})
+        mes = son_kw(s)["messages"]
+        roller = [m["role"] for m in mes]
+        asistan = json.loads(mes[2]["content"]) if len(mes) > 2 and mes[2]["role"] == "assistant" else {}
+        kontrol("hafıza yalnız son soru ve cevap JSON",
+                r2.status_code == 200 and roller == ["system", "user", "assistant", "user"]
+                and mes[1]["content"] == "Sayaclari kur" and mes[3]["content"] == "Devam eder misin"
+                and asistan.get("cevap") == "Kurulum tamam." and "tool" not in roller)
+
+        ayarlar.ARAC_TUR_MAX = 2
+        s = hazir(SonsuzArac())
+        r = c.post("/ask_text", json={"soru": "Hep arac iste"})
+        j = r.get_json() or {}
+        llm = _llm_kayitlari(s)
+        son = llm[-1][2] if llm else {}
+        arac_mesaj = [m for m in son.get("messages", []) if m.get("role") == "tool"]
+        kontrol("ARAC_TUR_MAX kadar araç, sonra cevapsız tur yok",
+                r.status_code == 200 and s.arac_n == 2 and len(arac_mesaj) == 2 and "tools" not in son
+                and j.get("cevap") == "Tur bitti.", f"arac_n={s.arac_n} mesaj={len(arac_mesaj)}")
+        ayarlar.ARAC_TUR_MAX = eski_tur
+
+        s = hazir(AracReddet())
+        r = c.post("/ask_text", json={"soru": "Arac reddi"})
+        llm = _llm_kayitlari(s)
+        kontrol("tools reddi -> aracssız 200",
+                r.status_code == 200 and (r.get_json() or {}).get("cevap") == "Aracsiz cevap."
+                and llm and "tools" in llm[0][2] and "tools" not in llm[-1][2])
+        n = len(s.cagrilar)
+        r2 = c.post("/ask_text", json={"soru": "Arac reddi iki"})
+        yeni = [x for x in s.cagrilar[n:] if x[0] == "llm"]
+        kontrol("tools reddi hatırlanır", r2.status_code == 200 and yeni and "tools" not in yeni[0][2])
+
+        s = hazir(SahteOpenAI())
+        r = c.post("/ask_text", json={"soru": "Sayaclar nasil"},
+                   headers={"X-Zamanlayici": "P=calisma,830,2,4;H=120;Z=300"})
+        icerik = son_kw(s)["messages"][0]["content"]
+        kontrol("X-Zamanlayici istemde Pomodoro 2/4",
+                r.status_code == 200 and "Pomodoro 2/4" in icerik, 
+                (icerik[icerik.find("Pomodoro"):icerik.find("Pomodoro") + 48] if "Pomodoro" in icerik else "yok"))
+
+        s = hazir(PlanliSahte([("arac", [("zamanlayici_kur", {"dakika": 5, "etiket": "çay"})]),
+                               ("cevap", "Sayac dolu.")], cevap="Sayac dolu."))
+        baslik = "Z=10;Z=20;Z=30;H=40"
+        r = c.post("/ask_text", json={"soru": "Bir sayac daha"}, headers={"X-Zamanlayici": baslik})
+        j = r.get_json() or {}
+        llm = _llm_kayitlari(s)
+        arac_mesaj = [m for m in (llm[-1][2]["messages"] if llm else []) if m.get("role") == "tool"]
+        kontrol("başlıktaki SAYAC_MAX eylemi keser",
+                r.status_code == 200 and j.get("eylemler") == [] and arac_mesaj and "hata" in arac_mesaj[0]["content"],
+                str(j.get("eylemler")))
+
+        print("\n== /soyle /selam /ping ==")
+        hazir(SahteOpenAI(cevap_metni="Sade."))
+        n_llm = len(_llm_kayitlari(K._client))
+        r = c.post("/soyle", json={"metin": "Cay hazir.", "duygu": "mutlu"})
+        j = r.get_json() or {}
+        kontrol("/soyle normal",
+                r.status_code == 200 and j.get("duyulan") == "" and j.get("cevap") == "Cay hazir."
+                and j.get("duygu") == "mutlu" and j.get("eylemler") == [] and j.get("pcm_bytes", 0) > 0
+                and j.get("ekran") == K.ekran_temizle("Cay hazir.")
+                and len(_llm_kayitlari(K._client)) == n_llm, f"HTTP {r.status_code}")
+        if j.get("id"):
+            c.get(f"/audio/{j['id']}")
+        r = c.post("/soyle", json={"metin": "Merhaba! Bu ikinci cumle yeterince uzun oldu."},
+                   headers={"X-Parcali": "1"})
+        j = r.get_json() or {}
+        a0 = c.get(f"/audio/{j['id']}?p=0") if j.get("id") else None
+        a1 = c.get(f"/audio/{j['id']}?p=1") if a0 is not None and a0.headers.get("X-Devam") == "1" else None
+        kontrol("/soyle parçalı",
+                j.get("pcm_bytes") == -1 and j.get("eylemler") == [] and j.get("duyulan") == ""
+                and a0 is not None and a0.status_code == 200 and a1 is not None and a1.headers.get("X-Devam") == "0")
+        kontrol("/soyle boş metin 400",
+                c.post("/soyle", json={"metin": "   "}).status_code == 400
+                and c.post("/soyle", json={}).status_code == 400)
+        r = c.post("/soyle", json={"metin": "b" * 350, "duygu": "heyecan"})
+        j = r.get_json() or {}
+        kontrol("/soyle uzun metin 300'e kırpılır",
+                r.status_code == 200 and j.get("cevap") == "b" * 300 and j.get("duygu") == "notr")
+        K._hafiza.clear()
+        c.post("/soyle", json={"metin": "Hatirlatma sesi"}, headers={"X-Oturum": "soyle001"})
+        kontrol("/soyle hafızaya yazılmaz", "soyle001" not in K._hafiza)
+        r = c.post("/ask_text", json={"soru": "Soyle sonrasi"}, headers={"X-Oturum": "soyle001"})
+        kullanici = [m["content"] for m in son_kw(K._client)["messages"] if m["role"] == "user"]
+        kontrol("/soyle sonrası oturum temiz", r.status_code == 200 and kullanici == ["Soyle sonrasi"])
+
+        s = hazir(SahteOpenAI(cevap_metni="Günaydın!"))
+        r = c.post("/selam", headers={"X-Ruh-Hali": "M=80;E=70", "X-Oturum": "selam009",
+                                      "X-Zamanlayici": "P=mola,50,1,4"})
+        j = r.get_json() or {}
+        kw = son_kw(s)
+        sistem = kw["messages"][0]["content"]
+        kontrol("/selam şekli, araçsız, hafızada yok",
+                r.status_code == 200 and j.get("duyulan") == "" and j.get("cevap") == "Günaydın!"
+                and j.get("eylemler") == [] and j.get("pcm_bytes", 0) > 0 and j.get("duygu") in ("mutlu", "uzgun", "saskin", "notr")
+                and "ekran" in j and "tools" not in kw
+                and kw["messages"][-1]["content"].startswith("[Sistem: robot az önce açıldı. Saat ")
+                and "günün dilimi:" in kw["messages"][-1]["content"]
+                and "mutluluk=80/100" in sistem and "Pomodoro 1/4" in sistem and "selam009" not in K._hafiza,
+                f"HTTP {r.status_code} cevap={j.get('cevap')!r}")
+        r = c.post("/ask_text", json={"soru": "Selam sonrasi"}, headers={"X-Oturum": "selam009"})
+        kullanici = [m["content"] for m in son_kw(s)["messages"] if m["role"] == "user"]
+        kontrol("/selam hafızaya yazılmaz", r.status_code == 200 and kullanici == ["Selam sonrasi"])
+
+        ayarlar.SAYAC_DOSYASI = gecici / "sayac_soyle_sinir.json"
+        os.environ["PITIRCIK_GUNLUK_SINIR"] = "1"
+        bos = c.post("/soyle", json={"metin": "  "})
+        bir = c.post("/soyle", json={"metin": "Bir"})
+        iki = c.post("/soyle", json={"metin": "Iki"})
+        kontrol("/soyle günlük sınıra girer, boş istek sayılmaz",
+                bos.status_code == 400 and bir.status_code == 200 and iki.status_code == 429,
+                str([bos.status_code, bir.status_code, iki.status_code]))
+        os.environ.pop("PITIRCIK_GUNLUK_SINIR", None)
+
+        r = c.get("/ping")
+        j = r.get_json() or {}
+        fark = datetime.now().astimezone().utcoffset()
+        beklenen_fark = int(fark.total_seconds()) if fark is not None else 0
+        kontrol("/ping zaman ve utc_fark_sn",
+                isinstance(j.get("zaman"), int) and abs(j["zaman"] - time.time()) < 5
+                and j.get("utc_fark_sn") == beklenen_fark and j.get("ok") is True,
+                str({k: j.get(k) for k in ("zaman", "utc_fark_sn")}))
+
+        ayarlar.ARACLAR_ACIK = False
+        s = hazir(SahteOpenAI(cevap_metni="Kapali."))
+        r = c.post("/ask_text", json={"soru": "Arac kapali mi"})
+        j = r.get_json() or {}
+        kontrol("ARACLAR_ACIK kapalıyken tools yok",
+                r.status_code == 200 and "tools" not in son_kw(s) and j.get("eylemler") == [])
+    finally:
+        A._http_json = eski_http
+        A._hava_onbellek.clear()
+        ayarlar.YAPILACAKLAR_DOSYASI = eski_yol
+        ayarlar.YAPILACAK_MAX = eski_max
+        ayarlar.ARAC_TUR_MAX = eski_tur
+        ayarlar.SAYAC_DOSYASI = eski_sayac
+        ayarlar.ARACLAR_ACIK = eski_acik
+        K._llm_modeller = eski_modeller
+        K._llm_secenek_onbellek.clear()
+        K._llm_secenek_onbellek.update(eski_onbellek)
+        K._client = eski_client
+        os.environ.pop("PITIRCIK_GUNLUK_SINIR", None)
 
 
 def canli_testler():
