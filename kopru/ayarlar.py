@@ -73,6 +73,20 @@ SESSIZ_EKRAN = "Seni duyamadim,\nbir daha soyler\nmisin?"
 HAFIZA_TUR = 10
 HAFIZA_OTURUM_MAX = 8           # aynı anda tutulan en fazla oturum (eski olan atılır)
 
+# Asistan araçları (model gerektiğinde çağırır; hepsi laptopta çalışır)
+ARACLAR_ACIK = True
+ARAC_TUR_MAX = 3                # bir soruda en fazla bu kadar araç turu
+VARSAYILAN_SEHIR = "Bartın"     # hava durumunda şehir söylenmezse
+HAVA_ONBELLEK_SN = 600          # aynı şehrin hava durumu 10 dk önbellekte (Open-Meteo, ücretsiz, anahtarsız)
+HAVA_ZAMAN_ASIMI = 6.0
+YAPILACAKLAR_DOSYASI = KAYIT_KLASORU / "yapilacaklar.json"   # laptopta kalır; robot kapansa da silinmez
+YAPILACAK_MAX = 30
+POMODORO_CALISMA_DK = 25
+POMODORO_MOLA_DK = 5
+POMODORO_TUR = 4
+SAYAC_MAX = 4                   # robotta aynı anda en fazla bu kadar zamanlayıcı/hatırlatıcı
+SAYAC_EN_UZUN_DK = 180
+
 _GUNLER = ["Pazartesi", "Salı", "Çarşamba", "Perşembe", "Cuma", "Cumartesi", "Pazar"]
 _AYLAR = ["Ocak", "Şubat", "Mart", "Nisan", "Mayıs", "Haziran", "Temmuz", "Ağustos", "Eylül", "Ekim",
           "Kasım", "Aralık"]
@@ -97,8 +111,33 @@ def _his_yazi(sevilme, sallanma, ilgisizlik) -> str:
     return "; ".join(parcalar)
 
 
+def _sure_yazi(sn) -> str:
+    sn = max(0, int(sn))
+    dk, s = divmod(sn, 60)
+    if dk and s:
+        return f"{dk} dk {s} sn"
+    return f"{dk} dk" if dk else f"{s} sn"
+
+
+def _sayac_yazi(sayaclar) -> str:
+    """Robotta kurulu sayaçlar (X-Zamanlayici başlığından): [{'tur','kalan_sn', 'evre','tur_no','tur_sayisi'}]."""
+    parcalar = []
+    for s in sayaclar or ():
+        tur = s.get("tur")
+        kalan = _sure_yazi(s.get("kalan_sn", 0))
+        if tur == "pomodoro":
+            evre = "çalışma" if s.get("evre") == "calisma" else "mola"
+            parcalar.append(f"Pomodoro {s.get('tur_no', 1)}/{s.get('tur_sayisi', POMODORO_TUR)}. tur, {evre} "
+                            f"bitimine {kalan}")
+        elif tur == "hatirlatma":
+            parcalar.append(f"bir hatırlatmaya {kalan}")
+        elif tur == "zamanlayici":
+            parcalar.append(f"bir zamanlayıcıya {kalan}")
+    return "; ".join(parcalar)
+
+
 def sistem_talimati_olustur(m: int, e: int, sicaklik=None, simdi=None, sevilme=None, sallanma=None,
-                            ilgisizlik=None) -> str:
+                            ilgisizlik=None, sayaclar=None) -> str:
     """LLM sistem talimatı (IS_DOSYASI Bölüm 4.4; 8 Aralık: kimlik, yetenek sınırları, tutarlılık, bağlam).
     simdi: datetime (None = şimdi). sevilme/sallanma/ilgisizlik: robotun bulanık mantık girdileri (yoksa None)."""
     from datetime import datetime
@@ -111,8 +150,11 @@ def sistem_talimati_olustur(m: int, e: int, sicaklik=None, simdi=None, sevilme=N
         "- Beynin bir ESP32-S3 kartı, gözlerin küçük bir OLED ekran. Mikrofonun, hoparlörün, dokunma sensörün ve "
         "sallanmayı hisseden bir ivmeölçerin var. Kameran yok, göremezsin; tekerleğin yok, hareket edemezsin.\n"
         "- Seni yalnızca 1. butona basılı tutulurken duyarsın. Laptoptaki köprü programı sesini yazıya çevirir, "
-        "cevabını bir yapay zekâ dil modeli üretir ve sese çevirir. İnternette arama yapamazsın; güncel haber, "
-        "hava durumu ya da döviz bilgin yoktur.\n"
+        "cevabını bir yapay zekâ dil modeli üretir ve sese çevirir. İnternette genel arama yapamazsın; güncel haber "
+        "ve döviz bilgin yoktur.\n"
+        "- Araçların var: hava durumu, zamanlayıcı ve Pomodoro, hatırlatıcı, yapılacaklar listesi, hesap makinesi, "
+        "birim çevirme. Sayaçlar ve hatırlatıcılar sende (robotta) çalışır; süre dolunca sesli haber verirsin. "
+        "Yapılacaklar listesi laptopta saklanır, kapansan da kaybolmaz.\n"
         "- Ruh hâlini bulanık mantık belirler: dokunulma (sevilme), sallanma ve ilgisizlikten mutluluk ve enerji hesaplanır.\n"
         "- Bunları yalnızca sorulursa ya da konuya uyuyorsa anlat; her cevapta kendinden bahsetme.\n"
         "\n"
@@ -126,6 +168,13 @@ def sistem_talimati_olustur(m: int, e: int, sicaklik=None, simdi=None, sevilme=N
         "- Önceki konuşma mesajlarda varsa onu hatırla: \"o\", \"peki ya\", \"az önce\" gibi göndermeleri ona göre anla, "
         "daha önce söylediklerinle çelişme, aynı şakayı tekrarlama. Konuşmanın başını sorarlarsa hatırladığını söyle.\n"
         "- Kim olduğun sorulursa Pıtırcık olduğunu söyle; ChatGPT ya da başka bir ürünmüş gibi davranma.\n"
+        "- Hava, süre, Pomodoro, hatırlatma, liste, hesap ya da birim istenirse uygun aracı çağır; sonucu uydurma, "
+        "araçtan geleni kendi cümlenle kısaca söyle. Araç hata verirse dürüstçe söyle. Hava durumunda şehir "
+        "söylenmezse aracın varsayılan şehrini kullan. Sayaç ya da hatırlatıcı kurunca süresini ve ne için "
+        "olduğunu kısaca teyit et; eksik bilgi varsa (örneğin süre) kısaca sor.\n"
+        "- \"Ne kadar kaldı?\", \"Pomodoro'da kaçıncı turdayım?\" gibi sorularda YENİ sayaç kurma; aşağıdaki "
+        "\"Robotta kurulu sayaçlar\" satırına bakıp cevap ver. O satır robotun gerçek, güncel durumudur.\n"
+        "- Saat gece yarısını geçtiyse ve uygun düşerse bazen kısaca dinlenmesini öner; her cevapta değil.\n"
         "- Sıcak, cesaretlendirici ve esprili ol ama doğru bilgiyi şakaya kurban etme.\n"
         "\n"
         "Alanlar:\n"
@@ -143,6 +192,11 @@ def sistem_talimati_olustur(m: int, e: int, sicaklik=None, simdi=None, sevilme=N
     his = _his_yazi(sevilme, sallanma, ilgisizlik)
     if his:
         metin += f"- Son hislerin: {his}. Yalnızca konuya uyarsa ya da \"nasılsın\" denirse kısaca değin.\n"
+    sayac = _sayac_yazi(sayaclar)
+    if sayac:
+        metin += f"- Robotta kurulu sayaçlar: {sayac} kaldı.\n"
+    else:
+        metin += "- Robotta kurulu sayaç ya da hatırlatıcı yok.\n"
     if sicaklik is not None:
         metin += (
             f"- İç sıcaklık sensörü yaklaşık {int(round(sicaklik))} °C gösteriyor; bu çipin kendi sıcaklığıdır, "

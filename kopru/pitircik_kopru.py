@@ -31,6 +31,7 @@ from scipy.signal import butter, resample_poly, sosfilt, sosfiltfilt
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import ayarlar  # noqa: E402
+import asistan_araclari  # noqa: E402
 
 app = Flask(__name__)
 app.config["MAX_CONTENT_LENGTH"] = ayarlar.MAX_CONTENT_LENGTH
@@ -513,65 +514,233 @@ _SEMA = {
 }
 
 
+def _llm_kw(model, mesajlar, sec, arac_gonder):
+    """Tek tamamlanma gövdesi. messages kopyalanır; yedek istek sonraki tura karışmasın."""
+    kw = {"model": model, "messages": list(mesajlar)}
+    kw[sec["tok"]] = ayarlar.LLM_MAX_TOKENS
+    kw["response_format"] = ({"type": "json_schema", "json_schema": _SEMA}
+                              if sec["rf"] == "schema" else {"type": "json_object"})
+    if sec.get("reasoning"):
+        kw["reasoning_effort"] = sec["reasoning"]
+    if arac_gonder and sec.get("arac", True):
+        kw["tools"] = asistan_araclari.ARAC_SEMALARI
+    return kw
+
+
+def _llm_uyar(ex, sec, arac_gitti):
+    """Parametre uyumu. 'dene' yeniden dener, 'yok' model yok, 'birak' bu model bitti, 'firlat' yukarı."""
+    if _model_yok(ex):
+        return "yok"
+    if isinstance(ex, (json.JSONDecodeError, TypeError, KeyError, IndexError, AttributeError)):
+        if sec.get("rf") == "schema":
+            sec["rf"] = "json_object"
+            return "dene"
+        return "birak"
+    s = str(ex).lower()
+    if "reasoning" in s and sec.get("reasoning") is not None:
+        sira = ayarlar.LLM_AKIL_SIRASI
+        i = sira.index(sec["reasoning"]) if sec["reasoning"] in sira else len(sira) - 2
+        sec["reasoning"] = sira[i + 1] if i + 1 < len(sira) else None
+        return "dene"
+    if "max_completion_tokens" in s and sec.get("tok") == "max_completion_tokens":
+        sec["tok"] = "max_tokens"
+        return "dene"
+    if "max_tokens" in s and sec.get("tok") == "max_tokens":
+        sec["tok"] = "max_completion_tokens"
+        return "dene"
+    if arac_gitti and ("tools" in s or "tool_choice" in s):
+        sec["arac"] = False
+        log(f"  [LLM] araclar kabul edilmedi -> aracssiz")
+        return "dene"
+    if ("response_format" in s or "json_schema" in s) and sec.get("rf") == "schema":
+        sec["rf"] = "json_object"
+        return "dene"
+    return "firlat"
+
+
+def _llm_mesaj_iste(client, model, mesajlar, sec, arac_gonder):
+    """(mesaj, durum, hata). durum: tamam | yok | birak. Araç reddi bu model için hatırlanır."""
+    son = None
+    for _deneme in range(8):
+        istek = _llm_kw(model, mesajlar, sec, arac_gonder)
+        try:
+            r = _yedekli_cagir(
+                lambda k=istek: client.chat.completions.create(**k),
+                ayarlar.LLM_YEDEK_SN, "LLM")
+            mesaj = r.choices[0].message
+            _llm_secenek_onbellek[model] = dict(sec)
+            return mesaj, "tamam", None
+        except Exception as ex:  # noqa: BLE001
+            son = ex
+            karar = _llm_uyar(ex, sec, "tools" in istek)
+            if karar == "dene":
+                continue
+            if karar == "yok":
+                log(f"  [LLM] {model} bulunamadi -> siradaki model")
+                _sona_at(_llm_modeller, model)
+                return None, "yok", ex
+            if karar == "birak":
+                return None, "birak", ex
+            raise
+    return None, "birak", son if son else RuntimeError("LLM modeli yok")
+
+
+def _arac_cagrilarini_al(mesaj):
+    """SDK tool_calls listesini API'ye geri konacak sözlüklere çevirir."""
+    ham = getattr(mesaj, "tool_calls", None)
+    if not ham:
+        return []
+    sonuc = []
+    for c in ham:
+        if isinstance(c, dict):
+            fn = c.get("function") or {}
+            ad = fn.get("name") or ""
+            arg = fn.get("arguments")
+            kimlik = c.get("id") or ""
+            tur = c.get("type") or "function"
+        else:
+            fn = getattr(c, "function", None)
+            ad = getattr(fn, "name", "") if fn is not None else ""
+            arg = getattr(fn, "arguments", "{}") if fn is not None else "{}"
+            kimlik = getattr(c, "id", "") or ""
+            tur = getattr(c, "type", None) or "function"
+        if not isinstance(arg, str):
+            arg = json.dumps(arg or {}, ensure_ascii=False)
+        sonuc.append({
+            "id": str(kimlik),
+            "type": tur,
+            "function": {"name": str(ad), "arguments": arg},
+        })
+    return sonuc
+
+
+def _arac_ozet(ad, argumanlar):
+    """Log satırı için kısa argüman. Anahtar ve uzun metin yazılmaz."""
+    try:
+        if isinstance(argumanlar, str):
+            arg = json.loads(argumanlar) if argumanlar.strip() else {}
+        else:
+            arg = argumanlar or {}
+        if not isinstance(arg, dict):
+            return ""
+        if ad == "hava_durumu":
+            return str(arg.get("sehir") or ayarlar.VARSAYILAN_SEHIR)
+        if ad == "zamanlayici_kur":
+            return f"{arg.get('dakika')} dk"
+        if ad == "hatirlatici_kur":
+            return f"{arg.get('dakika')} dk"
+        if ad == "pomodoro_baslat":
+            return str(arg.get("calisma_dk") if arg.get("calisma_dk") is not None else ayarlar.POMODORO_CALISMA_DK)
+        if ad == "sayac_iptal":
+            return str(arg.get("hedef") or "")
+        if ad == "hesapla":
+            return str(arg.get("ifade") or "")[:40]
+        if ad == "birim_cevir":
+            return f"{arg.get('deger')} {arg.get('kaynak')}->{arg.get('hedef')}"[:60]
+        if ad in ("yapilacak_ekle", "yapilacak_tamamla"):
+            return str(arg.get("madde") or "")[:40]
+    except Exception:  # noqa: BLE001
+        return ""
+    return ""
+
+
+def _baglam_sayac_uygula(baglam, eylemler):
+    """Aynı turda kurulan sayaçlar SAYAC_MAX hesabına girsin."""
+    sayaclar = baglam.setdefault("sayaclar", [])
+    for ey in eylemler or []:
+        if not isinstance(ey, dict):
+            continue
+        tur = ey.get("tur")
+        if tur == "iptal":
+            hedef = ey.get("hedef")
+            if hedef == "hepsi":
+                sayaclar.clear()
+            elif hedef in ("pomodoro", "zamanlayici", "hatirlatma"):
+                sayaclar[:] = [s for s in sayaclar if s.get("tur") != hedef]
+        elif tur in ("pomodoro", "zamanlayici", "hatirlatma"):
+            sayaclar.append({"tur": tur})
+
+
 def llm_cagri(client, soru: str, m: int, e: int, sicaklik, gecmis=None,
-              sevilme=None, sallanma=None, ilgisizlik=None):
-    """(dict, model) döner. dict: cevap, duygu, ekran.
-    gecmis: bu oturumun onceki turlari [(soru, cevap, duygu, ekran), ...] (yoksa bos)."""
-    mesajlar = [{"role": "system", "content": ayarlar.sistem_talimati_olustur(
-        m, e, sicaklik, None, sevilme, sallanma, ilgisizlik)}]
+              sevilme=None, sallanma=None, ilgisizlik=None, sayaclar=None, arac_kullan=None):
+    """(dict, model, eylemler) döner. dict: cevap, duygu, ekran.
+    gecmis: bu oturumun onceki turlari [(soru, cevap, duygu, ekran), ...] (yoksa bos).
+    Araç turu en fazla ARAC_TUR_MAX. Hafızaya araç mesajı yazılmaz; onu çağıran yapar.
+    arac_kullan=False ise (selam) tools gönderilmez."""
+    if arac_kullan is None:
+        arac_kullan = bool(ayarlar.ARACLAR_ACIK)
+    temel = [{"role": "system", "content": ayarlar.sistem_talimati_olustur(
+        m, e, sicaklik, None, sevilme, sallanma, ilgisizlik, sayaclar=sayaclar)}]
     for eski_soru, eski_cevap, eski_duygu, eski_ekran in (gecmis or ()):
-        mesajlar.append({"role": "user", "content": eski_soru})
-        mesajlar.append({"role": "assistant", "content": json.dumps(
+        temel.append({"role": "user", "content": eski_soru})
+        temel.append({"role": "assistant", "content": json.dumps(
             {"cevap": eski_cevap, "duygu": eski_duygu, "ekran": eski_ekran}, ensure_ascii=False)})
-    mesajlar.append({"role": "user", "content": soru})
+    temel.append({"role": "user", "content": soru})
     son_hata = None
+    tavan = max(0, int(ayarlar.ARAC_TUR_MAX))
     for model in list(_llm_modeller):
-        sec = _llm_secenek_onbellek.get(model) or {"rf": "schema", "tok": "max_completion_tokens",
-                                                    "reasoning": ayarlar.LLM_AKIL_SIRASI[0]}
-        sec = dict(sec)
-        for _deneme in range(8):
-            kw = {"model": model, "messages": mesajlar}
-            kw[sec["tok"]] = ayarlar.LLM_MAX_TOKENS
-            kw["response_format"] = ({"type": "json_schema", "json_schema": _SEMA}
-                                      if sec["rf"] == "schema" else {"type": "json_object"})
-            if sec["reasoning"]:
-                kw["reasoning_effort"] = sec["reasoning"]
-            istek = dict(kw)   # sonraki uyarlama, hâlâ çalışan denemenin gövdesini değiştiremesin
+        mesajlar = list(temel)
+        eylemler = []
+        baglam = {"sayaclar": [dict(s) for s in (sayaclar or []) if isinstance(s, dict)]}
+        sec = dict(_llm_secenek_onbellek.get(model) or {
+            "rf": "schema", "tok": "max_completion_tokens", "reasoning": ayarlar.LLM_AKIL_SIRASI[0]})
+        if "arac" not in sec:
+            sec["arac"] = True
+        tur = 0
+        sema_denendi = False
+        sonraki = False
+        for _emniyet in range(tavan + 4):
+            gonder = bool(arac_kullan) and bool(sec.get("arac", True)) and tur < tavan
+            mesaj, durum, hata = _llm_mesaj_iste(client, model, mesajlar, sec, gonder)
+            if hata is not None and durum != "tamam":
+                son_hata = hata
+            if durum == "yok":
+                sonraki = True
+                break
+            if durum != "tamam" or mesaj is None:
+                sonraki = not eylemler
+                break
+            cagrilar = _arac_cagrilarini_al(mesaj) if gonder else []
+            if cagrilar:
+                mesajlar.append({
+                    "role": "assistant",
+                    "content": getattr(mesaj, "content", None),
+                    "tool_calls": cagrilar,
+                })
+                for cagri in cagrilar:
+                    ad = cagri["function"]["name"]
+                    arg = cagri["function"]["arguments"]
+                    t_arac = time.time()
+                    sonuc, yeni = asistan_araclari.arac_calistir(ad, arg, baglam)
+                    log(f"  [ARAC] {ad}({_arac_ozet(ad, arg)}) {time.time() - t_arac:.1f} sn")
+                    if yeni:
+                        eylemler.extend(e for e in yeni if isinstance(e, dict))
+                        _baglam_sayac_uygula(baglam, yeni)
+                    mesajlar.append({
+                        "role": "tool",
+                        "tool_call_id": cagri["id"],
+                        "content": json.dumps(sonuc, ensure_ascii=False),
+                    })
+                tur += 1
+                continue
             try:
-                r = _yedekli_cagir(
-                    lambda k=istek: client.chat.completions.create(**k),
-                    ayarlar.LLM_YEDEK_SN, "LLM")
-                icerik = r.choices[0].message.content
-                veri = json.loads(icerik)
-                _llm_secenek_onbellek[model] = dict(sec)
-                return veri, model
-            except Exception as ex:  # noqa: BLE001
+                veri = json.loads(getattr(mesaj, "content", None))
+            except (json.JSONDecodeError, TypeError) as ex:
                 son_hata = ex
-                if _model_yok(ex):
-                    log(f"  [LLM] {model} bulunamadi -> siradaki model")
-                    _sona_at(_llm_modeller, model)
-                    break
-                s = str(ex).lower()
-                if isinstance(ex, (json.JSONDecodeError, TypeError, KeyError, IndexError, AttributeError)):
-                    if sec["rf"] == "schema":
-                        sec["rf"] = "json_object"
-                        continue
-                    break
-                if "reasoning" in s and sec["reasoning"] is not None:
-                    sira = ayarlar.LLM_AKIL_SIRASI
-                    i = sira.index(sec["reasoning"]) if sec["reasoning"] in sira else len(sira) - 2
-                    sec["reasoning"] = sira[i + 1] if i + 1 < len(sira) else None
-                    continue
-                if "max_completion_tokens" in s and sec["tok"] == "max_completion_tokens":
-                    sec["tok"] = "max_tokens"
-                    continue
-                if "max_tokens" in s and sec["tok"] == "max_tokens":
-                    sec["tok"] = "max_completion_tokens"
-                    continue
-                if ("response_format" in s or "json_schema" in s) and sec["rf"] == "schema":
+                if not sema_denendi and sec.get("rf") == "schema":
                     sec["rf"] = "json_object"
+                    sema_denendi = True
                     continue
-                raise
+                sonraki = not eylemler
+                break
+            if not isinstance(veri, dict):
+                son_hata = TypeError("LLM JSON nesne degil")
+                sonraki = not eylemler
+                break
+            return veri, model, eylemler
+        if sonraki:
+            continue
+        break
     raise son_hata if son_hata else RuntimeError("LLM modeli yok")
 
 
@@ -720,6 +889,54 @@ def oturum_oku():
     return None
 
 
+_SAYAC_GIRDI_MAX = 6
+_SAYAC_SN_TAVAN = 7 * 24 * 3600
+
+
+def _sayac_parca(parca):
+    """Tek X-Zamanlayici parçası. Çöp ise None."""
+    if "=" not in parca:
+        return None
+    tur, _, geri = parca.partition("=")
+    tur = tur.strip().upper()
+    geri = geri.strip()
+    if tur == "P":
+        alan = [a.strip() for a in geri.split(",")]
+        if len(alan) != 4:
+            return None
+        evre = alan[0].lower()
+        if evre not in ("calisma", "mola"):
+            return None
+        try:
+            kalan = int(alan[1])
+            tur_no = int(alan[2])
+            tur_sayisi = int(alan[3])
+        except ValueError:
+            return None
+        if not (0 <= kalan <= _SAYAC_SN_TAVAN and 1 <= tur_no <= 99 and 1 <= tur_sayisi <= 99):
+            return None
+        return {"tur": "pomodoro", "evre": evre, "kalan_sn": kalan,
+                "tur_no": tur_no, "tur_sayisi": tur_sayisi}
+    if tur not in ("H", "Z"):
+        return None
+    try:
+        kalan = int(geri)
+    except ValueError:
+        return None
+    if not (0 <= kalan <= _SAYAC_SN_TAVAN):
+        return None
+    return {"tur": "hatirlatma" if tur == "H" else "zamanlayici", "kalan_sn": kalan}
+
+
+def zamanlayici_oku():
+    """X-Zamanlayici: P=calisma|mola,kalan,tur,toplam; H=kalan; Z=kalan. En fazla 6, çöp yok sayılır."""
+    ham = (request.headers.get("X-Zamanlayici") or "").strip()
+    if not ham:
+        return []
+    parcalar = [p.strip() for p in ham.split(";") if p.strip()][:_SAYAC_GIRDI_MAX]
+    return [k for k in (_sayac_parca(p) for p in parcalar) if k]
+
+
 def hafiza_getir(oturum):
     """Oturumun eski turleri, eskiden yeniye. Gecersiz oturumda bos liste. Varsa en son kullanilan olur."""
     if not oturum:
@@ -764,6 +981,7 @@ def _kayit(b: dict, tts_s: float, tts_kaynak: str, ilk_ses=None):
         "zaman": datetime.now().isoformat(timespec="seconds"),
         "duyulan": b["duyulan"], "cevap": b["cevap"], "duygu": b["duygu"], "ekran": b["ekran"],
         "hafiza_tur": hafiza_tur,
+        "eylemler": list(b.get("eylemler") or []),
         "sureler": sureler,
         "modeller": {"stt": b["stt_model"], "llm": b["llm_model"], "tts": tts_kaynak},
     })
@@ -796,22 +1014,49 @@ def _parcali_ses_uret(kayit: SesParcalari, cumleler: list, b: dict):
     _kayit(b, time.time() - t, kaynak, ilk_ses=ilk_ses)
 
 
+def _ses_cevabi(duyulan, cevap, duygu, ekran, stt_s, llm_s, stt_model, llm_model, t0, parcali,
+                hafiza_tur, eylemler):
+    """TTS + JSON. /ask, /ask_text, /soyle ve /selam aynı gövdeyi kullanır."""
+    eylemler = list(eylemler or [])
+    b = {"duyulan": duyulan, "cevap": cevap, "duygu": duygu, "ekran": ekran, "stt_s": stt_s, "llm_s": llm_s,
+         "stt_model": stt_model, "llm_model": llm_model, "t0": t0, "hafiza_tur": hafiza_tur,
+         "eylemler": eylemler}
+    govde = {"duyulan": duyulan, "cevap": cevap, "duygu": duygu, "ekran": ekran, "eylemler": eylemler}
+    if parcali:
+        # Yalnızca parçalı yol: kısa ilk cümle ("Merhaba!") tek başına kalsın. Eski yol varsayılan 12'yi kullanır.
+        cumleler = cumlelere_bol(cevap, ilk_min=ayarlar.ILK_PARCA_MIN_KR) or [cevap]
+        kayit = SesParcalari(len(cumleler))
+        kimlik = cache_ekle(kayit)
+        threading.Thread(target=_parcali_ses_uret, args=(kayit, cumleler, b), daemon=True).start()
+        govde.update({"id": kimlik, "pcm_bytes": -1})
+        return jsonify(govde)
+    t = time.time()
+    pcm, tts_kaynak = tts_uret(cevap, _client)
+    tts_s = time.time() - t
+    kimlik = cache_ekle(pcm) if pcm else ""
+    _kayit(b, tts_s, tts_kaynak)
+    govde.update({"id": kimlik, "pcm_bytes": len(pcm)})
+    return jsonify(govde)
+
+
 def isle(duyulan: str, stt_s: float, stt_model, m, e, sic, t0: float, parcali: bool = False,
-         sevilme=None, sallanma=None, ilgisizlik=None, oturum=None):
+         sevilme=None, sallanma=None, ilgisizlik=None, oturum=None, sayaclar=None):
     """STT sonrası ortak hat: LLM -> temizle -> TTS -> önbellek -> JSON.
     parcali=True: JSON LLM'den hemen sonra döner (pcm_bytes=-1); ses arka planda cümle cümle üretilir,
     ESP32 GET /audio/<id>?p=0,1,... ile alır.
-    Hafizaya yalniz gercek LLM cevabi yazilir (sessiz yol, bos cevap yedegi ve istisna yazilmaz)."""
+    Hafizaya yalniz gercek LLM cevabi yazilir (sessiz yol, bos cevap yedegi, arac mesaji ve istisna yazilmaz)."""
     llm_s = 0.0
     llm_model = None
     hafiza_tur = 0
+    eylemler = []
     if len(duyulan.strip()) < 2:
         cevap, duygu, ekran = ayarlar.SESSIZ_CEVAP, "saskin", ayarlar.SESSIZ_EKRAN
     else:
         gecmis = hafiza_getir(oturum)
         hafiza_tur = len(gecmis)
         t = time.time()
-        veri, llm_model = llm_cagri(_client, duyulan, m, e, sic, gecmis, sevilme, sallanma, ilgisizlik)
+        veri, llm_model, eylemler = llm_cagri(
+            _client, duyulan, m, e, sic, gecmis, sevilme, sallanma, ilgisizlik, sayaclar=sayaclar)
         llm_s = time.time() - t
         ham_cevap = str(veri.get("cevap", "")).strip()
         cevap = ham_cevap or "Hmm, bir an düşündüm ama söyleyemedim."
@@ -821,23 +1066,8 @@ def isle(duyulan: str, stt_s: float, stt_model, m, e, sic, t0: float, parcali: b
         ekran = ekran_temizle(str(veri.get("ekran", "")) or cevap) or ekran_temizle(cevap)
         if ham_cevap:
             hafiza_ekle(oturum, duyulan, cevap, duygu, ekran)
-    b = {"duyulan": duyulan, "cevap": cevap, "duygu": duygu, "ekran": ekran, "stt_s": stt_s, "llm_s": llm_s,
-         "stt_model": stt_model, "llm_model": llm_model, "t0": t0, "hafiza_tur": hafiza_tur}
-    if parcali:
-        # Yalnızca parçalı yol: kısa ilk cümle ("Merhaba!") tek başına kalsın. Eski yol varsayılan 12'yi kullanır.
-        cumleler = cumlelere_bol(cevap, ilk_min=ayarlar.ILK_PARCA_MIN_KR) or [cevap]
-        kayit = SesParcalari(len(cumleler))
-        kimlik = cache_ekle(kayit)
-        threading.Thread(target=_parcali_ses_uret, args=(kayit, cumleler, b), daemon=True).start()
-        return jsonify({"id": kimlik, "duyulan": duyulan, "cevap": cevap, "duygu": duygu,
-                        "ekran": ekran, "pcm_bytes": -1})
-    t = time.time()
-    pcm, tts_kaynak = tts_uret(cevap, _client)
-    tts_s = time.time() - t
-    kimlik = cache_ekle(pcm) if pcm else ""
-    _kayit(b, tts_s, tts_kaynak)
-    return jsonify({"id": kimlik, "duyulan": duyulan, "cevap": cevap, "duygu": duygu,
-                    "ekran": ekran, "pcm_bytes": len(pcm)})
+    return _ses_cevabi(duyulan, cevap, duygu, ekran, stt_s, llm_s, stt_model, llm_model,
+                       t0, parcali, hafiza_tur, eylemler)
 
 
 def _on_kontrol():
@@ -862,7 +1092,15 @@ def _e413(_e):
 
 @app.route("/ping", methods=["GET"])
 def ping():
-    return jsonify({"ok": True, "openai": _client is not None, "surum": ayarlar.SURUM})
+    simdi = datetime.now().astimezone()
+    fark = simdi.utcoffset()
+    return jsonify({
+        "ok": True,
+        "openai": _client is not None,
+        "surum": ayarlar.SURUM,
+        "zaman": int(time.time()),
+        "utc_fark_sn": int(fark.total_seconds()) if fark is not None else 0,
+    })
 
 
 @app.route("/ask", methods=["POST"])
@@ -885,12 +1123,14 @@ def ask():
         return on
     m, e, sic, sevilme, sallanma, ilgisizlik = ruh_hali_oku()
     oturum = oturum_oku()
+    sayaclar = zamanlayici_oku()
     try:
         t = time.time()
         duyulan, stt_model = stt_cagri(_client, pcm)
         stt_s = time.time() - t
         return isle(duyulan, stt_s, stt_model, m, e, sic, t0, parcali=_parcali_mi(),
-                    sevilme=sevilme, sallanma=sallanma, ilgisizlik=ilgisizlik, oturum=oturum)
+                    sevilme=sevilme, sallanma=sallanma, ilgisizlik=ilgisizlik, oturum=oturum,
+                    sayaclar=sayaclar)
     except Exception as ex:  # noqa: BLE001
         log(f"  [HATA] /ask: {type(ex).__name__}: {guvenli_metin(ex)}")
         return jsonify({"hata": "openai hatasi"}), 503
@@ -909,9 +1149,78 @@ def ask_text():
     m, e, sic, sevilme, sallanma, ilgisizlik = ruh_hali_oku()
     try:
         return isle(soru, 0.0, None, m, e, sic, t0, parcali=_parcali_mi(),
-                    sevilme=sevilme, sallanma=sallanma, ilgisizlik=ilgisizlik, oturum=oturum_oku())
+                    sevilme=sevilme, sallanma=sallanma, ilgisizlik=ilgisizlik, oturum=oturum_oku(),
+                    sayaclar=zamanlayici_oku())
     except Exception as ex:  # noqa: BLE001
         log(f"  [HATA] /ask_text: {type(ex).__name__}: {guvenli_metin(ex)}")
+        return jsonify({"hata": "openai hatasi"}), 503
+
+
+_SOYLE_MAX = 300
+def _gun_dilimi(saat: int) -> str:
+    """Selam için günün dilimi (model gece 02'de 'Günaydın' demesin)."""
+    if 5 <= saat < 11:
+        return "sabah (Günaydın de)"
+    if 11 <= saat < 17:
+        return "gündüz (Merhaba ya da İyi günler de)"
+    if 17 <= saat < 22:
+        return "akşam (İyi akşamlar de)"
+    return "gece, geç saat (Günaydın DEME; selam ver ve nazikçe dinlenmesini öner)"
+
+
+def _selam_istegi() -> str:
+    simdi = datetime.now()
+    return (f"[Sistem: robot az önce açıldı. Saat {simdi:%H:%M}, günün dilimi: {_gun_dilimi(simdi.hour)}. "
+            "Bu dilime ve ruh hâline uygun, en fazla 1 kısa cümlelik bir selam ver.]")
+_DUYGULAR = ("mutlu", "uzgun", "saskin", "notr")
+
+
+def _duygu_sec(ham, varsayilan="notr"):
+    duygu = str(ham or varsayilan).strip().lower()
+    return duygu if duygu in _DUYGULAR else varsayilan
+
+
+@app.route("/soyle", methods=["POST"])
+def soyle():
+    """Sayaç/hatırlatma çalınca robot hazır metni sesletir. LLM yok, hafızaya yazılmaz."""
+    t0 = time.time()
+    veri = request.get_json(silent=True) or {}
+    metin = str(veri.get("metin", "")).strip()
+    if not metin:
+        return jsonify({"hata": "metin bos"}), 400
+    if len(metin) > _SOYLE_MAX:
+        metin = metin[:_SOYLE_MAX]
+    on = _on_kontrol()
+    if on:
+        return on
+    duygu = _duygu_sec(veri.get("duygu"))
+    ekran = ekran_temizle(metin) or ekran_temizle(metin)
+    return _ses_cevabi("", metin, duygu, ekran, 0.0, 0.0, None, None, t0, _parcali_mi(), 0, [])
+
+
+@app.route("/selam", methods=["POST"])
+def selam():
+    """Açılış selamı. Araç yok, hafızaya yazılmaz. X-Ruh-Hali / X-Oturum / X-Zamanlayici okunur."""
+    t0 = time.time()
+    on = _on_kontrol()
+    if on:
+        return on
+    m, e, sic, sevilme, sallanma, ilgisizlik = ruh_hali_oku()
+    oturum_oku()
+    sayaclar = zamanlayici_oku()
+    try:
+        t = time.time()
+        veri, llm_model, _eylem = llm_cagri(
+            _client, _selam_istegi(), m, e, sic, None, sevilme, sallanma, ilgisizlik,
+            sayaclar=sayaclar, arac_kullan=False)
+        llm_s = time.time() - t
+        ham = str(veri.get("cevap", "")).strip()
+        cevap = ham or "Merhaba!"
+        duygu = _duygu_sec(veri.get("duygu"))
+        ekran = ekran_temizle(str(veri.get("ekran", "")) or cevap) or ekran_temizle(cevap)
+        return _ses_cevabi("", cevap, duygu, ekran, 0.0, llm_s, None, llm_model, t0, _parcali_mi(), 0, [])
+    except Exception as ex:  # noqa: BLE001
+        log(f"  [HATA] /selam: {type(ex).__name__}: {guvenli_metin(ex)}")
         return jsonify({"hata": "openai hatasi"}), 503
 
 
