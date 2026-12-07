@@ -29,6 +29,13 @@ EDGE_TTS_SES = "tr-TR-EmelNeural"
 TTS_ZAMAN_ASIMI = 6.0           # tek cümlelik TTS isteği (sn); aşılırsa bir kez daha denenir
 TTS_CUMLE_ARASI_MS = 100        # cümle cümle üretilen sesin arasına eklenen ek sessizlik
 PARCA_BEKLEME_SN = 15.0         # GET /audio/<id>?p=n: parça hazır olana kadar en fazla bu kadar bekle
+# Parçalı modda ilk parça bu kadar karakterse tek başına kalır ("Merhaba!" = 8 -> ayrı, "Evet." = 5 -> birleşir).
+ILK_PARCA_MIN_KR = 6
+# Yavaş cümleye bir yedek TTS isteği. Eşik = taban + karakter * uzunluk; normal TTS süresi cümle uzadıkça artar
+# (8 kr ≈ 1.58 sn, 60 kr ≈ 2.1 sn, 120 kr ≈ 2.7 sn). TTS_YEDEK_ISTEK=False ile kapanır.
+TTS_YEDEK_ISTEK = True
+TTS_YEDEK_TABAN_SN = 1.5
+TTS_YEDEK_KARAKTER_SN = 0.01
 
 LLM_MAX_TOKENS = 200
 # Akıl yürütme seviyesi deneme sırası (None = parametreyi gönderme). 7 Aralık ölçümü, gpt-6-luna:

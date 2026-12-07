@@ -9,6 +9,7 @@ import json
 import os
 import sys
 import tempfile
+import threading
 import time
 import wave
 from pathlib import Path
@@ -48,12 +49,13 @@ def sine24k(sure=1.0, f=440.0, genlik=12000, bas_sessiz=0.4, son_sessiz=0.4):
 
 # --------------------------- sahte OpenAI ---------------------------------
 class SahteOpenAI:
-    def __init__(self, transcript="Bugün hava nasıl", tts_hata=False, llm_hata=None, tts_zaman_asimi=0):
+    def __init__(self, transcript="Bugün hava nasıl", tts_hata=False, llm_hata=None, tts_zaman_asimi=0, cevap_metni=None):
         self.transcript = transcript
         self.tts_hata = tts_hata
         self.tts_zaman_asimi = tts_zaman_asimi     # ilk N TTS çağrısı zaman aşımı verir
         self.cagrilar = []
         self.llm_hata = llm_hata
+        self.cevap_metni = cevap_metni
         self.audio = SimpleNamespace(
             transcriptions=SimpleNamespace(create=self._stt),
             speech=SimpleNamespace(create=self._tts))
@@ -80,7 +82,8 @@ class SahteOpenAI:
             raise Exception(f"Unsupported value: reasoning_effort '{kw['reasoning_effort']}'")
         if "max_tokens" in kw:
             raise Exception("Unsupported parameter: 'max_tokens'. Use 'max_completion_tokens'")
-        cevap = {"cevap": "Merhaba, ben Pıtırcık! Bugün hava güzel görünüyor, ders çalışmak için harika bir gün.",
+        metin = self.cevap_metni or "Merhaba, ben Pıtırcık! Bugün hava güzel görünüyor, ders çalışmak için harika bir gün."
+        cevap = {"cevap": metin,
                  "duygu": "mutlu",
                  "ekran": "Merhaba, ben Pıtırcık! Bugün hava güzel, çalışmaya başlayalım ve eğlenelim şimdi hemen"}
         return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content=json.dumps(cevap, ensure_ascii=False)))])
@@ -238,6 +241,35 @@ def offline_testler():
     kontrol("parçalı + OpenAI TTS hatası -> Edge-TTS tek parça",
             a.status_code == 200 and a.headers.get("X-Devam") == "0" and len(a.data) > 8000)
 
+    class IlkParcaSahte(SahteOpenAI):
+        def __init__(self):
+            super().__init__(cevap_metni="Merhaba! Bugün iyiyim, seninle sohbet etmek güzel.")
+
+        def _tts(self, **kw):
+            self.cagrilar.append(("tts", kw["model"], kw["response_format"], kw["input"]))
+            deger = 1000 if kw["input"] == "Merhaba!" else 2000
+            return SimpleNamespace(content=np.full(24000, deger, "<i2").tobytes())
+
+    ayarlar.SAYAC_DOSYASI = gecici / "sayac_ilk_parca.json"
+    K._client = IlkParcaSahte()
+    K._llm_secenek_onbellek.clear()
+    eski_pp = K.postprocess_pcm16k
+    K.postprocess_pcm16k = lambda x, hedef=None: np.asarray(x, "<i2").tobytes()
+    try:
+        r = c.post("/ask_text", json={"soru": "Merhaba"}, headers={"X-Parcali": "1"})
+        j = r.get_json() or {}
+        a0 = c.get(f"/audio/{j.get('id')}?p=0") if j.get("id") else None
+        a1 = c.get(f"/audio/{j.get('id')}?p=1") if a0 is not None and a0.headers.get("X-Devam") == "1" else None
+    finally:
+        K.postprocess_pcm16k = eski_pp
+    girdiler = [x[3] for x in K._client.cagrilar if x[0] == "tts"]
+    med = float(np.median(np.frombuffer(a0.data, "<i2"))) if a0 is not None and a0.data else -1
+    kontrol("parçalı 'Merhaba!' ilk parça tek başına (2 parça, p=0 o cümlenin sesi)",
+            r.status_code == 200 and j.get("pcm_bytes") == -1 and a0 is not None and a0.status_code == 200
+            and a0.headers.get("X-Devam") == "1" and a1 is not None and a1.headers.get("X-Devam") == "0"
+            and abs(med - 1000) < 5 and girdiler == ["Merhaba!", "Bugün iyiyim, seninle sohbet etmek güzel."],
+            f"medyan {med:.0f}, TTS={girdiler}")
+
     print("\n== cümle cümle paralel TTS ==")
     kontrol("cümlelere bölme (kısa 'Merhaba!' sonrakiyle birleşir)",
             K.cumlelere_bol("Merhaba! Bugün hava çok güzel. Ders çalışalım mı?")
@@ -246,6 +278,17 @@ def offline_testler():
     kontrol("kısa son parça öncekine eklenir",
             K.cumlelere_bol("Bugün hava çok güzel görünüyor. Evet!") == ["Bugün hava çok güzel görünüyor. Evet!"])
     kontrol("boş metin -> boş liste", K.cumlelere_bol("  ") == [])
+    kontrol("ilk_min=12 varsayılanla aynı",
+            K.cumlelere_bol("Merhaba! Bugün hava çok güzel. Ders çalışalım mı?", ilk_min=12)
+            == ["Merhaba! Bugün hava çok güzel.", "Ders çalışalım mı?"])
+    kontrol("ilk_min=6: 'Merhaba!' tek başına kalır",
+            K.cumlelere_bol("Merhaba! Bugün iyiyim, seninle sohbet etmek güzel.", ilk_min=6)
+            == ["Merhaba!", "Bugün iyiyim, seninle sohbet etmek güzel."])
+    kontrol("ilk_min=6: 5 karakterlik 'Evet.' birleşir",
+            K.cumlelere_bol("Evet. Bu çok güzel bir soru oldu.", ilk_min=6)
+            == ["Evet. Bu çok güzel bir soru oldu."])
+    kontrol("ilk_min=6: sonraki kısa kuyruk hâlâ son cümleye eklenir",
+            K.cumlelere_bol("Merhaba! Evet.", ilk_min=6) == ["Merhaba! Evet."])
 
     class SiraSahte(SahteOpenAI):
         def _tts(self, **kw):
@@ -273,6 +316,89 @@ def offline_testler():
     _, kaynak = K.tts_uret("Tek cümlelik bir cevap bu.", s_tek)
     kontrol("TTS zaman aşımı -> bir kez daha denendi, OpenAI sesi",
             kaynak == "openai" and len([x for x in s_tek.cagrilar if x[0] == "tts"]) == 2)
+
+    print("\n== TTS yedek istek ==")
+
+    class YedekSahte(SahteOpenAI):
+        """İlk çağrı yavaş/hatalı, ikinci (yedek) çağrı ayrı davranır."""
+
+        def __init__(self, ilk_uyku=0.0, ilk_hata=False, yedek_uyku=0.0, yedek_hata=False):
+            super().__init__()
+            self.ilk_uyku = ilk_uyku
+            self.ilk_hata = ilk_hata
+            self.yedek_uyku = yedek_uyku
+            self.yedek_hata = yedek_hata
+            self._kilit = threading.Lock()
+            self._n = 0
+
+        def _tts(self, **kw):
+            with self._kilit:
+                self._n += 1
+                sira = self._n
+                self.cagrilar.append(("tts", kw["model"], kw["response_format"], kw["input"]))
+            if sira == 1:
+                if self.ilk_uyku:
+                    time.sleep(self.ilk_uyku)
+                if self.ilk_hata:
+                    raise Exception("ilk tts hatasi")
+                return SimpleNamespace(content=np.full(24000, 1000, "<i2").tobytes())
+            if self.yedek_uyku:
+                time.sleep(self.yedek_uyku)
+            if self.yedek_hata:
+                raise Exception("yedek tts hatasi")
+            return SimpleNamespace(content=np.full(24000, 2000, "<i2").tobytes())
+
+    def _tts_say(s):
+        return len([x for x in s.cagrilar if x[0] == "tts"])
+
+    eski_taban, eski_kar, eski_acik = ayarlar.TTS_YEDEK_TABAN_SN, ayarlar.TTS_YEDEK_KARAKTER_SN, ayarlar.TTS_YEDEK_ISTEK
+    eski_pp = K.postprocess_pcm16k
+    eski_edge = K._edge_tts_pcm16k
+    ayarlar.TTS_YEDEK_TABAN_SN = 0.05
+    ayarlar.TTS_YEDEK_KARAKTER_SN = 0.0
+    ayarlar.TTS_YEDEK_ISTEK = True
+    K.postprocess_pcm16k = lambda x, hedef=None: np.asarray(x, "<i2").tobytes()
+    K._edge_tts_pcm16k = lambda metin: np.full(1600, 1500, "<i2")
+    try:
+        s = YedekSahte(ilk_uyku=0.8)
+        t = time.time()
+        parcalar = list(K.tts_cumleleri(["Kisa cumle."], s))
+        sure = time.time() - t
+        med = float(np.median(np.frombuffer(parcalar[0], "<i2"))) if parcalar else -1
+        kontrol("yavaş ilk istek yerine hızlı yedek kullanılır",
+                len(parcalar) == 1 and abs(med - 2000) < 5 and sure < 0.45 and _tts_say(s) == 2,
+                f"{sure:.2f} sn, medyan {med:.0f}, çağrı {_tts_say(s)}")
+
+        s = YedekSahte(ilk_uyku=0.08, ilk_hata=True, yedek_uyku=0.2)
+        parcalar = list(K.tts_cumleleri(["Kisa cumle."], s))
+        med = float(np.median(np.frombuffer(parcalar[0], "<i2"))) if parcalar else -1
+        kontrol("ilk istek hata, yedek tamam -> ses gelir",
+                len(parcalar) == 1 and abs(med - 2000) < 5 and _tts_say(s) == 2, f"medyan {med:.0f}")
+
+        s = YedekSahte(ilk_uyku=0.08, ilk_hata=True, yedek_hata=True)
+        firlatildi = False
+        try:
+            list(K.tts_cumleleri(["Kisa cumle."], s))
+        except Exception:
+            firlatildi = True
+        kontrol("iki istek de hata -> istisna", firlatildi and _tts_say(s) == 2, f"çağrı {_tts_say(s)}")
+
+        s = YedekSahte(ilk_uyku=0.08, ilk_hata=True, yedek_hata=True)
+        pcm_y, kaynak = K.tts_uret("Tek cümlelik bir cevap bu.", s)
+        kontrol("iki istek de hata -> Edge yedeği",
+                kaynak == "edge" and len(pcm_y) > 0 and _tts_say(s) == 2, kaynak)
+
+        s = YedekSahte()
+        parcalar = list(K.tts_cumleleri(["Hizli cumle burada."], s))
+        med = float(np.median(np.frombuffer(parcalar[0], "<i2"))) if parcalar else -1
+        kontrol("hızlı TTS yedek istek açmaz",
+                len(parcalar) == 1 and abs(med - 1000) < 5 and _tts_say(s) == 1, f"çağrı {_tts_say(s)}")
+    finally:
+        ayarlar.TTS_YEDEK_TABAN_SN = eski_taban
+        ayarlar.TTS_YEDEK_KARAKTER_SN = eski_kar
+        ayarlar.TTS_YEDEK_ISTEK = eski_acik
+        K.postprocess_pcm16k = eski_pp
+        K._edge_tts_pcm16k = eski_edge
 
     print("\n== Edge-TTS yedeği (gerçek) ==")
     s_iki = SahteOpenAI(tts_zaman_asimi=2)
@@ -346,14 +472,19 @@ def canli_testler():
             kontrol("  ses 16 kHz PCM", a.status_code == 200 and len(a.data) > 3200, f"{len(a.data)/32000:.2f} sn")
             wav_kaydet(KAYIT / f"test_canli_{abs(hash(soru)) % 10000}.wav", a.data)
     sureler = []
-    for i in range(5):
+    for _ in range(5):
         t = time.time()
-        r = c.post("/ask_text", json={"soru": "Bugün hava nasıl?"}, headers={"X-Ruh-Hali": "M=50;E=50"})
-        if r.status_code == 200:
-            c.get(f"/audio/{r.get_json()['id']}")
-        sureler.append(time.time() - t)
+        r = c.post("/ask_text", json={"soru": "Bugün hava nasıl?"},
+                   headers={"X-Ruh-Hali": "M=50;E=50", "X-Parcali": "1"})
+        j = r.get_json() or {}
+        a = c.get(f"/audio/{j['id']}?p=0") if r.status_code == 200 and j.get("id") else None
+        sureler.append(time.time() - t)          # saat ilk seste durur (p=0)
+        p = 1
+        while a is not None and a.headers.get("X-Devam") == "1":
+            a = c.get(f"/audio/{j['id']}?p={p}")
+            p += 1
     ort = sum(sureler) / len(sureler)
-    kontrol("5 denemenin ortalaması ≤ 4 sn", ort <= 4.0, f"ortalama {ort:.2f} sn")
+    kontrol("5 denemenin ortalaması ilk ses ≤ 4 sn", ort <= 4.0, f"ortalama {ort:.2f} sn")
     # /ask turu: OpenAI TTS ile soru sesi üret
     pcm, kaynak = K.tts_uret("Bugün hava nasıl?", K._client)
     kontrol("TTS ile soru sesi üretildi", len(pcm) > 3200, kaynak)
