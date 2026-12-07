@@ -200,7 +200,7 @@ def offline_testler():
     for i, soru in enumerate(sorular):
         r = c.post("/ask_text", json={"soru": soru}, headers={"X-Ruh-Hali": "M=72;E=30", "X-Sicaklik": "31"})
         j = r.get_json()
-        ok = r.status_code == 200 and all(k in j for k in ("id", "duyulan", "cevap", "duygu", "ekran", "pcm_bytes"))
+        ok = r.status_code == 200 and all(k in j for k in ("id", "duyulan", "cevap", "duygu", "ekran", "pcm_bytes", "kutlama")) and j["kutlama"] is False
         kontrol(f"/ask_text '{soru}' alanlar tam", ok, f"HTTP {r.status_code}")
         if not ok:
             continue
@@ -241,7 +241,8 @@ def offline_testler():
     j = r.get_json()
     kontrol("/ask sessiz -> LLM'siz 'duyamadım' cevabı",
             r.status_code == 200 and j["duygu"] == "saskin" and j["ekran"] == ayarlar.SESSIZ_EKRAN
-            and len([x for x in sahte.cagrilar if x[0] == "llm"]) == n_llm and j["pcm_bytes"] > 0)
+            and len([x for x in sahte.cagrilar if x[0] == "llm"]) == n_llm and j["pcm_bytes"] > 0
+            and j.get("kutlama") is False)
     sahte.transcript = "a"
     r = c.post("/ask", data=pcm_ses, content_type="application/octet-stream")
     kontrol("/ask 1 karakter -> 'duyamadım'", r.get_json()["duygu"] == "saskin")
@@ -1010,6 +1011,7 @@ def arac_testleri(c, gecici):
     eski_client = K._client
     eski_http = A._http_json
     hava_cagrilari = []
+    hava_profil = {"simdi": 0, "bugun": 2, "yarin": 61}
 
     def sahte_hava(url, zaman_asimi):
         hava_cagrilari.append((url, zaman_asimi))
@@ -1022,13 +1024,13 @@ def arac_testleri(c, gecici):
             return {"results": [{"name": "Bartın", "latitude": 41.63, "longitude": 32.34}]}
         if "api.open-meteo.com" in url:
             return {
-                "current": {"temperature_2m": 12.3, "weather_code": 0,
+                "current": {"temperature_2m": 12.3, "weather_code": hava_profil["simdi"],
                             "wind_speed_10m": 8.0, "relative_humidity_2m": 70},
                 "daily": {
                     "temperature_2m_max": [15.2, 14.0],
                     "temperature_2m_min": [8.0, 7.5],
                     "precipitation_probability_max": [10, 40],
-                    "weather_code": [2, 61],
+                    "weather_code": [hava_profil["bugun"], hava_profil["yarin"]],
                 },
             }
         raise OSError("bilinmeyen url")
@@ -1048,10 +1050,11 @@ def arac_testleri(c, gecici):
     class PlanliSahte(SahteOpenAI):
         """İlk başarılı çağrıda araç, sonrakinde JSON. Yalnızca tools varken araç döner."""
 
-        def __init__(self, plan, cevap="Tamam."):
+        def __init__(self, plan, cevap="Tamam.", duygu="mutlu"):
             super().__init__(cevap_metni=cevap)
             self.plan = list(plan)
             self.arac_n = 0
+            self.duygu = duygu
 
         def _llm(self, **kw):
             self.cagrilar.append(("llm", kw["model"], dict(kw)))
@@ -1073,7 +1076,7 @@ def arac_testleri(c, gecici):
                     content=None, tool_calls=calls))])
             if self.plan and self.plan[0][0] == "cevap":
                 self.plan.pop(0)
-            cevap = {"cevap": self.cevap_metni, "duygu": "mutlu", "ekran": "Tamam"}
+            cevap = {"cevap": self.cevap_metni, "duygu": self.duygu, "ekran": "Tamam"}
             return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(
                 content=json.dumps(cevap, ensure_ascii=False)))])
 
@@ -1139,6 +1142,7 @@ def arac_testleri(c, gecici):
         kontrol("varsayılan şehir Bartın, alanlar dolu",
                 e == [] and r.get("sehir") == "Bartın" and r.get("simdi", {}).get("sicaklik") == 12.3
                 and r["simdi"]["durum"] == "açık" and r["simdi"]["ruzgar_kmh"] == 8 and r["simdi"]["nem"] == 70
+                and r["simdi"].get("kod") == 0 and r["bugun"].get("kod") == 2 and r["yarin"].get("kod") == 61
                 and r["bugun"]["durum"] == "parçalı bulutlu" and r["bugun"]["yagmur_olasiligi"] == 10
                 and r["yarin"]["durum"] == "hafif yağmur" and r["yarin"]["en_dusuk"] == 7.5,
                 str(r)[:180])
@@ -1296,7 +1300,7 @@ def arac_testleri(c, gecici):
         r = c.post("/ask_text", json={"soru": "Sade bir soru"})
         j = r.get_json() or {}
         kontrol("eylemler her cevapta var (boş olabilir)",
-                r.status_code == 200 and j.get("eylemler") == [] and "pcm_bytes" in j)
+                r.status_code == 200 and j.get("eylemler") == [] and "pcm_bytes" in j and j.get("kutlama") is False)
 
         plan = [("arac", [
             ("hava_durumu", {"sehir": "Bartın"}),
@@ -1386,6 +1390,86 @@ def arac_testleri(c, gecici):
                 r.status_code == 200 and j.get("eylemler") == [] and arac_mesaj and "hata" in arac_mesaj[0]["content"],
                 str(j.get("eylemler")))
 
+        print("\n== kutlama ve hava yüzü ==")
+        A.arac_calistir("yapilacaklari_temizle", {}, {})
+        A.arac_calistir("yapilacak_ekle", {"madde": "süt al"}, {})
+        plan = [("arac", [("yapilacak_tamamla", {"madde": "süt"})]), ("cevap", "Sütü sildim.")]
+        hazir(PlanliSahte(plan, cevap="Sütü sildim."))
+        r = c.post("/ask_text", json={"soru": "Sütü listeden düş"})
+        j = r.get_json() or {}
+        kontrol("kutlama: var olan madde",
+                r.status_code == 200 and j.get("kutlama") is True and j.get("cevap") == "Sütü sildim.",
+                str(j.get("kutlama")))
+        plan = [("arac", [("yapilacak_tamamla", {"madde": "yok boyle madde"})]), ("cevap", "Bulamadım.")]
+        hazir(PlanliSahte(plan, cevap="Bulamadım."))
+        r = c.post("/ask_text", json={"soru": "Olmayanı sil"})
+        j = r.get_json() or {}
+        kontrol("kutlama: olmayan madde", r.status_code == 200 and j.get("kutlama") is False, str(j.get("kutlama")))
+        hazir(SahteOpenAI(cevap_metni="Sade cevap."))
+        r = c.post("/ask_text", json={"soru": "Araçsız bir soru"})
+        j = r.get_json() or {}
+        kontrol("kutlama: araç yok",
+                r.status_code == 200 and j.get("kutlama") is False and j.get("duygu") == "mutlu")
+        A.arac_calistir("yapilacak_ekle", {"madde": "ekmek"}, {})
+        plan = [("arac", [("yapilacak_tamamla", {"madde": "ekmek"})]), ("cevap", "Ekmek bitti.")]
+        s = hazir(PlanliSahte(plan, cevap="Ekmek bitti."))
+        s.transcript = "Ekmeği tamamla"
+        pcm = (np.sin(np.arange(16000) / 16000 * 2 * np.pi * 300) * 8000).astype("<i2").tobytes()
+        r = c.post("/ask", data=pcm, content_type="application/octet-stream")
+        j = r.get_json() or {}
+        kontrol("kutlama: /ask var olan madde",
+                r.status_code == 200 and j.get("kutlama") is True and j.get("duyulan") == "Ekmeği tamamla",
+                f"HTTP {r.status_code} kutlama={j.get('kutlama')!r} duyulan={j.get('duyulan')!r}")
+
+        def _hava_sor(soru, cevap, duygu, simdi, bugun, yarin, oturum=None):
+            hava_profil["simdi"] = simdi
+            hava_profil["bugun"] = bugun
+            hava_profil["yarin"] = yarin
+            A._hava_onbellek.clear()
+            plan_h = [("arac", [("hava_durumu", {"sehir": "Testkent"})]), ("cevap", cevap)]
+            sahte_h = hazir(PlanliSahte(plan_h, cevap=cevap, duygu=duygu))
+            hdr = {"X-Oturum": oturum} if oturum else {}
+            rr = c.post("/ask_text", json={"soru": soru}, headers=hdr)
+            return sahte_h, rr.get_json() or {}
+
+        _, j = _hava_sor("Bugün hava nasıl", "Yarın yağmur var.", "uzgun", 1, 61, 61)
+        kontrol("hava açık (bugün sorusu şimdi kodu) -> mutlu",
+                j.get("duygu") == "mutlu" and j.get("kutlama") is False, str(j.get("duygu")))
+        _, j = _hava_sor("Şu an hava nasıl", "Yarın güneş açacak.", "mutlu", 61, 0, 0)
+        kontrol("hava yağmur -> üzgün", j.get("duygu") == "uzgun", str(j.get("duygu")))
+        _, j = _hava_sor("Gökyüzü ne durumda", "Fırtına çıkıyor.", "mutlu", 96, 0, 0)
+        kontrol("hava fırtına -> şaşkın", j.get("duygu") == "saskin", str(j.get("duygu")))
+        _, j = _hava_sor("Bugün hava nasıl", "Yarın fırtına.", "saskin", 3, 61, 0)
+        kontrol("hava bulutlu model duygusunu korur", j.get("duygu") == "saskin", str(j.get("duygu")))
+        _, j = _hava_sor("Hava hakkında ne diyorsun", "Bugün yağmur var.", "mutlu", 0, 61, 0)
+        kontrol("cevap bugünü anlatınca günün kodu", j.get("duygu") == "uzgun", str(j.get("duygu")))
+        s, j = _hava_sor("Yarın hava nasıl", "Yarın sağanak var.", "mutlu", 0, 0, 80, oturum="havayuzu2")
+        kontrol("cevap yarını anlatınca yarının kodu", j.get("duygu") == "uzgun", str(j.get("duygu")))
+        r2 = c.post("/ask_text", json={"soru": "Peki sonra"}, headers={"X-Oturum": "havayuzu2"})
+        mes = son_kw(s)["messages"]
+        asistan = json.loads(mes[2]["content"]) if len(mes) > 2 and mes[2].get("role") == "assistant" else {}
+        jsonl_duygu = []
+        for yol in Path(ayarlar.KAYIT_KLASORU).glob("sorular_*.jsonl"):
+            for ham in yol.read_text(encoding="utf-8").splitlines():
+                if not ham.strip():
+                    continue
+                kayit = json.loads(ham)
+                if kayit.get("duyulan") == "Yarın hava nasıl":
+                    jsonl_duygu.append(kayit.get("duygu"))
+        kontrol("ezilen duygu JSON, hafıza ve JSONL'de aynı",
+                j.get("duygu") == "uzgun" and asistan.get("duygu") == "uzgun" and jsonl_duygu == ["uzgun"]
+                and r2.status_code == 200,
+                f"json={j.get('duygu')!r} hafiza={asistan.get('duygu')!r} jsonl={jsonl_duygu}")
+        plan = [("arac", [("hava_durumu", {"sehir": "Patlayan"})]), ("cevap", "Alamadım.")]
+        hazir(PlanliSahte(plan, cevap="Alamadım.", duygu="uzgun"))
+        r = c.post("/ask_text", json={"soru": "Bugün hava nasıl"})
+        j = r.get_json() or {}
+        kontrol("hava hatası duyguyu ezmez",
+                r.status_code == 200 and j.get("duygu") == "uzgun" and j.get("kutlama") is False,
+                str(j.get("duygu")))
+        hava_profil.update({"simdi": 0, "bugun": 2, "yarin": 61})
+        A._hava_onbellek.clear()
+
         print("\n== /soyle /selam /ping ==")
         hazir(SahteOpenAI(cevap_metni="Sade."))
         n_llm = len(_llm_kayitlari(K._client))
@@ -1394,7 +1478,7 @@ def arac_testleri(c, gecici):
         kontrol("/soyle normal",
                 r.status_code == 200 and j.get("duyulan") == "" and j.get("cevap") == "Cay hazir."
                 and j.get("duygu") == "mutlu" and j.get("eylemler") == [] and j.get("pcm_bytes", 0) > 0
-                and j.get("ekran") == K.ekran_temizle("Cay hazir.")
+                and j.get("ekran") == K.ekran_temizle("Cay hazir.") and j.get("kutlama") is False
                 and len(_llm_kayitlari(K._client)) == n_llm, f"HTTP {r.status_code}")
         if j.get("id"):
             c.get(f"/audio/{j['id']}")
@@ -1405,6 +1489,7 @@ def arac_testleri(c, gecici):
         a1 = c.get(f"/audio/{j['id']}?p=1") if a0 is not None and a0.headers.get("X-Devam") == "1" else None
         kontrol("/soyle parçalı",
                 j.get("pcm_bytes") == -1 and j.get("eylemler") == [] and j.get("duyulan") == ""
+                and j.get("kutlama") is False
                 and a0 is not None and a0.status_code == 200 and a1 is not None and a1.headers.get("X-Devam") == "0")
         kontrol("/soyle boş metin 400",
                 c.post("/soyle", json={"metin": "   "}).status_code == 400
@@ -1428,7 +1513,8 @@ def arac_testleri(c, gecici):
         sistem = kw["messages"][0]["content"]
         kontrol("/selam şekli, araçsız, hafızada yok",
                 r.status_code == 200 and j.get("duyulan") == "" and j.get("cevap") == "Günaydın!"
-                and j.get("eylemler") == [] and j.get("pcm_bytes", 0) > 0 and j.get("duygu") in ("mutlu", "uzgun", "saskin", "notr")
+                and j.get("eylemler") == [] and j.get("kutlama") is False
+                and j.get("pcm_bytes", 0) > 0 and j.get("duygu") in ("mutlu", "uzgun", "saskin", "notr")
                 and "ekran" in j and "tools" not in kw
                 and kw["messages"][-1]["content"].startswith("[Sistem: robot az önce açıldı. Saat ")
                 and "günün dilimi:" in kw["messages"][-1]["content"]
