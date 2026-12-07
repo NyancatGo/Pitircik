@@ -127,7 +127,7 @@ Cümle sırası `cumleler.txt`'te: 0–6 çevrimdışı (ekran metniyle aynı s�
 | Pıtırcık köprüye ulaşamıyor | Mobil Etkin Nokta: telefonda laptopun ağına bağlan, tarayıcıda `http://192.168.137.1:5000/ping` aç. Telefon hotspot'u: `http://<laptop-ip>:5000/ping`. Açılmıyorsa Güvenlik Duvarı'nda Python'a **özel ağ** izni ver |
 | Hep çevrimdışı cümle söylüyor | `/durum`: WiFi=OK, Kopru=OK, openai=var olmalı. `OPENAI_API_KEY` yoksa köprü 503 verir (ortam değişkenini ekleyip köprüyü yeniden başlat) |
 | Ses yok ama robot konuşuyor gibi (TALKING) | `/durum`'da `Amfi=ok` görmek yetmez. Bu satır kartın ses çıkışının açıldığını söyler; amfinin güç aldığını göremez. Amfinin ayrı USB kablosunu kontrol et, tak-çıkar |
-| Cevap geç geliyor | Köprü penceresindeki STT / LLM / TTS sürelerine bak. OpenAI yavaşsa yedek istek zaten devreye girer. Bu bir ağ sorunu değildir |
+| Cevap geç geliyor | Köprü penceresindeki STT / LLM / TTS sürelerine bak. OpenAI yavaşsa yedek istek zaten devreye girer. Hepsi birden uzunsa laptopun interneti kötü olabilir: terminalde `ping -n 20 1.1.1.1` yaz; **paket kaybı** (gönderilip geri gelmeyen paket) %5'ten fazlaysa sorun internettedir (7 Aralık akşamı telefonun mobil verisinde %26–60 kayıp vardı). Telefonu çekimi iyi yere koy ya da laptopa başka internet bağla |
 | Ses yok / cızırtı | Amfinin USB kablosu **USB-A → Type-C** mi, GND jumper'ı takılı mı, önce amfi sonra kart takılmış mı? `/ses 70` dene |
 | Beni yanlış duyuyor | `/mik 13` (daha yüksek kazanç) ya da `/mik 15` (daha düşük); seri çıktıda `[Kayit]` tepe/RMS değerlerine bak (tepe ≈ −6 dBFS iyi) |
 | COM portu değişti | `arduino-cli board list` ile yeni portu bul, `upload -p COMx` yaz |
@@ -136,7 +136,7 @@ Cümle sırası `cumleler.txt`'te: 0–6 çevrimdışı (ekran metniyle aynı s�
 
 ## 9. Demo günü kontrol listesi
 
-1. Laptopta **Mobil Etkin Nokta** açık, bant **2,4 GHz**. (Yedek: telefon hotspot'u, yine 2,4 GHz.)
+1. Laptopta **Mobil Etkin Nokta** açık, bant **2,4 GHz**. (Yedek: telefon hotspot'u, yine 2,4 GHz.) Laptopun kendi interneti sağlam olmalı: `ping -n 20 1.1.1.1` → kayıp ~%0. Robot eduroam'a bağlanamaz ama laptop bağlanabilir; laptop interneti eduroam'dan alıp Mobil Etkin Nokta ile robota paylaşabilir (sunumdan önce dene).
 2. `kopru_baslat.bat` çalışıyor, `OPENAI_API_KEY: VAR`.
 3. Robotta `/durum`: `WiFi=OK`, `Kopru=OK`, `openai=var`, `ses=85`.
 4. Amfinin ayrı USB kablosu takılı; bir deneme sorusunda hoparlörden ses duyuldu.
