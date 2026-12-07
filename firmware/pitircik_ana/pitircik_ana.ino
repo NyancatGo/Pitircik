@@ -1,0 +1,1756 @@
+// Pitircik ana yazilimi (ESP32-S3 N16R8) - gercek donanim surumu
+// Gozler (RoboEyes), dokunma, sallama, butonlar, bulanik mantik (eFLL), Wi-Fi, bas-konus,
+// laptop koprusu (HTTP), cevrimdisi mod (flash'ta hazir cumleler).
+// Wokwi sanal ikizinden tasindi; yapay zeka koprudedir, anahtar bu kartta YOKTUR.
+
+#include <Arduino.h>
+#include <Wire.h>
+#include <WiFi.h>
+#include <esp_wifi.h>
+#include <HTTPClient.h>
+#include <Preferences.h>
+#include <ArduinoJson.h>
+#include <ESP_I2S.h>
+#include <Fuzzy.h>
+#include <Adafruit_GFX.h>
+#include <Adafruit_SSD1306.h>
+#include <FluxGarage_RoboEyes.h>
+#include <math.h>
+#include <string.h>
+#include "phrases.h"
+
+// --------------------------- PINLER ve SABITLER -----------------------------
+#define PIN_MIC_WS        4
+#define PIN_MIC_SCK       5
+#define PIN_MIC_SD        6
+#define PIN_AMP_DIN       7
+#define PIN_AMP_BCLK      15
+#define PIN_AMP_LRC       16
+
+#define PIN_BTN_MOD       39
+#define PIN_BTN_PTT       40
+#define PIN_I2C_SDA       41
+#define PIN_I2C_SCL       42
+#define PIN_TOUCH         47
+
+#define SCREEN_W          128
+#define SCREEN_H          64
+#define MPU_ADDR          0x68
+
+#define AUDIO_RATE        16000
+#define REC_MAX_SAMPLES   96000            // 6 sn @ 16 kHz
+#define REC_MAX_BYTES     (REC_MAX_SAMPLES * 2)   // 192000
+#define REC_MIN_SAMPLES   8000             // 0,5 sn
+#define REC_SKIP_SAMPLES  2000             // mikrofon oturma gurultusu + eski tampon
+#define PLAY_MAX_BYTES    (512 * 1024)
+
+#define DEBOUNCE_MS        40
+#define HAPPY_TOUCH_MS     2000
+#define EMOTION_HOLD_MS    3000
+#define DIZZY_MS           2500
+#define MOD_INFO_MS        4000
+#define THINKING_SAFETY_MS 25000UL
+#define LISTEN_SAFETY_MS   9000UL
+#define TALK_SAFETY_MS     45000UL
+#define WIFI_RETRY_MS      30000UL
+
+// Cevrimdisi mod icin ASCII hazir cumleler (phrases.h'deki sesle ayni sirada)
+static const char *OFFLINE_EKRAN[] = {
+  "Su an internete\nulasamiyorum ama\nburadayim!",
+  "Bunu birlikte\nsonra arastiralim.\nYanindayim!",
+  "Baglanti yok,\nama ben hala\ndinliyorum!",
+  "Kisa bir mola\nverip suyunu\nicmeyi unutma!",
+  "Cevrimdisiyim,\nsorunu not et\nsonra bakalim.",
+  "Harika gidiyorsun,\ncalismaya devam!",
+  "Ag yok ama\nPitircik seninle\nmasada!"
+};
+static const int OFFLINE_COUNT = sizeof(OFFLINE_EKRAN) / sizeof(OFFLINE_EKRAN[0]);
+
+// --------------------------- TIPLER -----------------------------------------
+enum PitircikState {
+  ST_IDLE = 0, ST_LISTENING, ST_THINKING, ST_TALKING,
+  ST_HAPPY, ST_SAD, ST_SURPRISED, ST_DIZZY, ST_SLEEPY
+};
+
+enum DuyguTipi { DUYGU_NOTR = 0, DUYGU_MUTLU, DUYGU_UZGUN, DUYGU_SASKIN };
+
+enum CmdType : uint8_t {
+  CMD_REC = 1,        // bas-konus kaydi
+  CMD_ASK_TEXT,       // yazili soru
+  CMD_SFX,            // ses efekti
+  CMD_OPENING,        // acilis cumlesi
+  CMD_PLAY_PHRASE,    // hazir cumle (UI emniyet siniri)
+  CMD_RECONNECT       // /baglan
+};
+
+enum SfxId : uint8_t { SFX_TOUCH = 0, SFX_DIZZY, SFX_REC_START, SFX_SHORT_BEEP, SFX_ERROR, SFX_BOOT };
+
+enum EvtType : uint8_t { EVT_THINKING = 1, EVT_REC_SHORT, EVT_TALK_START, EVT_TALK_DONE };
+
+struct NetCmd {
+  uint8_t  type;
+  uint8_t  arg;          // sfx id / phrase idx
+  uint32_t reqId;
+  int16_t  m, e;
+  int16_t  tempC;        // -999 = bilinmiyor
+  char     text[256];
+};
+
+struct NetEvt {
+  uint8_t  type;
+  uint8_t  duygu;
+  uint32_t reqId;
+};
+
+// Sonuc: gercek (kopru) cevap ya da cevrimdisi yedek
+struct Answer {
+  bool real;
+  DuyguTipi duygu;
+  char ekran[160];
+  size_t pcmBytes;
+  int offlineIdx;
+};
+
+static QueueHandle_t qCmd = NULL;
+static QueueHandle_t qEvt = NULL;
+static SemaphoreHandle_t xTextMutex = NULL;
+static SemaphoreHandle_t xFuzzyMutex = NULL;
+static TaskHandle_t gUiTask = NULL;
+static TaskHandle_t gNetTask = NULL;
+
+// --------------------------- PAYLASILAN DURUM -------------------------------
+static char gSharedEkran[160] = "";
+
+static char gSsid[64] = "";
+static char gPass[64] = "";
+static char gKopruIp[32] = "";
+static uint16_t gKopruPort = 5000;
+static int gSes = 50;
+static int gUykuSn = 60;
+static int gMicShift = 14;
+static bool gWifiBgOnly = true;
+static wifi_power_t gTxPower = WIFI_POWER_13dBm;
+
+static volatile bool gForceOffline = false;
+static volatile bool gWifiReconfig = false;
+static volatile bool gBridgeOk = false;
+static volatile bool gBridgeOpenai = false;
+static volatile bool gBootNetDone = false;
+static volatile bool gPttHeld = false;
+static volatile uint32_t gActiveReqId = 0;
+static volatile int gOfflineIdx = 0;
+
+static volatile PitircikState gState = ST_IDLE;
+static volatile float gLastM = 50.0f, gLastE = 50.0f, gLastS = 0.0f, gLastH = 0.0f, gLastI = 0.0f;
+static volatile float gMpuTempC = NAN;
+static volatile float gTempOverrideC = NAN;
+static volatile uint16_t gFiredMask = 0;
+static float currentTempC();
+
+static int16_t *gRecBuf = NULL;
+static int16_t *gPlayBuf = NULL;
+
+static bool gOledOk = false, gMpuOk = false, gMicOk = false, gAmpOk = false;
+
+Preferences prefs;
+I2SClass micI2S;
+I2SClass ampI2S;
+
+// --------------------------- EKRAN ve ROBOEYES ------------------------------
+Adafruit_SSD1306 display(SCREEN_W, SCREEN_H, &Wire, -1);
+RoboEyes<Adafruit_SSD1306> roboEyes(display);
+
+// --------------------------- BULANIK MANTIK (eFLL) --------------------------
+static Fuzzy *gFuzzy = NULL;
+
+static const char *stateName(PitircikState s) {
+  switch (s) {
+    case ST_IDLE:      return "IDLE";
+    case ST_LISTENING: return "LISTENING";
+    case ST_THINKING:  return "THINKING";
+    case ST_TALKING:   return "TALKING";
+    case ST_HAPPY:     return "HAPPY";
+    case ST_SAD:       return "SAD";
+    case ST_SURPRISED: return "SURPRISED";
+    case ST_DIZZY:     return "DIZZY";
+    case ST_SLEEPY:    return "SLEEPY";
+    default:           return "?";
+  }
+}
+
+static void initFuzzy() {
+  gFuzzy = new Fuzzy();
+
+  FuzzyInput *inS = new FuzzyInput(1);
+  FuzzySet *sAz   = new FuzzySet(0, 0, 1, 3);
+  FuzzySet *sOrta = new FuzzySet(1, 3.5, 3.5, 6);
+  FuzzySet *sCok  = new FuzzySet(4, 7, 10, 10);
+  inS->addFuzzySet(sAz);
+  inS->addFuzzySet(sOrta);
+  inS->addFuzzySet(sCok);
+  gFuzzy->addFuzzyInput(inS);
+
+  FuzzyInput *inH = new FuzzyInput(2);
+  FuzzySet *hSakin = new FuzzySet(0, 0, 0.2, 0.5);
+  FuzzySet *hHafif = new FuzzySet(0.3, 0.7, 0.7, 1.1);
+  FuzzySet *hSert  = new FuzzySet(0.9, 1.3, 2, 2);
+  inH->addFuzzySet(hSakin);
+  inH->addFuzzySet(hHafif);
+  inH->addFuzzySet(hSert);
+  gFuzzy->addFuzzyInput(inH);
+
+  FuzzyInput *inI = new FuzzyInput(3);
+  FuzzySet *iYeni  = new FuzzySet(0, 0, 10, 30);
+  FuzzySet *iBiraz = new FuzzySet(15, 40, 40, 70);
+  FuzzySet *iUzun  = new FuzzySet(50, 80, 120, 120);
+  inI->addFuzzySet(iYeni);
+  inI->addFuzzySet(iBiraz);
+  inI->addFuzzySet(iUzun);
+  gFuzzy->addFuzzyInput(inI);
+
+  FuzzyOutput *outM = new FuzzyOutput(1);
+  FuzzySet *mUzgun  = new FuzzySet(0, 0, 20, 40);
+  FuzzySet *mNormal = new FuzzySet(30, 50, 50, 70);
+  FuzzySet *mMutlu  = new FuzzySet(60, 80, 100, 100);
+  outM->addFuzzySet(mUzgun);
+  outM->addFuzzySet(mNormal);
+  outM->addFuzzySet(mMutlu);
+  gFuzzy->addFuzzyOutput(outM);
+
+  FuzzyOutput *outE = new FuzzyOutput(2);
+  FuzzySet *eYorgun = new FuzzySet(0, 0, 20, 40);
+  FuzzySet *eOrta   = new FuzzySet(30, 50, 50, 70);
+  FuzzySet *eCanli  = new FuzzySet(60, 80, 100, 100);
+  outE->addFuzzySet(eYorgun);
+  outE->addFuzzySet(eOrta);
+  outE->addFuzzySet(eCanli);
+  gFuzzy->addFuzzyOutput(outE);
+
+  // R1: S = COK -> M = MUTLU
+  FuzzyRuleAntecedent *ifR1 = new FuzzyRuleAntecedent();
+  ifR1->joinSingle(sCok);
+  FuzzyRuleConsequent *thenR1 = new FuzzyRuleConsequent();
+  thenR1->addOutput(mMutlu);
+  gFuzzy->addFuzzyRule(new FuzzyRule(1, ifR1, thenR1));
+
+  // R2: S = ORTA VE I = YENI -> M = MUTLU
+  FuzzyRuleAntecedent *ifR2 = new FuzzyRuleAntecedent();
+  ifR2->joinWithAND(sOrta, iYeni);
+  FuzzyRuleConsequent *thenR2 = new FuzzyRuleConsequent();
+  thenR2->addOutput(mMutlu);
+  gFuzzy->addFuzzyRule(new FuzzyRule(2, ifR2, thenR2));
+
+  // R3: S = ORTA VE (I = BIRAZ VEYA I = UZUN) -> M = NORMAL
+  FuzzyRuleAntecedent *ifR3Or = new FuzzyRuleAntecedent();
+  ifR3Or->joinWithOR(iBiraz, iUzun);
+  FuzzyRuleAntecedent *ifR3 = new FuzzyRuleAntecedent();
+  ifR3->joinWithAND(sOrta, ifR3Or);
+  FuzzyRuleConsequent *thenR3 = new FuzzyRuleConsequent();
+  thenR3->addOutput(mNormal);
+  gFuzzy->addFuzzyRule(new FuzzyRule(3, ifR3, thenR3));
+
+  // R4: S = AZ VE (I = YENI VEYA I = BIRAZ) -> M = NORMAL
+  FuzzyRuleAntecedent *ifR4Or = new FuzzyRuleAntecedent();
+  ifR4Or->joinWithOR(iYeni, iBiraz);
+  FuzzyRuleAntecedent *ifR4 = new FuzzyRuleAntecedent();
+  ifR4->joinWithAND(sAz, ifR4Or);
+  FuzzyRuleConsequent *thenR4 = new FuzzyRuleConsequent();
+  thenR4->addOutput(mNormal);
+  gFuzzy->addFuzzyRule(new FuzzyRule(4, ifR4, thenR4));
+
+  // R5: S = AZ VE I = UZUN -> M = UZGUN
+  FuzzyRuleAntecedent *ifR5 = new FuzzyRuleAntecedent();
+  ifR5->joinWithAND(sAz, iUzun);
+  FuzzyRuleConsequent *thenR5 = new FuzzyRuleConsequent();
+  thenR5->addOutput(mUzgun);
+  gFuzzy->addFuzzyRule(new FuzzyRule(5, ifR5, thenR5));
+
+  // R6: H = SERT -> M = UZGUN
+  FuzzyRuleAntecedent *ifR6 = new FuzzyRuleAntecedent();
+  ifR6->joinSingle(hSert);
+  FuzzyRuleConsequent *thenR6 = new FuzzyRuleConsequent();
+  thenR6->addOutput(mUzgun);
+  gFuzzy->addFuzzyRule(new FuzzyRule(6, ifR6, thenR6));
+
+  // R7: I = YENI -> E = CANLI
+  FuzzyRuleAntecedent *ifR7 = new FuzzyRuleAntecedent();
+  ifR7->joinSingle(iYeni);
+  FuzzyRuleConsequent *thenR7 = new FuzzyRuleConsequent();
+  thenR7->addOutput(eCanli);
+  gFuzzy->addFuzzyRule(new FuzzyRule(7, ifR7, thenR7));
+
+  // R8: I = BIRAZ -> E = ORTA
+  FuzzyRuleAntecedent *ifR8 = new FuzzyRuleAntecedent();
+  ifR8->joinSingle(iBiraz);
+  FuzzyRuleConsequent *thenR8 = new FuzzyRuleConsequent();
+  thenR8->addOutput(eOrta);
+  gFuzzy->addFuzzyRule(new FuzzyRule(8, ifR8, thenR8));
+
+  // R9: I = UZUN -> E = YORGUN
+  FuzzyRuleAntecedent *ifR9 = new FuzzyRuleAntecedent();
+  ifR9->joinSingle(iUzun);
+  FuzzyRuleConsequent *thenR9 = new FuzzyRuleConsequent();
+  thenR9->addOutput(eYorgun);
+  gFuzzy->addFuzzyRule(new FuzzyRule(9, ifR9, thenR9));
+
+  // R10: S = COK -> E = CANLI
+  FuzzyRuleAntecedent *ifR10 = new FuzzyRuleAntecedent();
+  ifR10->joinSingle(sCok);
+  FuzzyRuleConsequent *thenR10 = new FuzzyRuleConsequent();
+  thenR10->addOutput(eCanli);
+  gFuzzy->addFuzzyRule(new FuzzyRule(10, ifR10, thenR10));
+
+  // R11: H = HAFIF -> E = CANLI
+  FuzzyRuleAntecedent *ifR11 = new FuzzyRuleAntecedent();
+  ifR11->joinSingle(hHafif);
+  FuzzyRuleConsequent *thenR11 = new FuzzyRuleConsequent();
+  thenR11->addOutput(eCanli);
+  gFuzzy->addFuzzyRule(new FuzzyRule(11, ifR11, thenR11));
+
+  // R12: H = SERT -> E = YORGUN
+  FuzzyRuleAntecedent *ifR12 = new FuzzyRuleAntecedent();
+  ifR12->joinSingle(hSert);
+  FuzzyRuleConsequent *thenR12 = new FuzzyRuleConsequent();
+  thenR12->addOutput(eYorgun);
+  gFuzzy->addFuzzyRule(new FuzzyRule(12, ifR12, thenR12));
+}
+
+static void evalFuzzy(float sVal, float hVal, float iVal, float *outM, float *outE, uint16_t *firedMask) {
+  if (sVal < 0.0f) sVal = 0.0f;
+  if (sVal > 10.0f) sVal = 10.0f;
+  if (hVal < 0.0f) hVal = 0.0f;
+  if (hVal > 2.0f) hVal = 2.0f;
+  if (iVal < 0.0f) iVal = 0.0f;
+  if (iVal > 120.0f) iVal = 120.0f;
+
+  xSemaphoreTake(xFuzzyMutex, portMAX_DELAY);
+  gFuzzy->setInput(1, sVal);
+  gFuzzy->setInput(2, hVal);
+  gFuzzy->setInput(3, iVal);
+  gFuzzy->fuzzify();
+  *outM = gFuzzy->defuzzify(1);
+  *outE = gFuzzy->defuzzify(2);
+  uint16_t mask = 0;
+  for (int r = 1; r <= 12; r++) {
+    if (gFuzzy->isFiredRule(r)) mask |= (uint16_t)(1u << r);
+  }
+  xSemaphoreGive(xFuzzyMutex);
+  *firedMask = mask;
+}
+
+static void formatFiredRules(uint16_t mask, char *buf, size_t bufLen) {
+  buf[0] = '\0';
+  size_t pos = 0;
+  for (int r = 1; r <= 12; r++) {
+    if (mask & (1u << r)) {
+      int n = snprintf(buf + pos, bufLen - pos, "%sR%d", (pos > 0 ? " " : ""), r);
+      if (n > 0 && pos + (size_t)n < bufLen) pos += (size_t)n;
+    }
+  }
+  if (pos == 0) strncpy(buf, "-", bufLen - 1);
+  buf[bufLen - 1] = '\0';
+}
+
+// --------------------------- METIN YARDIMCILARI -----------------------------
+static void turkishToAscii(const char *src, char *dst, size_t dstSize) {
+  size_t i = 0, o = 0;
+  while (src[i] != '\0' && o + 1 < dstSize) {
+    uint8_t c = (uint8_t)src[i];
+    if (c < 0x80) {
+      dst[o++] = (char)c;
+      i++;
+    } else if (c == 0xC3 && src[i + 1] != '\0') {
+      uint8_t c2 = (uint8_t)src[i + 1];
+      char rep = '?';
+      if (c2 == 0x87) rep = 'C';
+      else if (c2 == 0xA7) rep = 'c';
+      else if (c2 == 0x96) rep = 'O';
+      else if (c2 == 0xB6) rep = 'o';
+      else if (c2 == 0x9C) rep = 'U';
+      else if (c2 == 0xBC) rep = 'u';
+      dst[o++] = rep;
+      i += 2;
+    } else if (c == 0xC4 && src[i + 1] != '\0') {
+      uint8_t c2 = (uint8_t)src[i + 1];
+      char rep = '?';
+      if (c2 == 0x9E) rep = 'G';
+      else if (c2 == 0x9F) rep = 'g';
+      else if (c2 == 0xB0) rep = 'I';
+      else if (c2 == 0xB1) rep = 'i';
+      dst[o++] = rep;
+      i += 2;
+    } else if (c == 0xC5 && src[i + 1] != '\0') {
+      uint8_t c2 = (uint8_t)src[i + 1];
+      char rep = '?';
+      if (c2 == 0x9E) rep = 'S';
+      else if (c2 == 0x9F) rep = 's';
+      dst[o++] = rep;
+      i += 2;
+    } else {
+      if ((c & 0xE0) == 0xC0 && src[i + 1]) i += 2;
+      else if ((c & 0xF0) == 0xE0 && src[i + 1] && src[i + 2]) i += 3;
+      else i++;
+    }
+  }
+  dst[o] = '\0';
+}
+
+// 4 satir x 21 karakter kelime kaydirma
+static void drawTalkScreen(const char *asciiText) {
+  if (!gOledOk) return;
+  display.clearDisplay();
+  display.setTextSize(1);
+  display.setTextColor(SSD1306_WHITE);
+
+  char lines[4][22];
+  for (int l = 0; l < 4; l++) lines[l][0] = '\0';
+
+  int lineIdx = 0;
+  int col = 0;
+  const char *p = asciiText;
+  while (*p && lineIdx < 4) {
+    if (*p == '\r') { p++; continue; }
+    if (*p == '\n') {
+      lines[lineIdx][col] = '\0';
+      lineIdx++;
+      col = 0;
+      p++;
+      continue;
+    }
+    while (*p == ' ' && col == 0) p++;
+    if (!*p || *p == '\n') continue;
+
+    int wlen = 0;
+    while (p[wlen] && p[wlen] != ' ' && p[wlen] != '\n' && p[wlen] != '\r') wlen++;
+    if (wlen > 21) wlen = 21;
+
+    int needSpace = (col > 0) ? 1 : 0;
+    if (col + needSpace + wlen > 21) {
+      lines[lineIdx][col] = '\0';
+      lineIdx++;
+      col = 0;
+      needSpace = 0;
+      if (lineIdx >= 4) break;
+    }
+    if (needSpace) lines[lineIdx][col++] = ' ';
+    for (int k = 0; k < wlen && col < 21; k++) {
+      lines[lineIdx][col++] = p[k];
+    }
+    lines[lineIdx][col] = '\0';
+    p += wlen;
+    while (*p == ' ') p++;
+  }
+
+  for (int l = 0; l < 4; l++) {
+    display.setCursor(2, 10 + l * 13);
+    display.print(lines[l]);
+  }
+  display.display();
+}
+
+static void drawModScreen(float valM, float valE, float valS, float valH, float valI, uint16_t mask) {
+  if (!gOledOk) return;
+  char rulesBuf[32];
+  formatFiredRules(mask, rulesBuf, sizeof(rulesBuf));
+
+  display.clearDisplay();
+  display.setTextSize(1);
+  display.setTextColor(SSD1306_WHITE);
+  display.setCursor(0, 4);
+  display.printf("M:%d  E:%d", (int)lroundf(valM), (int)lroundf(valE));
+  display.setCursor(0, 18);
+  display.printf("S:%d H:%.1f I:%d", (int)lroundf(valS), valH, (int)lroundf(valI));
+  display.setCursor(0, 34);
+  display.print("Kurallar:");
+  display.setCursor(0, 46);
+  char rLine[22];
+  strncpy(rLine, rulesBuf, 21);
+  rLine[21] = '\0';
+  display.print(rLine);
+  float tc = currentTempC();
+  if (!isnan(tc)) {
+    display.setCursor(0, 56);
+    display.printf("Sicaklik: %d C", (int)lroundf(tc));
+  }
+  display.display();
+}
+
+// --------------------------- MPU6050 HAM WIRE -------------------------------
+static bool initMpuRaw() {
+  Wire.beginTransmission(MPU_ADDR);
+  Wire.write(0x6B);
+  Wire.write(0x00);
+  if (Wire.endTransmission() != 0) return false;
+  delay(20);
+  return true;
+}
+
+static bool readMpuAccelG(float *axG, float *ayG, float *azG) {
+  Wire.beginTransmission(MPU_ADDR);
+  Wire.write(0x3B);
+  if (Wire.endTransmission(false) != 0) return false;
+  if (Wire.requestFrom((uint8_t)MPU_ADDR, (uint8_t)8) != 8) return false;
+
+  uint8_t b[8];
+  for (int i = 0; i < 8; i++) b[i] = Wire.read();
+
+  int16_t rx = (int16_t)((b[0] << 8) | b[1]);
+  int16_t ry = (int16_t)((b[2] << 8) | b[3]);
+  int16_t rz = (int16_t)((b[4] << 8) | b[5]);
+  *axG = (float)rx / 16384.0f;
+  *ayG = (float)ry / 16384.0f;
+  *azG = (float)rz / 16384.0f;
+  int16_t rt = (int16_t)((b[6] << 8) | b[7]);
+  gMpuTempC = (float)rt / 340.0f + 36.53f;
+  return true;
+}
+
+static float currentTempC() {
+  float o = gTempOverrideC;
+  if (!isnan(o)) return o;
+  return gMpuTempC;
+}
+
+// --------------------------- ROBOEYES YARDIMCILARI --------------------------
+static void applyIdleMood(float valM, float valE) {
+  roboEyes.setWidth(36, 36);
+  roboEyes.setHeight(36, 36);
+  roboEyes.setBorderradius(8, 8);
+  roboEyes.setSpacebetween(10);
+  roboEyes.setHFlicker(OFF, 0);
+  roboEyes.setCuriosity(OFF);
+  roboEyes.setSweat(OFF);
+  roboEyes.setAutoblinker(ON, 3, 2);
+
+  if (valM > 65.0f) {
+    roboEyes.setMood(HAPPY);
+    roboEyes.setPosition(DEFAULT);
+  } else if (valM < 35.0f) {
+    roboEyes.setMood(TIRED);
+    roboEyes.setPosition(S);
+  } else if (valE < 35.0f) {
+    roboEyes.setMood(TIRED);
+    roboEyes.setPosition(DEFAULT);
+  } else {
+    roboEyes.setMood(DEFAULT);
+    roboEyes.setPosition(DEFAULT);
+  }
+
+  if (valE >= 60.0f) {
+    roboEyes.setIdleMode(ON, 2, 2);
+  } else {
+    roboEyes.setIdleMode(OFF);
+  }
+}
+
+static void applyFaceForState(PitircikState st, float valM, float valE) {
+  roboEyes.setWidth(36, 36);
+  roboEyes.setHeight(36, 36);
+  roboEyes.setBorderradius(8, 8);
+  roboEyes.setSpacebetween(10);
+  roboEyes.setHFlicker(OFF, 0);
+  roboEyes.setCuriosity(OFF);
+  roboEyes.setSweat(OFF);
+  roboEyes.setIdleMode(OFF);
+  roboEyes.setPosition(DEFAULT);
+
+  switch (st) {
+    case ST_IDLE:
+      applyIdleMood(valM, valE);
+      break;
+    case ST_LISTENING:
+      roboEyes.setMood(DEFAULT);
+      roboEyes.setWidth(42, 42);
+      roboEyes.setHeight(50, 50);
+      roboEyes.setBorderradius(16, 16);
+      roboEyes.setSpacebetween(8);
+      roboEyes.setPosition(N);
+      roboEyes.setAutoblinker(OFF);
+      roboEyes.open(1, 1);
+      break;
+    case ST_THINKING:
+      roboEyes.setMood(DEFAULT);
+      roboEyes.setCuriosity(ON);
+      roboEyes.setPosition(NE);
+      roboEyes.setAutoblinker(ON, 2, 1);
+      break;
+    case ST_TALKING:
+      roboEyes.setAutoblinker(OFF);
+      break;
+    case ST_HAPPY:
+      roboEyes.setMood(HAPPY);
+      roboEyes.setAutoblinker(ON, 3, 2);
+      break;
+    case ST_SAD:
+      roboEyes.setMood(TIRED);
+      roboEyes.setPosition(S);
+      roboEyes.setAutoblinker(ON, 4, 2);
+      break;
+    case ST_SURPRISED:
+      roboEyes.setMood(DEFAULT);
+      roboEyes.setWidth(42, 42);
+      roboEyes.setHeight(48, 48);
+      roboEyes.setSweat(ON);
+      roboEyes.setAutoblinker(OFF);
+      roboEyes.open(1, 1);
+      break;
+    case ST_DIZZY:
+      roboEyes.setMood(DEFAULT);
+      roboEyes.setWidth(38, 34);
+      roboEyes.setHeight(46, 22);
+      roboEyes.setHFlicker(ON, 3);
+      roboEyes.setAutoblinker(OFF);
+      roboEyes.anim_confused();
+      break;
+    case ST_SLEEPY:
+      roboEyes.setMood(TIRED);
+      roboEyes.setHeight(10, 10);
+      roboEyes.setPosition(S);
+      roboEyes.setAutoblinker(ON, 5, 2);
+      break;
+  }
+}
+
+static void logStateTransition(PitircikState nextSt, float valM, float valE) {
+  gState = nextSt;
+  Serial.printf("[%7lu ms] Durum -> %s\r\n", (unsigned long)millis(), stateName(nextSt));
+  if (gOledOk) applyFaceForState(nextSt, valM, valE);
+}
+
+// ============================================================================
+//  SES: CALMA (Core 0) - amfi hep acik; bos kalinca amfiye veri yazilmaz
+// ============================================================================
+static void ampWriteStereo(const int16_t *st, size_t frames) {
+  if (!gAmpOk) return;
+  ampI2S.write((const uint8_t *)st, frames * 4);
+}
+
+static void flushAmpSilence(int ms) {
+  if (!gAmpOk) return;
+  static int16_t z[512];            // 256 cerceve stereo
+  memset(z, 0, sizeof(z));
+  int frames = ms * (AUDIO_RATE / 1000);
+  while (frames > 0) {
+    int n = frames > 256 ? 256 : frames;
+    ampWriteStereo(z, n);
+    frames -= n;
+  }
+}
+
+static inline int16_t applyVol(int32_t s) {
+  s = s * gSes / 100;
+  if (s > 32767) s = 32767;
+  if (s < -32768) s = -32768;
+  return (int16_t)s;
+}
+
+// mono RAM verisi (kopru sesi); ses seviyesi uygulanir
+static void playMonoRam(const int16_t *pcm, size_t samples) {
+  if (!gAmpOk) return;
+  int16_t st[512];
+  size_t i = 0;
+  while (i < samples) {
+    size_t n = samples - i;
+    if (n > 256) n = 256;
+    for (size_t k = 0; k < n; k++) {
+      int16_t v = applyVol(pcm[i + k]);
+      st[2 * k] = v;
+      st[2 * k + 1] = v;
+    }
+    ampWriteStereo(st, n);
+    i += n;
+  }
+  flushAmpSilence(80);
+}
+
+// flash'taki hazir cumle (bayt dizisi, little-endian int16); ses seviyesinden GECMEZ
+// (pitircik_cumleler.py kopru sesiyle ayni islemden gecirip /ses 85 yuksekliginde uretir)
+static void playPhrase(int idx) {
+  if (!gAmpOk || idx < 0 || idx >= PHRASE_COUNT) return;
+  const uint8_t *p = PHRASES[idx].data;
+  size_t samples = PHRASES[idx].len / 2;
+  int16_t st[512];
+  size_t i = 0;
+  while (i < samples) {
+    size_t n = samples - i;
+    if (n > 256) n = 256;
+    for (size_t k = 0; k < n; k++) {
+      size_t o = (i + k) * 2;
+      int16_t v = (int16_t)((uint16_t)p[o] | ((uint16_t)p[o + 1] << 8));
+      st[2 * k] = v;
+      st[2 * k + 1] = v;
+    }
+    ampWriteStereo(st, n);
+    i += n;
+  }
+  flushAmpSilence(80);
+}
+
+// ses efekti: f0 -> f1 suprulen sinus parcasi
+static void toneSeg(float f0, float f1, int ms, float amp, float &phase) {
+  int n = ms * (AUDIO_RATE / 1000);
+  int16_t st[512];
+  int idx = 0;
+  int edge = 80;                    // 5 ms yumusatma
+  if (edge * 2 > n) edge = n / 2;
+  float a = amp * gSes / 100.0f;
+  for (int i = 0; i < n; i++) {
+    float t = (float)i / (float)n;
+    float f = f0 + (f1 - f0) * t;
+    phase += 2.0f * PI * f / (float)AUDIO_RATE;
+    if (phase > 2.0f * PI) phase -= 2.0f * PI;
+    float env = 1.0f;
+    if (i < edge) env = (float)i / (float)edge;
+    else if (n - i < edge) env = (float)(n - i) / (float)edge;
+    int16_t v = (int16_t)(sinf(phase) * a * env);
+    st[idx++] = v;
+    st[idx++] = v;
+    if (idx >= 512) { ampWriteStereo(st, 256); idx = 0; }
+  }
+  if (idx > 0) ampWriteStereo(st, idx / 2);
+}
+
+static void silenceSeg(int ms) {
+  flushAmpSilence(ms);
+}
+
+static void sfxPlay(uint8_t id) {
+  if (!gAmpOk) return;
+  float ph = 0.0f;
+  const float A = 9000.0f;
+  switch (id) {
+    case SFX_TOUCH:                                  // bi-bip
+      toneSeg(880, 880, 40, A, ph); silenceSeg(10); toneSeg(1320, 1320, 40, A, ph);
+      break;
+    case SFX_DIZZY:                                  // vuuu (inen ton)
+      toneSeg(700, 200, 400, A, ph);
+      break;
+    case SFX_REC_START:                              // tik
+      toneSeg(1800, 1800, 25, A, ph);
+      flushAmpSilence(30);
+      return;
+    case SFX_SHORT_BEEP:                             // bip
+      toneSeg(1000, 1000, 60, A, ph);
+      break;
+    case SFX_ERROR:                                  // bip-bip (alcak)
+      toneSeg(220, 220, 80, A, ph); silenceSeg(20); toneSeg(220, 220, 80, A, ph);
+      break;
+    case SFX_BOOT:                                   // acilis melodisi
+      toneSeg(523, 523, 90, A, ph); toneSeg(659, 659, 90, A, ph); toneSeg(784, 784, 130, A, ph);
+      break;
+  }
+  flushAmpSilence(80);
+}
+
+// ============================================================================
+//  AG: Wi-Fi, kopru HTTP istemcisi (duz HTTP) - Core 0
+// ============================================================================
+static void sendEvt(uint8_t type, uint8_t duygu, uint32_t reqId) {
+  NetEvt ev;
+  ev.type = type;
+  ev.duygu = duygu;
+  ev.reqId = reqId;
+  xQueueSend(qEvt, &ev, pdMS_TO_TICKS(100));
+}
+
+static bool bridgeConfigured() {
+  bool ok;
+  xSemaphoreTake(xTextMutex, portMAX_DELAY);
+  ok = (gKopruIp[0] != '\0');
+  xSemaphoreGive(xTextMutex);
+  return ok;
+}
+
+static void bridgeUrl(const char *path, char *out, size_t n) {
+  xSemaphoreTake(xTextMutex, portMAX_DELAY);
+  snprintf(out, n, "http://%s:%u%s", gKopruIp, (unsigned)gKopruPort, path);
+  xSemaphoreGive(xTextMutex);
+}
+
+static bool wifiBegin() {
+  char ssid[64], pass[64];
+  xSemaphoreTake(xTextMutex, portMAX_DELAY);
+  strncpy(ssid, gSsid, sizeof(ssid) - 1); ssid[sizeof(ssid) - 1] = '\0';
+  strncpy(pass, gPass, sizeof(pass) - 1); pass[sizeof(pass) - 1] = '\0';
+  xSemaphoreGive(xTextMutex);
+  if (ssid[0] == '\0') return false;
+  WiFi.mode(WIFI_STA);
+  WiFi.setSleep(false);
+  esp_wifi_set_protocol(WIFI_IF_STA, gWifiBgOnly ? (WIFI_PROTOCOL_11B | WIFI_PROTOCOL_11G)
+                                                 : (WIFI_PROTOCOL_11B | WIFI_PROTOCOL_11G | WIFI_PROTOCOL_11N));
+  WiFi.setAutoReconnect(true);
+  WiFi.begin(ssid, pass);
+  WiFi.setSleep(false);
+  esp_wifi_set_ps(WIFI_PS_NONE);
+  WiFi.setTxPower(gTxPower);
+  memset(pass, 0, sizeof(pass));
+  return true;
+}
+
+static bool waitWifi(uint32_t ms) {
+  uint32_t t0 = millis();
+  while (WiFi.status() != WL_CONNECTED && (millis() - t0) < ms) {
+    vTaskDelay(pdMS_TO_TICKS(250));
+  }
+  return WiFi.status() == WL_CONNECTED;
+}
+
+static bool bridgePing() {
+  gBridgeOk = false;
+  gBridgeOpenai = false;
+  if (WiFi.status() != WL_CONNECTED || !bridgeConfigured()) return false;
+  char url[96];
+  bridgeUrl("/ping", url, sizeof(url));
+  WiFiClient client;
+  HTTPClient http;
+  http.setReuse(false);
+  http.setConnectTimeout(4000);
+  http.setTimeout(4000);
+  if (!http.begin(client, url)) return false;
+  uint32_t t0 = millis();
+  int code = http.GET();
+  uint32_t ms = millis() - t0;
+  if (code == 200) {
+    String body = http.getString();
+    JsonDocument d;
+    if (!deserializeJson(d, body)) {
+      gBridgeOk = d["ok"] | false;
+      gBridgeOpenai = d["openai"] | false;
+    }
+  }
+  String errStr = (code < 0) ? http.errorToString(code) : String("");
+  http.end();
+  if (code < 0) {
+    Serial.printf("[Kopru] /ping -> HTTP %d (%s, %lu ms) | kopru=%s | openai=%s\r\n",
+                  code, errStr.c_str(), (unsigned long)ms,
+                  gBridgeOk ? "ok" : "yok", gBridgeOpenai ? "var" : "yok");
+  } else {
+    Serial.printf("[Kopru] /ping -> HTTP %d (%lu ms) | kopru=%s | openai=%s\r\n",
+                  code, (unsigned long)ms,
+                  gBridgeOk ? "ok" : "yok", gBridgeOpenai ? "var" : "yok");
+  }
+  return gBridgeOk;
+}
+
+static DuyguTipi parseDuygu(const char *s) {
+  if (!s) return DUYGU_NOTR;
+  if (strcmp(s, "mutlu") == 0) return DUYGU_MUTLU;
+  if (strcmp(s, "uzgun") == 0) return DUYGU_UZGUN;
+  if (strcmp(s, "saskin") == 0) return DUYGU_SASKIN;
+  return DUYGU_NOTR;
+}
+
+static void makeOffline(Answer &a, const char *reason) {
+  int idx = gOfflineIdx % OFFLINE_COUNT;
+  gOfflineIdx = gOfflineIdx + 1;
+  a.real = false;
+  a.duygu = DUYGU_NOTR;
+  a.pcmBytes = 0;
+  a.offlineIdx = idx;
+  strncpy(a.ekran, OFFLINE_EKRAN[idx], sizeof(a.ekran) - 1);
+  a.ekran[sizeof(a.ekran) - 1] = '\0';
+  Serial.printf("[YZ] Cevap veren: Cevrimdisi (neden: %s)\r\n", reason);
+}
+
+static void addCommonHeaders(HTTPClient &http, int m, int e, int tempC) {
+  char h[24];
+  snprintf(h, sizeof(h), "M=%d;E=%d", m, e);
+  http.addHeader("X-Ruh-Hali", h);
+  if (tempC > -900) {
+    snprintf(h, sizeof(h), "%d", tempC);
+    http.addHeader("X-Sicaklik", h);
+  }
+}
+
+// /audio/<id> -> gPlayBuf (akis); basari: true
+static bool downloadAudio(const char *id, size_t expected, size_t *gotBytes) {
+  char path[40];
+  snprintf(path, sizeof(path), "/audio/%s", id);
+  char url[112];
+  bridgeUrl(path, url, sizeof(url));
+  WiFiClient client;
+  HTTPClient http;
+  http.setReuse(false);
+  http.setConnectTimeout(5000);
+  http.setTimeout(10000);
+  if (!http.begin(client, url)) return false;
+  int code = http.GET();
+  if (code != 200) {
+    Serial.printf("  [Kopru] /audio HTTP %d\r\n", code);
+    http.end();
+    return false;
+  }
+  int len = http.getSize();
+  if (len <= 0) len = (int)expected;
+  if ((size_t)len > PLAY_MAX_BYTES) { http.end(); return false; }
+  WiFiClient *stream = http.getStreamPtr();
+  uint8_t *dst = (uint8_t *)gPlayBuf;
+  size_t got = 0;
+  uint32_t last = millis();
+  while (got < (size_t)len && (http.connected() || stream->available())) {
+    size_t avail = stream->available();
+    if (avail) {
+      size_t n = (size_t)len - got;
+      if (n > avail) n = avail;
+      int r = stream->readBytes((char *)(dst + got), n);
+      if (r > 0) { got += (size_t)r; last = millis(); }
+    } else {
+      if (millis() - last > 8000) break;
+      vTaskDelay(pdMS_TO_TICKS(5));
+    }
+  }
+  http.end();
+  *gotBytes = got;
+  return got == (size_t)len;
+}
+
+// Kopruye soru gonder (ses ya da yazi). reasonOut: cevrimdisi nedeni.
+static void bridgeAsk(bool isAudio, const char *soru, size_t audioBytes, int m, int e, int tempC, Answer &a) {
+  if (gForceOffline) { makeOffline(a, "zorunlu cevrimdisi"); return; }
+  if (WiFi.status() != WL_CONNECTED) { makeOffline(a, "Wi-Fi yok"); return; }
+  if (!bridgeConfigured()) { makeOffline(a, "kopru IP girilmemis"); return; }
+  if (!gBridgeOk && !bridgePing()) { makeOffline(a, "kopru yanit vermiyor"); return; }
+
+  char url[96];
+  bridgeUrl(isAudio ? "/ask" : "/ask_text", url, sizeof(url));
+  WiFiClient client;
+  HTTPClient http;
+  http.setReuse(false);
+  http.setConnectTimeout(5000);
+  http.setTimeout(25000);
+  if (!http.begin(client, url)) { makeOffline(a, "http.begin hatasi"); return; }
+  addCommonHeaders(http, m, e, tempC);
+
+  uint32_t t0 = millis();
+  int code;
+  if (isAudio) {
+    http.addHeader("Content-Type", "application/octet-stream");
+    code = http.POST((uint8_t *)gRecBuf, audioBytes);
+  } else {
+    http.addHeader("Content-Type", "application/json");
+    JsonDocument rq;
+    rq["soru"] = soru;
+    String payload;
+    serializeJson(rq, payload);
+    code = http.POST(payload);
+  }
+  uint32_t ms = millis() - t0;
+  if (code != 200) {
+    char why[48];
+    snprintf(why, sizeof(why), "HTTP %d (%s)", code, code < 0 ? http.errorToString(code).c_str() : "kopru reddetti");
+    http.end();
+    if (code < 0) gBridgeOk = false;
+    makeOffline(a, why);
+    return;
+  }
+  String body = http.getString();
+  http.end();
+
+  JsonDocument d;
+  if (deserializeJson(d, body)) { makeOffline(a, "JSON bozuk"); return; }
+  const char *id = d["id"] | "";
+  const char *duyulan = d["duyulan"] | "";
+  const char *cevap = d["cevap"] | "";
+  const char *duygu = d["duygu"] | "notr";
+  const char *ekran = d["ekran"] | "";
+  size_t pcmBytes = d["pcm_bytes"] | 0;
+
+  Serial.printf("[YZ] Cevap veren: Kopru (HTTP 200, %lu ms)\r\n", (unsigned long)ms);
+  if (isAudio) Serial.printf("  Duyulan: %s\r\n", duyulan);
+  Serial.printf("  Cevap: %s | duygu=%s | ses=%u bayt\r\n", cevap, duygu, (unsigned)pcmBytes);
+
+  a.real = true;
+  a.duygu = parseDuygu(duygu);
+  a.offlineIdx = -1;
+  a.pcmBytes = 0;
+  char tmp[160];
+  turkishToAscii(ekran[0] ? ekran : cevap, tmp, sizeof(tmp));   // koprü zaten temizledi; emniyet
+  strncpy(a.ekran, tmp, sizeof(a.ekran) - 1);
+  a.ekran[sizeof(a.ekran) - 1] = '\0';
+
+  if (pcmBytes > PLAY_MAX_BYTES) { makeOffline(a, "ses > 512 KB"); return; }
+  if (pcmBytes > 0 && id[0] != '\0') {
+    size_t got = 0;
+    uint32_t t1 = millis();
+    if (!downloadAudio(id, pcmBytes, &got)) {
+      Serial.printf("  [Kopru] ses indirilemedi (%u/%u bayt)\r\n", (unsigned)got, (unsigned)pcmBytes);
+      makeOffline(a, "ses indirme hatasi");
+      return;
+    }
+    Serial.printf("  [Kopru] ses indirildi: %u bayt (%lu ms)\r\n", (unsigned)got, (unsigned long)(millis() - t1));
+    a.pcmBytes = got;
+  }
+}
+
+static void speakAnswer(Answer &a, uint32_t reqId) {
+  if (reqId != gActiveReqId) {
+    Serial.println("  [YZ] Gec gelen yanit yok sayildi (UI emniyet siniri asilmisti).");
+    return;
+  }
+  xSemaphoreTake(xTextMutex, portMAX_DELAY);
+  strncpy(gSharedEkran, a.ekran, sizeof(gSharedEkran) - 1);
+  gSharedEkran[sizeof(gSharedEkran) - 1] = '\0';
+  xSemaphoreGive(xTextMutex);
+  sendEvt(EVT_TALK_START, (uint8_t)a.duygu, reqId);
+
+  if (a.real) {
+    if (a.pcmBytes >= 2) {
+      playMonoRam(gPlayBuf, a.pcmBytes / 2);
+    } else {
+      sfxPlay(SFX_SHORT_BEEP);
+      vTaskDelay(pdMS_TO_TICKS(3000));
+    }
+  } else {
+    playPhrase(a.offlineIdx);
+  }
+  sendEvt(EVT_TALK_DONE, (uint8_t)a.duygu, reqId);
+}
+
+// bas-konus kaydi
+static void doRecord(const NetCmd &c) {
+  sfxPlay(SFX_REC_START);
+  if (!gMicOk) {
+    Serial.println("[Kayit] mikrofon yok");
+    sendEvt(EVT_REC_SHORT, 0, c.reqId);
+    return;
+  }
+  int32_t buf[256];
+  size_t skipped = 0;
+  int guard = 0;
+  while (skipped < REC_SKIP_SAMPLES && guard < 40) {
+    size_t n = micI2S.readBytes((char *)buf, sizeof(buf)) / 4;
+    if (n == 0) { guard++; continue; }
+    skipped += n;
+  }
+
+  size_t count = 0;
+  float px = 0.0f, py = 0.0f;
+  bool first = true;
+  int peak = 0;
+  double sq = 0.0;
+  uint32_t t0 = millis();
+  while (gPttHeld && count < REC_MAX_SAMPLES && (millis() - t0) < 7000) {
+    size_t n = micI2S.readBytes((char *)buf, sizeof(buf)) / 4;
+    if (n == 0) continue;
+    for (size_t i = 0; i < n && count < REC_MAX_SAMPLES; i++) {
+      float x = (float)(buf[i] >> gMicShift);
+      if (first) { px = x; first = false; }
+      float y = x - px + 0.995f * py;          // DC cikaran yuksek geciren filtre
+      px = x;
+      py = y;
+      if (y > 32767.0f) y = 32767.0f;
+      if (y < -32768.0f) y = -32768.0f;
+      int16_t s = (int16_t)y;
+      gRecBuf[count++] = s;
+      int a = s < 0 ? -(int)s : (int)s;
+      if (a > peak) peak = a;
+      sq += (double)s * (double)s;
+    }
+  }
+  float dur = (float)count / (float)AUDIO_RATE;
+  float rms = count ? (float)sqrt(sq / (double)count) : 0.0f;
+  float pk = peak > 0 ? 20.0f * log10f((float)peak / 32768.0f) : -99.0f;
+  float rd = rms > 0.5f ? 20.0f * log10f(rms / 32768.0f) : -99.0f;
+  Serial.printf("[Kayit] %.2f sn, %u bayt, tepe %.1f dBFS, RMS %.1f dBFS (shift=%d)%s\r\n",
+                dur, (unsigned)(count * 2), pk, rd, gMicShift, count >= REC_MAX_SAMPLES ? " [6 sn siniri]" : "");
+
+  if (c.reqId != gActiveReqId) {
+    Serial.println("[Kayit] iptal (UI durum degistirdi)");
+    return;
+  }
+  if (count < REC_MIN_SAMPLES) {
+    Serial.println("[Kayit] cok kisa (<0,5 sn) -> soru gonderilmedi");
+    sfxPlay(SFX_SHORT_BEEP);
+    sendEvt(EVT_REC_SHORT, 0, c.reqId);
+    return;
+  }
+  sendEvt(EVT_THINKING, 0, c.reqId);
+  Answer a;
+  bridgeAsk(true, NULL, count * 2, c.m, c.e, c.tempC, a);
+  speakAnswer(a, c.reqId);
+}
+
+static void doAskText(const NetCmd &c) {
+  Answer a;
+  bridgeAsk(false, c.text, 0, c.m, c.e, c.tempC, a);
+  speakAnswer(a, c.reqId);
+}
+
+static void netTask(void *pv) {
+  (void)pv;
+  // acilis: Wi-Fi + ping (en fazla ~12 sn), sonra UI'ye haber
+  if (wifiBegin()) {
+    bool ok = waitWifi(10000);
+    if (ok) {
+      WiFi.setSleep(false);
+      esp_wifi_set_ps(WIFI_PS_NONE);
+      WiFi.setTxPower(gTxPower);
+      Serial.printf("[Ag] Wi-Fi baglandi (IP %s, RSSI %d dBm)\r\n",
+                    WiFi.localIP().toString().c_str(), WiFi.RSSI());
+      bridgePing();
+    } else {
+      Serial.println("[Ag] Wi-Fi baglanamadi -> cevrimdisi modda aciliyor (30 sn'de bir yeniden denenecek)");
+    }
+  } else {
+    Serial.println("[Ag] Wi-Fi bilgisi yok (/ssid ve /sifre ile girin) -> cevrimdisi mod");
+  }
+  gBootNetDone = true;
+
+  uint32_t lastRetry = millis();
+  bool wasConnected = (WiFi.status() == WL_CONNECTED);
+  NetCmd cmd;
+  for (;;) {
+    bool conn = (WiFi.status() == WL_CONNECTED);
+    if (conn != wasConnected) {
+      wasConnected = conn;
+      if (conn) {
+        WiFi.setSleep(false);
+        esp_wifi_set_ps(WIFI_PS_NONE);
+        WiFi.setTxPower(gTxPower);
+        Serial.printf("[Ag] Wi-Fi baglandi (IP %s, RSSI %d dBm)\r\n",
+                      WiFi.localIP().toString().c_str(), WiFi.RSSI());
+        bridgePing();
+      } else { Serial.println("[Ag] Wi-Fi koptu"); gBridgeOk = false; }
+    }
+    if (gWifiReconfig) {
+      gWifiReconfig = false;
+      wifiBegin();
+      lastRetry = millis();
+    }
+    if (!conn && (millis() - lastRetry) >= WIFI_RETRY_MS) {
+      lastRetry = millis();
+      if (wifiBegin()) Serial.println("[Ag] Wi-Fi yeniden deneniyor...");
+    }
+
+    if (xQueueReceive(qCmd, &cmd, pdMS_TO_TICKS(200)) == pdTRUE) {
+      switch (cmd.type) {
+        case CMD_REC:        doRecord(cmd); break;
+        case CMD_ASK_TEXT:   doAskText(cmd); break;
+        case CMD_SFX:        sfxPlay(cmd.arg); break;
+        case CMD_OPENING:
+          sfxPlay(SFX_BOOT);
+          playPhrase(PHRASE_IDX_ACILIS);
+          break;
+        case CMD_PLAY_PHRASE: {
+          Answer a;
+          a.real = false;
+          a.duygu = DUYGU_NOTR;
+          a.pcmBytes = 0;
+          a.offlineIdx = cmd.arg;
+          a.ekran[0] = '\0';
+          if (cmd.reqId == gActiveReqId) {
+            sendEvt(EVT_TALK_START, 0, cmd.reqId);   // metin UI'de zaten gosteriliyor
+            playPhrase(cmd.arg);
+            sendEvt(EVT_TALK_DONE, 0, cmd.reqId);
+          }
+          break;
+        }
+        case CMD_RECONNECT:
+          if (WiFi.status() != WL_CONNECTED) {
+            WiFi.disconnect(false);
+            vTaskDelay(pdMS_TO_TICKS(150));
+            wifiBegin();
+            waitWifi(10000);
+          }
+          bridgePing();
+          break;
+      }
+    }
+  }
+}
+
+// ============================================================================
+//  UI (Core 1): ekran, sensorler, durum makinesi, seri komutlar
+// ============================================================================
+static void printHelp() {
+  Serial.println("Komutlar: /ssid <ad> | /sifre <sifre> | /kopru <ip> | /baglan | /sor <metin> | /ses <0-100> | "
+                 "/cevrimdisi | /cevrimici | /durum | /bulanik S H I | /sicaklik [C|sensor] | "
+                 "/yuz <ad> | /uyku <sn> | /mik <8-20> | /yardim");
+}
+
+static void sendCmd(uint8_t type, uint8_t arg, uint32_t reqId, const char *text) {
+  NetCmd c;
+  memset(&c, 0, sizeof(c));
+  c.type = type;
+  c.arg = arg;
+  c.reqId = reqId;
+  c.m = (int16_t)lroundf(gLastM);
+  c.e = (int16_t)lroundf(gLastE);
+  float t = currentTempC();
+  c.tempC = isnan(t) ? -999 : (int16_t)lroundf(t);
+  if (text) { strncpy(c.text, text, sizeof(c.text) - 1); c.text[sizeof(c.text) - 1] = '\0'; }
+  xQueueSend(qCmd, &c, 0);
+}
+
+static void drawSelfTest() {
+  if (!gOledOk) return;
+  display.clearDisplay();
+  display.setTextSize(1);
+  display.setTextColor(SSD1306_WHITE);
+  display.setCursor(0, 0);
+  display.printf("OLED ok MPU %s", gMpuOk ? "ok" : "yok");
+  display.setCursor(0, 14);
+  display.printf("PSRAM %dMB", (int)(ESP.getPsramSize() / (1024 * 1024)));
+  display.setCursor(0, 28);
+  display.printf("WiFi %s Kopru %s", (WiFi.status() == WL_CONNECTED) ? "ok" : "yok", gBridgeOk ? "ok" : "yok");
+  display.setCursor(0, 42);
+  display.printf("Mik %s Amfi %s", gMicOk ? "ok" : "yok", gAmpOk ? "ok" : "yok");
+  display.display();
+}
+
+static void printStatus(uint32_t now) {
+  const char *mode = (!gForceOffline && WiFi.status() == WL_CONNECTED && bridgeConfigured() && gBridgeOk)
+                         ? "CEVRIMICI" : "CEVRIMDISI";
+  char rBuf[48];
+  formatFiredRules(gFiredMask, rBuf, sizeof(rBuf));
+  Serial.printf("[Durum] %s | M=%.1f E=%.1f S=%.0f H=%.2f I=%.0f | Kurallar: %s | T=%.1f C | Mod=%s%s\r\n",
+                stateName(gState), gLastM, gLastE, gLastS, gLastH, gLastI, rBuf, currentTempC(), mode,
+                gForceOffline ? " (zorunlu)" : "");
+  Serial.printf("[Durum] WiFi=%s IP=%s RSSI=%d | Kopru=%s openai=%s | ses=%d uyku=%d sn mik_shift=%d | Uptime=%lu sn\r\n",
+                (WiFi.status() == WL_CONNECTED) ? "OK" : "YOK",
+                (WiFi.status() == WL_CONNECTED) ? WiFi.localIP().toString().c_str() : "-",
+                (WiFi.status() == WL_CONNECTED) ? WiFi.RSSI() : 0,
+                gBridgeOk ? "OK" : "YOK", gBridgeOpenai ? "var" : "yok", gSes, gUykuSn, gMicShift,
+                (unsigned long)(now / 1000));
+  Serial.printf("[Durum] OLED=%s MPU=%s Mik=%s Amfi=%s | PSRAM boy=%u bos=%u | Heap bos=%u (min %u)\r\n",
+                gOledOk ? "ok" : "yok", gMpuOk ? "ok" : "yok", gMicOk ? "ok" : "yok", gAmpOk ? "ok" : "yok",
+                (unsigned)ESP.getPsramSize(), (unsigned)ESP.getFreePsram(),
+                (unsigned)ESP.getFreeHeap(), (unsigned)ESP.getMinFreeHeap());
+  Serial.printf("[Durum] Yigin min bos (bayt): UI=%u Ag=%u\r\n",
+                gUiTask ? (unsigned)uxTaskGetStackHighWaterMark(gUiTask) : 0u,
+                gNetTask ? (unsigned)uxTaskGetStackHighWaterMark(gNetTask) : 0u);
+}
+
+static void uiTask(void *pv) {
+  (void)pv;
+
+  // Acilis oz-testi: ag gorevinin Wi-Fi/ping isi bitene kadar (en fazla 14 sn) bekle
+  if (gOledOk) drawTalkScreen("Pitircik\nbaslatiliyor...");
+  {
+    uint32_t w0 = millis();
+    while (!gBootNetDone && (millis() - w0) < 14000) vTaskDelay(pdMS_TO_TICKS(50));
+  }
+  Serial.printf("[Test] OLED %s | MPU %s | PSRAM %dMB | WiFi %s | Kopru %s | Mik %s | Amfi %s\r\n",
+                gOledOk ? "ok" : "yok", gMpuOk ? "ok" : "yok", (int)(ESP.getPsramSize() / (1024 * 1024)),
+                (WiFi.status() == WL_CONNECTED) ? "ok" : "yok", gBridgeOk ? "ok" : "yok",
+                gMicOk ? "ok" : "yok", gAmpOk ? "ok" : "yok");
+  drawSelfTest();
+  sendCmd(CMD_OPENING, 0, 0, NULL);
+  vTaskDelay(pdMS_TO_TICKS(2000));
+
+  if (gOledOk) {
+    roboEyes.begin(SCREEN_W, SCREEN_H, 25);
+    roboEyes.setWidth(36, 36);
+    roboEyes.setHeight(36, 36);
+    roboEyes.setBorderradius(8, 8);
+    roboEyes.setSpacebetween(10);
+    roboEyes.setAutoblinker(ON, 3, 2);
+  }
+  Serial.println("Pitircik hazir");
+  logStateTransition(ST_IDLE, 50.0f, 50.0f);
+  printHelp();
+
+  unsigned long petTimes[10] = {0};
+  int petHead = 0;
+
+  float hBuckets[10] = {0};
+  int hBucketIdx = 0;
+  uint32_t lastBucketSwitchMs = millis();
+  float curBucketMax = 0.0f;
+  bool shakeArmed = true;
+
+  bool lastTouchRaw = false, stableTouch = false;
+  uint32_t touchChgMs = 0;
+  bool lastPttRaw = true, stablePtt = true;
+  uint32_t pttChgMs = 0;
+  bool lastModRaw = true, stableMod = true;
+  uint32_t modChgMs = 0;
+
+  uint32_t lastInteractMs = millis();
+  uint32_t stateEnterMs = millis();
+  uint32_t happyHoldMs = HAPPY_TOUCH_MS;
+  DuyguTipi pendingEmotion = DUYGU_NOTR;
+
+  bool modOverlay = false;
+  uint32_t modStartMs = 0;
+
+  uint32_t lastFuzzyMs = millis();
+  uint32_t lastFrameMs = millis();
+  char talkScreenCopy[160] = "";
+
+  char serBuf[300];
+  size_t serLen = 0;
+
+  for (;;) {
+    uint32_t now = millis();
+
+    // 1) Dokunma (HIGH = dokunuldu), IDLE/HAPPY/SLEEPY disinda yok sayilir
+    bool tRaw = (digitalRead(PIN_TOUCH) == HIGH);
+    if (tRaw != lastTouchRaw) { lastTouchRaw = tRaw; touchChgMs = now; }
+    if ((now - touchChgMs) >= DEBOUNCE_MS && tRaw != stableTouch) {
+      stableTouch = tRaw;
+      if (stableTouch && (gState == ST_IDLE || gState == ST_HAPPY || gState == ST_SLEEPY)) {
+        petTimes[petHead] = now;
+        petHead = (petHead + 1) % 10;
+        lastInteractMs = now;
+        stateEnterMs = now;
+        happyHoldMs = HAPPY_TOUCH_MS;
+        modOverlay = false;
+        logStateTransition(ST_HAPPY, gLastM, gLastE);
+        sendCmd(CMD_SFX, SFX_TOUCH, 0, NULL);
+      }
+    }
+
+    // 2) Buton 1: bas-konus
+    bool pRaw = (digitalRead(PIN_BTN_PTT) == HIGH);
+    if (pRaw != lastPttRaw) { lastPttRaw = pRaw; pttChgMs = now; }
+    if ((now - pttChgMs) >= DEBOUNCE_MS && pRaw != stablePtt) {
+      stablePtt = pRaw;
+      if (!stablePtt) {                       // basildi (LOW)
+        if (gState == ST_IDLE || gState == ST_HAPPY || gState == ST_SLEEPY) {
+          lastInteractMs = now;
+          modOverlay = false;
+          stateEnterMs = now;
+          gActiveReqId = gActiveReqId + 1;
+          gPttHeld = true;
+          logStateTransition(ST_LISTENING, gLastM, gLastE);
+          sendCmd(CMD_REC, 0, gActiveReqId, NULL);
+        }
+      } else {                                // birakildi
+        gPttHeld = false;
+      }
+    }
+
+    // 3) Buton 2: MOD ekrani
+    bool mRaw = (digitalRead(PIN_BTN_MOD) == HIGH);
+    if (mRaw != lastModRaw) { lastModRaw = mRaw; modChgMs = now; }
+    if ((now - modChgMs) >= DEBOUNCE_MS && mRaw != stableMod) {
+      stableMod = mRaw;
+      if (!stableMod) {
+        lastInteractMs = now;
+        if (gState == ST_SLEEPY) {
+          stateEnterMs = now;
+          logStateTransition(ST_IDLE, gLastM, gLastE);
+        }
+        modOverlay = true;
+        modStartMs = now;
+        drawModScreen(gLastM, gLastE, gLastS, gLastH, gLastI, gFiredMask);
+      }
+    }
+
+    // 4) MPU6050 ve sallanma (yalnizca IDLE/HAPPY/SLEEPY'de DIZZY)
+    if (gMpuOk) {
+      float ax, ay, az;
+      if (readMpuAccelG(&ax, &ay, &az)) {
+        float mag = sqrtf(ax * ax + ay * ay + az * az);
+        float dyn = fabsf(mag - 1.0f);
+        if (dyn > 2.0f) dyn = 2.0f;
+        if (dyn > curBucketMax) curBucketMax = dyn;
+        if (dyn < 0.45f) shakeArmed = true;
+
+        if ((now - lastBucketSwitchMs) >= 200) {
+          hBuckets[hBucketIdx] = curBucketMax;
+          hBucketIdx = (hBucketIdx + 1) % 10;
+          curBucketMax = dyn;
+          lastBucketSwitchMs = now;
+        }
+
+        if (dyn > 0.8f && shakeArmed) {
+          if (gState == ST_IDLE || gState == ST_HAPPY || gState == ST_SLEEPY) {
+            shakeArmed = false;
+            lastInteractMs = now;
+            stateEnterMs = now;
+            modOverlay = false;
+            logStateTransition(ST_DIZZY, gLastM, gLastE);
+            sendCmd(CMD_SFX, SFX_DIZZY, 0, NULL);
+          }
+        }
+      }
+    }
+
+    // 5) Seri port (bloklamaz)
+    while (Serial.available() > 0) {
+      char c = (char)Serial.read();
+      if (c == '\r') continue;
+      if (c != '\n') {
+        if (serLen + 1 < sizeof(serBuf)) serBuf[serLen++] = c;
+        continue;
+      }
+      serBuf[serLen] = '\0';
+      while (serLen > 0 && serBuf[serLen - 1] == ' ') serBuf[--serLen] = '\0';
+      char *line = serBuf;
+      while (*line == ' ') line++;
+
+      if (line[0] == '/') {
+        if (strncmp(line, "/ssid", 5) == 0 && (line[5] == ' ' || line[5] == '\0')) {
+          const char *arg = line + 5;
+          while (*arg == ' ') arg++;
+          if (*arg) {
+            xSemaphoreTake(xTextMutex, portMAX_DELAY);
+            strncpy(gSsid, arg, sizeof(gSsid) - 1); gSsid[sizeof(gSsid) - 1] = '\0';
+            xSemaphoreGive(xTextMutex);
+            prefs.putString("ssid", gSsid);
+            Serial.println("SSID kaydedildi.");
+          } else Serial.println("Kullanim: /ssid <wifi adi>");
+        } else if (strncmp(line, "/sifre", 6) == 0 && (line[6] == ' ' || line[6] == '\0')) {
+          const char *arg = line + 6;
+          while (*arg == ' ') arg++;
+          xSemaphoreTake(xTextMutex, portMAX_DELAY);
+          strncpy(gPass, arg, sizeof(gPass) - 1); gPass[sizeof(gPass) - 1] = '\0';
+          xSemaphoreGive(xTextMutex);
+          prefs.putString("pass", gPass);
+          gWifiReconfig = true;
+          Serial.println("Sifre kaydedildi.");           // asla geri yazdirilmaz
+        } else if (strncmp(line, "/kopru", 6) == 0 && (line[6] == ' ' || line[6] == '\0')) {
+          const char *arg = line + 6;
+          while (*arg == ' ') arg++;
+          if (*arg) {
+            xSemaphoreTake(xTextMutex, portMAX_DELAY);
+            strncpy(gKopruIp, arg, sizeof(gKopruIp) - 1); gKopruIp[sizeof(gKopruIp) - 1] = '\0';
+            xSemaphoreGive(xTextMutex);
+            prefs.putString("kopru_ip", gKopruIp);
+            gBridgeOk = false;
+            Serial.printf("Kopru adresi: %s:%u (kaydedildi). /baglan ile dene.\r\n", gKopruIp, (unsigned)gKopruPort);
+          } else Serial.println("Kullanim: /kopru 192.168.x.x");
+        } else if (strcmp(line, "/baglan") == 0) {
+          sendCmd(CMD_RECONNECT, 0, 0, NULL);
+          Serial.println("Baglaniliyor (Wi-Fi + /ping)...");
+        } else if (strncmp(line, "/sor", 4) == 0 && (line[4] == ' ' || line[4] == '\0')) {
+          const char *arg = line + 4;
+          while (*arg == ' ') arg++;
+          if (!*arg) {
+            Serial.println("Kullanim: /sor <soru>");
+          } else if (gState == ST_IDLE || gState == ST_HAPPY || gState == ST_SLEEPY || gState == ST_LISTENING) {
+            lastInteractMs = now;
+            modOverlay = false;
+            gPttHeld = false;
+            gActiveReqId = gActiveReqId + 1;
+            sendCmd(CMD_ASK_TEXT, 0, gActiveReqId, arg);
+            stateEnterMs = now;
+            logStateTransition(ST_THINKING, gLastM, gLastE);
+          } else {
+            Serial.println("Pitircik su an mesgul (dusunuyor/konusuyor); biraz bekle.");
+          }
+        } else if (strncmp(line, "/ses", 4) == 0 && (line[4] == ' ' || line[4] == '\0')) {
+          int v = -1;
+          if (sscanf(line + 4, "%d", &v) == 1 && v >= 0 && v <= 100) {
+            gSes = v;
+            prefs.putInt("ses", gSes);
+            Serial.printf("Ses seviyesi: %d\r\n", gSes);
+            sendCmd(CMD_SFX, SFX_SHORT_BEEP, 0, NULL);
+          } else Serial.println("Kullanim: /ses 0-100");
+        } else if (strcmp(line, "/cevrimdisi") == 0) {
+          gForceOffline = true;
+          Serial.println("[Mod] Zorunlu cevrimdisi mod aktif.");
+        } else if (strcmp(line, "/cevrimici") == 0) {
+          gForceOffline = false;
+          Serial.println("[Mod] Cevrimici mod aktif (Wi-Fi ve kopru varsa).");
+        } else if (strcmp(line, "/durum") == 0) {
+          printStatus(now);
+        } else if (strncmp(line, "/tx", 3) == 0 && (line[3] == ' ' || line[3] == '\0')) {
+          int p = 0;
+          if (sscanf(line + 3, "%d", &p) == 1) {
+            if (p <= 5) gTxPower = WIFI_POWER_5dBm;
+            else if (p <= 8) gTxPower = WIFI_POWER_8_5dBm;
+            else if (p <= 11) gTxPower = WIFI_POWER_11dBm;
+            else if (p <= 13) gTxPower = WIFI_POWER_13dBm;
+            else if (p <= 15) gTxPower = WIFI_POWER_15dBm;
+            else if (p <= 17) gTxPower = WIFI_POWER_17dBm;
+            else gTxPower = WIFI_POWER_19_5dBm;
+            WiFi.setTxPower(gTxPower);
+            Serial.printf("Wi-Fi TX gucu ayarlandi (enum=%d)\r\n", (int)gTxPower);
+          } else Serial.println("Kullanim: /tx <5|8|11|13|15|17|19>");
+        } else if (strncmp(line, "/proto", 6) == 0 && (line[6] == ' ' || line[6] == '\0')) {
+          const char *arg = line + 6;
+          while (*arg == ' ') arg++;
+          if (strcmp(arg, "bg") == 0) gWifiBgOnly = true;
+          else if (strcmp(arg, "bgn") == 0) gWifiBgOnly = false;
+          else { Serial.println("Kullanim: /proto <bg|bgn>"); arg = NULL; }
+          if (arg) {
+            WiFi.disconnect(false);
+            gWifiReconfig = true;
+            Serial.printf("Wi-Fi protokolu: %s (yeniden baglaniliyor)\r\n", gWifiBgOnly ? "802.11b/g" : "802.11b/g/n");
+          }
+        } else if (strncmp(line, "/sicaklik", 9) == 0) {
+          const char *arg = line + 9;
+          while (*arg == ' ') arg++;
+          float tv = NAN;
+          if (*arg == '\0') {
+            float s = gMpuTempC, o = gTempOverrideC;
+            if (isnan(o)) Serial.printf("[Sicaklik] Sensor: %.1f C | Demo degeri: kapali\r\n", s);
+            else Serial.printf("[Sicaklik] Sensor: %.1f C | Demo degeri: %.1f C\r\n", s, o);
+          } else if (strcmp(arg, "sensor") == 0) {
+            gTempOverrideC = NAN;
+            Serial.println("[Sicaklik] Demo degeri kapatildi, sensor kullaniliyor.");
+          } else if (sscanf(arg, "%f", &tv) == 1 && tv > -40.0f && tv < 85.0f) {
+            gTempOverrideC = tv;
+            Serial.printf("[Sicaklik] Demo degeri: %.1f C\r\n", tv);
+          } else {
+            Serial.println("Kullanim: /sicaklik 34 | /sicaklik sensor | /sicaklik");
+          }
+        } else if (strncmp(line, "/bulanik", 8) == 0) {
+          float tS = 0, tH = 0, tI = 0;
+          if (sscanf(line + 8, "%f %f %f", &tS, &tH, &tI) == 3) {
+            float mOut = 0, eOut = 0;
+            uint16_t maskOut = 0;
+            evalFuzzy(tS, tH, tI, &mOut, &eOut, &maskOut);
+            char rBuf[48];
+            formatFiredRules(maskOut, rBuf, sizeof(rBuf));
+            Serial.printf("[Bulanik Test] S=%.1f H=%.2f I=%.0f -> M=%.1f E=%.1f | %s\r\n",
+                          tS, tH, tI, mOut, eOut, rBuf);
+          } else {
+            Serial.println("Kullanim: /bulanik S H I  (orn: /bulanik 3 0.6 25)");
+          }
+        } else if (strncmp(line, "/yuz", 4) == 0 && (line[4] == ' ' || line[4] == '\0')) {
+          const char *arg = line + 4;
+          while (*arg == ' ') arg++;
+          PitircikState target = ST_IDLE;
+          bool valid = true;
+          if (strcmp(arg, "happy") == 0) { target = ST_HAPPY; happyHoldMs = EMOTION_HOLD_MS; }
+          else if (strcmp(arg, "sad") == 0) target = ST_SAD;
+          else if (strcmp(arg, "surprised") == 0) target = ST_SURPRISED;
+          else if (strcmp(arg, "dizzy") == 0) target = ST_DIZZY;
+          else if (strcmp(arg, "listening") == 0) target = ST_LISTENING;
+          else if (strcmp(arg, "thinking") == 0) target = ST_THINKING;
+          else if (strcmp(arg, "sleepy") == 0) target = ST_SLEEPY;
+          else if (strcmp(arg, "idle") == 0) target = ST_IDLE;
+          else valid = false;
+          if (valid) {
+            modOverlay = false;
+            gPttHeld = false;
+            if (target == ST_IDLE || target == ST_HAPPY || target == ST_SAD || target == ST_SURPRISED ||
+                target == ST_DIZZY || target == ST_SLEEPY) {
+              gActiveReqId = gActiveReqId + 1;   // bekleyen net sonucunu gecersiz kil
+            }
+            lastInteractMs = now;
+            stateEnterMs = now;
+            logStateTransition(target, gLastM, gLastE);
+          } else {
+            Serial.println("Kullanim: /yuz happy|sad|surprised|dizzy|listening|thinking|sleepy|idle");
+          }
+        } else if (strncmp(line, "/uyku", 5) == 0 && (line[5] == ' ' || line[5] == '\0')) {
+          int v = 0;
+          if (sscanf(line + 5, "%d", &v) == 1 && v >= 3 && v <= 3600) {
+            gUykuSn = v;
+            prefs.putInt("uyku_sn", gUykuSn);
+            Serial.printf("Uyku suresi: %d sn\r\n", gUykuSn);
+          } else Serial.println("Kullanim: /uyku <3-3600 sn>");
+        } else if (strncmp(line, "/mik", 4) == 0 && (line[4] == ' ' || line[4] == '\0')) {
+          int v = 0;
+          if (sscanf(line + 4, "%d", &v) == 1 && v >= 8 && v <= 20) {
+            gMicShift = v;
+            prefs.putInt("mik_shift", gMicShift);
+            Serial.printf("Mikrofon kaydirma: >> %d (kucuk sayi = daha yuksek kazanc)\r\n", gMicShift);
+          } else Serial.println("Kullanim: /mik <8-20>");
+        } else if (strcmp(line, "/yardim") == 0) {
+          printHelp();
+        } else {
+          Serial.println("Bilinmeyen komut. /yardim yazin.");
+        }
+      } else if (line[0] != '\0') {
+        Serial.println("Soru sormak icin /sor <metin> yazin (ya da Buton 1'e basili tutup konusun).");
+      }
+      memset(serBuf, 0, sizeof(serBuf));       // sifre vb. bellekte kalmasin
+      serLen = 0;
+    }
+
+    // 6) Ag gorevinden gelen olaylar
+    NetEvt ev;
+    while (xQueueReceive(qEvt, &ev, 0) == pdTRUE) {
+      if (ev.reqId != gActiveReqId) continue;
+      if (ev.type == EVT_THINKING && gState == ST_LISTENING) {
+        stateEnterMs = now;
+        lastInteractMs = now;
+        logStateTransition(ST_THINKING, gLastM, gLastE);
+      } else if (ev.type == EVT_REC_SHORT && gState == ST_LISTENING) {
+        stateEnterMs = now;
+        logStateTransition(ST_IDLE, gLastM, gLastE);
+      } else if (ev.type == EVT_TALK_START && (gState == ST_THINKING || gState == ST_TALKING)) {
+        xSemaphoreTake(xTextMutex, portMAX_DELAY);
+        if (gSharedEkran[0]) {
+          strncpy(talkScreenCopy, gSharedEkran, sizeof(talkScreenCopy) - 1);
+          talkScreenCopy[sizeof(talkScreenCopy) - 1] = '\0';
+        }
+        xSemaphoreGive(xTextMutex);
+        pendingEmotion = (DuyguTipi)ev.duygu;
+        lastInteractMs = now;
+        stateEnterMs = now;
+        modOverlay = false;
+        if (gState != ST_TALKING) logStateTransition(ST_TALKING, gLastM, gLastE);
+        drawTalkScreen(talkScreenCopy);
+      } else if (ev.type == EVT_TALK_DONE && gState == ST_TALKING) {
+        stateEnterMs = now;
+        lastInteractMs = now;
+        if (pendingEmotion == DUYGU_MUTLU) {
+          happyHoldMs = EMOTION_HOLD_MS;
+          logStateTransition(ST_HAPPY, gLastM, gLastE);
+        } else if (pendingEmotion == DUYGU_UZGUN) {
+          logStateTransition(ST_SAD, gLastM, gLastE);
+        } else if (pendingEmotion == DUYGU_SASKIN) {
+          logStateTransition(ST_SURPRISED, gLastM, gLastE);
+        } else {
+          logStateTransition(ST_IDLE, gLastM, gLastE);
+        }
+      }
+    }
+
+    // 7) Durum zamanlayicilari
+    if (modOverlay && (now - modStartMs >= MOD_INFO_MS)) {
+      modOverlay = false;
+      if (gState == ST_TALKING) drawTalkScreen(talkScreenCopy);
+      else if (gOledOk) applyFaceForState(gState, gLastM, gLastE);
+    }
+
+    if (gState == ST_LISTENING && (now - stateEnterMs >= LISTEN_SAFETY_MS)) {
+      gPttHeld = false;
+      gActiveReqId = gActiveReqId + 1;
+      stateEnterMs = now;
+      Serial.println("  [UI] LISTENING emniyet siniri -> IDLE");
+      logStateTransition(ST_IDLE, gLastM, gLastE);
+    } else if (gState == ST_THINKING && (now - stateEnterMs >= THINKING_SAFETY_MS)) {
+      // 25 sn emniyet siniri: cevrimdisi cumle (ekran + ses) ve geç gelen yaniti yok say
+      gActiveReqId = gActiveReqId + 1;
+      int idx = gOfflineIdx % OFFLINE_COUNT;
+      gOfflineIdx = gOfflineIdx + 1;
+      strncpy(talkScreenCopy, OFFLINE_EKRAN[idx], sizeof(talkScreenCopy) - 1);
+      talkScreenCopy[sizeof(talkScreenCopy) - 1] = '\0';
+      pendingEmotion = DUYGU_NOTR;
+      lastInteractMs = now;
+      stateEnterMs = now;
+      modOverlay = false;
+      Serial.println("  [UI] THINKING 25 sn emniyet siniri -> cevrimdisi cumle.");
+      logStateTransition(ST_TALKING, gLastM, gLastE);
+      drawTalkScreen(talkScreenCopy);
+      sendCmd(CMD_PLAY_PHRASE, (uint8_t)idx, gActiveReqId, NULL);
+    } else if (gState == ST_TALKING && (now - stateEnterMs >= TALK_SAFETY_MS)) {
+      stateEnterMs = now;
+      Serial.println("  [UI] TALKING emniyet siniri -> IDLE");
+      logStateTransition(ST_IDLE, gLastM, gLastE);
+    } else if (gState == ST_HAPPY && (now - stateEnterMs >= happyHoldMs)) {
+      stateEnterMs = now;
+      logStateTransition(ST_IDLE, gLastM, gLastE);
+    } else if (gState == ST_DIZZY && (now - stateEnterMs >= DIZZY_MS)) {
+      stateEnterMs = now;
+      logStateTransition(ST_IDLE, gLastM, gLastE);
+    } else if ((gState == ST_SAD || gState == ST_SURPRISED) && (now - stateEnterMs >= EMOTION_HOLD_MS)) {
+      stateEnterMs = now;
+      logStateTransition(ST_IDLE, gLastM, gLastE);
+    } else if (gState == ST_IDLE && ((now - lastInteractMs) >= ((uint32_t)gUykuSn * 1000UL))) {
+      stateEnterMs = now;
+      logStateTransition(ST_SLEEPY, gLastM, gLastE);
+    }
+
+    // 8) Saniyede bir bulanik mantik
+    if ((now - lastFuzzyMs) >= 1000) {
+      lastFuzzyMs = now;
+
+      int sCount = 0;
+      for (int k = 0; k < 10; k++) {
+        if (petTimes[k] != 0 && (now - petTimes[k]) <= 60000UL) sCount++;
+      }
+      float hPeak = curBucketMax;
+      for (int k = 0; k < 10; k++) {
+        if (hBuckets[k] > hPeak) hPeak = hBuckets[k];
+      }
+      float iSec = (float)(now - lastInteractMs) / 1000.0f;
+      if (iSec > 120.0f) iSec = 120.0f;
+
+      float mOut = 50.0f, eOut = 50.0f;
+      uint16_t maskOut = 0;
+      evalFuzzy((float)sCount, hPeak, iSec, &mOut, &eOut, &maskOut);
+
+      gLastS = (float)sCount;
+      gLastH = hPeak;
+      gLastI = iSec;
+      gLastM = mOut;
+      gLastE = eOut;
+      gFiredMask = maskOut;
+
+      if (gState == ST_IDLE && !modOverlay && gOledOk) applyIdleMood(mOut, eOut);
+    }
+
+    // 9) Ekran (~25 FPS); TALKING ve MOD sirasinda RoboEyes cizmez
+    if (gOledOk && !modOverlay && gState != ST_TALKING && (now - lastFrameMs) >= 40) {
+      lastFrameMs = now;
+      roboEyes.update();
+    }
+
+    vTaskDelay(pdMS_TO_TICKS(20));
+  }
+}
+
+// --------------------------- SETUP VE LOOP ----------------------------------
+static void haltPsram() {
+  Serial.println("PSRAM yok: Araclar > PSRAM = OPI PSRAM olmali");
+  if (gOledOk) {
+    display.clearDisplay();
+    display.setTextSize(1);
+    display.setTextColor(SSD1306_WHITE);
+    display.setCursor(0, 8);
+    display.println("PSRAM yok:");
+    display.println("Araclar > PSRAM =");
+    display.println("OPI PSRAM olmali");
+    display.display();
+  }
+  for (;;) delay(1000);
+}
+
+void setup() {
+  pinMode(PIN_BTN_PTT, INPUT_PULLUP);
+  pinMode(PIN_BTN_MOD, INPUT_PULLUP);
+  pinMode(PIN_TOUCH, INPUT);                 // TTP223B: HIGH = dokunuldu (ek direnc yok)
+
+  Serial.begin(115200);
+  uint32_t t0 = millis();
+  while (!Serial && (millis() - t0) < 2000) delay(10);
+  Serial.println();
+  Serial.println("Pitircik aciliyor...");
+
+  xTextMutex = xSemaphoreCreateMutex();
+  xFuzzyMutex = xSemaphoreCreateMutex();
+  qCmd = xQueueCreate(6, sizeof(NetCmd));
+  qEvt = xQueueCreate(8, sizeof(NetEvt));
+
+  // Kalici ayarlar
+  prefs.begin("pitircik", false);
+  prefs.getString("ssid", "").toCharArray(gSsid, sizeof(gSsid));
+  prefs.getString("pass", "").toCharArray(gPass, sizeof(gPass));
+  prefs.getString("kopru_ip", "").toCharArray(gKopruIp, sizeof(gKopruIp));
+  gKopruPort = (uint16_t)prefs.getInt("kopru_port", 5000);
+  gSes = constrain(prefs.getInt("ses", 50), 0, 100);
+  gUykuSn = constrain(prefs.getInt("uyku_sn", 60), 3, 3600);
+  gMicShift = constrain(prefs.getInt("mik_shift", 14), 8, 20);
+
+  // I2C: yalnizca uiTask'tan sonra dokunulur; burada oz-test icin ilk kurulum
+  Wire.begin(PIN_I2C_SDA, PIN_I2C_SCL);
+  Wire.setClock(400000);
+  if (display.begin(SSD1306_SWITCHCAPVCC, 0x3C)) gOledOk = true;
+  else if (display.begin(SSD1306_SWITCHCAPVCC, 0x3D)) gOledOk = true;
+  else Serial.println("[UI] OLED bulunamadi (0x3C/0x3D)!");
+  if (gOledOk) { display.clearDisplay(); display.display(); }
+  gMpuOk = initMpuRaw();
+  if (!gMpuOk) Serial.println("[UI] MPU6050 bulunamadi (0x68) -> sallama kapali");
+
+  // PSRAM tamponlari (bir kez)
+  gRecBuf = (int16_t *)ps_malloc(REC_MAX_BYTES);
+  gPlayBuf = (int16_t *)ps_malloc(PLAY_MAX_BYTES);
+  if (!gRecBuf || !gPlayBuf) haltPsram();
+
+  // I2S: once mikrofon, sonra amfi (mic_test / ses_test'te dogrulanan ayarlar)
+  micI2S.setTimeout(200);
+  micI2S.setPins(PIN_MIC_SCK, PIN_MIC_WS, -1, PIN_MIC_SD);
+  gMicOk = micI2S.begin(I2S_MODE_STD, AUDIO_RATE, I2S_DATA_BIT_WIDTH_32BIT, I2S_SLOT_MODE_MONO, I2S_STD_SLOT_LEFT);
+  if (!gMicOk) Serial.println("MIKROFON BASLATILAMADI");
+  ampI2S.setPins(PIN_AMP_BCLK, PIN_AMP_LRC, PIN_AMP_DIN, -1);
+  gAmpOk = ampI2S.begin(I2S_MODE_STD, AUDIO_RATE, I2S_DATA_BIT_WIDTH_16BIT, I2S_SLOT_MODE_STEREO);
+  if (!gAmpOk) Serial.println("AMFI BASLATILAMADI");
+
+  initFuzzy();
+
+  xTaskCreatePinnedToCore(uiTask, "uiTask", 8192, NULL, 2, &gUiTask, 1);
+  xTaskCreatePinnedToCore(netTask, "netTask", 16384, NULL, 1, &gNetTask, 0);
+}
+
+void loop() {
+  vTaskDelay(portMAX_DELAY);
+}

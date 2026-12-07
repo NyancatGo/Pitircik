@@ -1,0 +1,64 @@
+# -*- coding: utf-8 -*-
+"""Pıtırcık köprüsü ayarları. API anahtarı BURADA YOKTUR (yalnızca OPENAI_API_KEY ortam değişkeni)."""
+from pathlib import Path
+
+SURUM = "1.0.0"
+
+HOST = "0.0.0.0"
+PORT = 5000
+
+MAX_CONTENT_LENGTH = 256 * 1024
+MAX_ASK_BYTES = 192000          # 6 sn @ 16 kHz s16le mono
+
+SAMPLE_RATE_ESP = 16000
+SAMPLE_RATE_OPENAI_TTS = 24000
+
+AUDIO_CACHE_MAX = 10
+GUNLUK_SINIR = 300              # env: PITIRCIK_GUNLUK_SINIR ile ezilebilir
+
+# Model adları (sırayla denenir; bulunamazsa sıradakine geçilir)
+STT_MODELLER = ["gpt-transcribe", "gpt-4o-mini-transcribe"]
+LLM_MODELLER = ["gpt-6-luna", "gpt-5.4-nano", "gpt-5-mini"]
+TTS_MODEL = "gpt-4o-mini-tts"   # 6 Ocak 2027'de kapanacak; demo öncesi kullanılır
+TTS_SES = "sage"
+TTS_HIZ = 1.15
+TTS_ALTERNATIF_SESLER = ["coral", "nova", "shimmer", "sage"]
+TTS_TALIMAT = "Tatlı, sevimli, sıcak ve neşeli genç bir arkadaş sesiyle konuş; doğal, güler yüzlü ve akıcı Türkçe olsun."
+
+EDGE_TTS_SES = "tr-TR-EmelNeural"
+
+LLM_MAX_TOKENS = 200
+
+SILENCE_THRESHOLD_DBFS = -45.0
+SILENCE_PAD_MS = 120
+NORMALIZE_TARGET_DBFS = -2.0
+
+PROJE_KOK = Path(__file__).resolve().parent.parent
+KAYIT_KLASORU = PROJE_KOK / "kayitlar"
+SAYAC_DOSYASI = KAYIT_KLASORU / "gunluk_sayac.json"
+
+SESSIZ_CEVAP = "Seni tam duyamadım, bir daha söyler misin?"
+SESSIZ_EKRAN = "Seni duyamadim,\nbir daha soyler\nmisin?"
+
+
+def sistem_talimati_olustur(m: int, e: int, sicaklik=None) -> str:
+    """LLM sistem talimatı (IS_DOSYASI Bölüm 4.4)."""
+    metin = (
+        "Sen Pıtırcık'sın: öğrencinin masasında duran, OLED gözlü, sevimli ve esprili bir yapay zekâ masa arkadaşısın.\n"
+        "Bartın Üniversitesi BTS421 dersinde öğrenciler tarafından yapıldın.\n"
+        "Kurallar:\n"
+        "- Türkçe cevap ver. En fazla 2 kısa cümle (yaklaşık 25 kelime). Sesli okunacak; liste, emoji, kod, markdown kullanma.\n"
+        "- Sıcak, cesaretlendirici ve kısa ol. Bilmediğin şeyi uydurma; emin değilsen kısaca söyle.\n"
+        "- \"duygu\": cevabın tonuna göre mutlu, uzgun, saskin ya da notr.\n"
+        "- \"ekran\": cevabın özeti; Türkçe harfleri ASCII'ye çevir (ğ→g, ş→s, ı→i, İ→I, ö→o, ü→u, ç→c); "
+        "en fazla 4 satır, satır başına en fazla 21 karakter, satırları \\n ile ayır.\n"
+        f"Bağlam: Pıtırcık'ın şu anki ruh hâli mutluluk={int(m)}/100, enerji={int(e)}/100. "
+        "Mutluluk düşükse biraz kırgın, enerji düşükse uykulu bir tonla konuş ama yine de yardımcı ol."
+    )
+    if sicaklik is not None:
+        metin += (
+            f" İç sıcaklık sensörü yaklaşık {int(round(sicaklik))} °C gösteriyor; bu çipin kendi sıcaklığıdır, "
+            "oda sıcaklığı değildir. Yalnızca soru sıcaklık, hava ya da \"nasılsın\" ile ilgiliyse "
+            "esprili bir şekilde kısaca değin."
+        )
+    return metin
