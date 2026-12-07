@@ -13,7 +13,10 @@ Bu belge, Bartın Üniversitesi **BTS421** dersi için geliştirilen **Pıtırc�
   - Pıtırcık Wi-Fi üzerinden laptop köprüsüne bağlanıyor (`24 ms`, `%0` paket kaybı).
   - Buton 1'e bas-konuş ile ses kaydediliyor → OpenAI ses→yazı + JSON cevap + 24→16 kHz ses sentezi yapılıyor → ESP32 hoparlörden çalıyor, OLED'de Türkçe'den ASCII'ye çevrilmiş 4×21 metin ve duyguya göre RoboEyes yüzü gösteriliyor.
   - Köprü veya internet yoksa flash içindeki 9 hazır cümleyle (`phrases.h`) çevrimdışı çalışıyor.
-  - Son yapılan iyileştirme (kullanıcı **henüz dinleyip onaylamadı**): ses seçimi **`sage`** yapıldı, sert sıkıştırma (`tanh`) yerine temiz ses işleme (240 Hz yüksek geçiren + 2,8 kHz konuşma netliği + zarf dengeleyici) eklendi ve ESP32 sesi `/ses 85` olarak ayarlandı.
+  - Ses onaylı (7 Aralık, "net ve hoş"): **`sage`**, `tanh` yok, 240 Hz yüksek geçiren + 2,8 kHz netlik + zarf dengeleyici, `/ses 85`.
+  - Gecikme işi bitti: cevap cümle cümle çalar. Buton bırakılınca ilk ses OpenAI normalken ~3 sn, yavaşken 5–7 sn (bölüm 7, madde 3).
+- **Git:** Yerel dal `gecikme-iyilestirme` (`main` = gecikme işinden önceki taban). Commit'ler yalnızca yerel; uzak depoya hiç gönderilmedi.
+- **Köprü testi:** `python kopru\test_kopru.py --offline` → **101/101 PASS**. Konsol `≤` basamazsa `PYTHONIOENCODING=utf-8`.
 
 ---
 
@@ -70,8 +73,8 @@ Bu belge, Bartın Üniversitesi **BTS421** dersi için geliştirilen **Pıtırc�
 |---|---|
 | `.gitignore` | `*.log`, `kayitlar/`, `__pycache__/`, `*.pyc`, `.venv/` hariç |
 | `kopru\ayarlar.py` | Model adları, `TTS_SES = "sage"`, `TTS_HIZ = 1.15`, DSP hedefleri, sistem talimatı |
-| `kopru\pitircik_kopru.py` | Flask sunucusu (`/ping`, `/ask`, `/ask_text`, `/audio/<id>`), model yedeği, DSP, günlük sayaç, JSONL |
-| `kopru\test_kopru.py` | `--offline` (59 sahte/birim test) ve canlı uçtan uca testler (72/72 geçti) |
+| `kopru\pitircik_kopru.py` | Flask (`/ping`, `/ask`, `/ask_text`, `/audio/<id>?p=n`), parçalı ses, yedek istek, DSP, sayaç, JSONL |
+| `kopru\test_kopru.py` | `--offline` → 101/101 PASS (7 Aralık) |
 | `kopru\requirements.txt` | Python bağımlılıkları |
 | `kopru\kopru_baslat.bat` | `.venv` üzerinden tek tıkla köprü başlatıcı |
 | `firmware\pitircik_ana\pitircik_ana.ino` | ESP32-S3 ana yazılımı (Core 1 UI/RoboEyes/eFLL/MPU/Seri, Core 0 Wi-Fi/HTTP/I2S) |
@@ -79,11 +82,11 @@ Bu belge, Bartın Üniversitesi **BTS421** dersi için geliştirilen **Pıtırc�
 | `firmware\yedek\phrases_edge_2026-12-07.h` | Eski Edge-TTS cümlelerinin yedeği (derlemeye girmez) |
 | `araclar\cumleler.txt` | 9 cümle listesi (0–6 `OFFLINE_EKRAN` sırası, 7 açılış, 8 "duyamadım") |
 | `araclar\pitircik_cumleler.py` | `--openai` / `--edge` / `--mp3-dir` ile `phrases.h` üretici |
-| `araclar\wifi_ayarla.bat` & `wifi_bagla.ps1` | Otomatik Wi-Fi/Hotspot algılayıp `COM5` üzerinden bağlayan araç |
+| `araclar\wifi_ayarla.bat` & `wifi_bagla.ps1` | Önce Mobil Etkin Nokta, yoksa laptopun Wi-Fi'si. Şifre `Read-Host -AsSecureString` ile maskeli |
 | `araclar\sesleri_dinle.bat` | `nova` / `shimmer` / `sage` örneklerini sırayla çalan betik |
 | `araclar\seri_test.ps1` | `COM5` otomatik seri test betiği |
-| `belgeler\README_TAKIM.md` | Takım kullanım ve sorun giderme kılavuzu (hotspot değişikliği için güncellenmeli) |
-| `belgeler\DEMO_SENARYOSU.md` | 5–6 dakikalık sunum senaryosu (hotspot değişikliği için güncellenmeli) |
+| `belgeler\README_TAKIM.md` | Takım kılavuzu (7 Aralık: Mobil Etkin Nokta, `/tx` `/proto` `/ses 85`, amfi kablosu, parçalı ses) |
+| `belgeler\DEMO_SENARYOSU.md` | 5–6 dakikalık sunum senaryosu (7 Aralık'ta güncellendi) |
 | `belgeler\referans\*` | `PITIRCIK_IS_DOSYASI.md`, `Pitircik.md`, `pitircik_wokwi_sanal_ikiz.ino` |
 | `kayitlar\*` | WAV ses örnekleri, günlük JSONL ve sayaç, derleme/seri test günlükleri |
 
@@ -93,9 +96,9 @@ Bu belge, Bartın Üniversitesi **BTS421** dersi için geliştirilen **Pıtırc�
 
 ### 5.1 Wi-Fi Paket Kaybı (%83 kayıp → 3 ms, %0 kayıp)
 - **Sorun:** Telefon hotspot'u (Xiaomi 15T Pro, 2,4 GHz `802.11ac`) ile ESP32-S3 arasında laptop → ESP32 pinglerinde `%50–%100` paket kaybı, `141–950 ms` gecikme, `E wifi:addba response cb: sta bss deleted` ve `HTTP -11 (read Timeout)` yaşandı (45 sn TCP takılması).
-- **Çözüm 1 (ağ mimarisi):** Telefon internetini laptopa verip, **Windows Mobil Etkin Nokta** açıldı (`192.168.137.1`). Pıtırcık doğrudan laptopun ağına bağlandı → ping **3 ms, %0 kayıp**, `/ping` **24 ms**, canlı `/ask` **4,9–6,7 sn**!
+- **Çözüm 1 (ağ mimarisi):** Telefon internetini laptopa verip, **Windows Mobil Etkin Nokta** açıldı (`192.168.137.1`). Pıtırcık doğrudan laptopun ağına bağlandı → ping **3 ms, %0 kayıp**, `/ping` **24 ms**. O günkü bütün-cevap `/ask` **4,9–6,7 sn** idi; güncel ilk ses bölüm 7, madde 3.
 - **Çözüm 2 (firmware):** `pitircik_ana.ino`'da `WiFi.begin()` **sonrası** `WiFi.setSleep(false)`, `esp_wifi_set_ps(WIFI_PS_NONE)`, varsayılan `802.11b/g` (`gWifiBgOnly = true`), `WIFI_POWER_13dBm`, geç Wi-Fi bağlantısında otomatik `bridgePing()` ve canlı ayar için `/tx <5..19>`, `/proto <bg|bgn>` seri komutları eklendi.
-- **Not:** `wifi_bagla.ps1` Mobil Etkin Nokta açıksa otomatik onu ve `192.168.137.1` IP'sini seçer. Mobil Etkin Nokta ayarında bandın `2,4 GHz` (veya çalışan `Auto`) olması gerekir.
+- **Not:** `wifi_bagla.ps1` Mobil Etkin Nokta açıksa onu ve `192.168.137.1` adresini seçer; kapalıysa laptopun bağlı olduğu ağı (telefon hotspot'u yedek yoldur). Şifre maskeli sorulur, Windows'tan okunmaz. Bant `2,4 GHz` (veya çalışan `Auto`) olmalı.
 
 ### 5.2 Ses Kesilmesi ve Ses Kalitesi (MAX98357A + DSP)
 - **Sorun 1:** İlk açılışta ESP32 sesi `/ses 40`'ta kaldığı için kısık geliyordu.
@@ -109,9 +112,9 @@ Bu belge, Bartın Üniversitesi **BTS421** dersi için geliştirilen **Pıtırc�
 ### 5.3 Canlı Çalışan OpenAI Modelleri ve Süreler
 - Antigravity oturumundan önce `OPENAI_API_KEY` Windows `User` kapsamına eklendiği için Process ortamında yoktu; köprü ve testler `User` kapsamından anahtarı okuyarak çalıştırıldı.
 - **Modeller (`ayarlar.py`):** STT `gpt-transcribe` (yedek `gpt-4o-mini-transcribe`), LLM `gpt-6-luna` (yedek `gpt-5.4-nano`, `gpt-5-mini`), TTS `gpt-4o-mini-tts` (`sage`, yedek Edge-TTS `tr-TR-EmelNeural`).
-- **Gözlenen canlı süreler:**
-  - `/ask_text` (masaüstü): ortalama **3,39 sn** (5 deneme).
-  - `/ask` (gerçek mikrofon kaydı, ESP32 → köprü → ESP32): **4,9 – 6,7 sn** (`STT 0,8–2,1 sn | LLM 1,4–2,8 sn | TTS 1,5–2,2 sn`).
+- **Gözlenen süreler:**
+  - Gecikme işinden önce (bütün cevap): `/ask_text` ortalama **3,39 sn**; `/ask` **4,9–6,7 sn** (`STT 0,8–2,1 | LLM 1,4–2,8 | TTS 1,5–2,2`).
+  - 7 Aralık sonrası: ilk ses buton bırakılınca OpenAI normalken **~3 sn**, yavaşken **5–7 sn** (akşam bir kez 14 sn). Ayrıntı bölüm 7, madde 3.
 - **Köprü süreci notu:** Antigravity kapatıldığında arka plan görevi durur; devam ederken `kopru\kopru_baslat.bat` ile başlat (veya arka planda `.venv\Scripts\python.exe kopru\pitircik_kopru.py` çalıştır).
 
 ---
@@ -120,16 +123,16 @@ Bu belge, Bartın Üniversitesi **BTS421** dersi için geliştirilen **Pıtırc�
 
 | Test | Durum | Not |
 |---|---|---|
-| Faz 0 & Faz 1 (Köprü) | **TAMAM** | `test_kopru.py`: 59/59 offline, 72/72 canlı PASS; kullanıcı `sage` seçti |
+| Faz 0 & Faz 1 (Köprü) | **TAMAM** | `test_kopru.py --offline`: 101/101 PASS (7 Aralık); kullanıcı `sage` seçti |
 | Faz 2 (İskelet & yüzler) | **KISMEN DOĞRULANDI** | Derlendi, yüklendi, seri komutlarla tüm yüzler + bulanık mantık doğrulandı; fiziksel dokunma/sallama/Buton 2 kullanıcının elinde kontrol edilmeli |
 | Faz 3 (Wi-Fi + `/sor`) | **TAMAM** | `192.168.137.1` ile canlı `/ping` 24 ms ve `/sor` doğrulandı |
-| Faz 4 (Bas-konuş mikrofon) | **ÇALIŞIYOR, İNCE AYAR KALDI** | Canlı `/ask` 3 kez doğru duydu; 10 soruluk doğruluk testi + `≤ 4 sn` gecikme hedefi kaldı |
+| Faz 4 (Bas-konuş mikrofon) | **ÇALIŞIYOR** | Canlı `/ask` duyuyor. İlk ses hedefi bitti (bölüm 7, madde 3). T8'in 10 soruluk doğruluğu sürüyor |
 | Faz 5 (Çevrimdışı `phrases.h`) | **TAMAM** | 7 Aralık: `sage` sesiyle yeniden üretildi, yüklendi; açılış + `/cevrimdisi` ile `/sor` seri testte çaldı |
-| Faz 6 (Cila & demo) | **BEKLİYOR** | Hotspot doküman güncellemesi + gecikme iyileştirme + T1–T15 + 30 dk test |
+| Faz 6 (Cila & demo) | **KISMEN** | Belgeler ve gecikme TAMAM (7 Aralık). T1, T7, T11, T13, T14 geçti; kalan kabul testleri sürüyor |
 
-**T1–T15 özeti:**
-- Otomatik doğrulananlar: T7 (`/sor`), T11 (çevrimdışı mod seri test), T13 (günlük sınır `429`), T14 (anahtar sızıntısı yok).
-- Kalan / elle doğrulanacaklar: T1 (açılış), T2–T4 (dokunma/sallama), T5 (Buton 2 MOD ekranı), T6 (uyku/uyanma), T8 (10 sesli soru ve ≤ 4 sn), T9 (0,2 sn kısa basma), T10 (7 sn basılı tutma), T12 (Wi-Fi'siz açılış), T15 (30 dk dayanıklılık).
+**T1–T15 özeti (7 Aralık):**
+- Geçenler: T1 (açılış), T7 (`/sor`), T11 (çevrimdışı), T13 (`PITIRCIK_GUNLUK_SINIR=2` → 429, robot çevrimdışı cümleyi söyledi), T14 (anahtar sızıntısı yok).
+- Sürenler: T2–T6 (dokunma, sallama, Buton 2, uyku), T8 (10 sesli soru), T9 (0,2 sn), T10 (7 sn), T12 (Wi-Fi'siz açılış), T15 (30 dk).
 
 ---
 
@@ -137,12 +140,14 @@ Bu belge, Bartın Üniversitesi **BTS421** dersi için geliştirilen **Pıtırc�
 
 1. ~~Ses onayı~~ **TAMAM (7 Aralık):** Kullanıcı canlı `/sor` cevabını dinledi: "net ve hoş". `sage` + mevcut DSP + `/ses 85` referans sestir; sormadan değiştirme.
 2. ~~`phrases.h`'i `sage` sesiyle yeniden üret~~ **TAMAM (7 Aralık):** `pitircik_cumleler.py` artık `speed=TTS_HIZ` kullanıyor ve köprünün `postprocess_pcm16k` işlemini aynen uyguluyor (tepe ≈ −3,4 dBFS = köprü sesi × `/ses 85`).
-3. **Gecikmeyi ≤ 4 sn hedefine çek (Faz 6.1):**
-   - Şu an canlı `/ask` **4,9–6,7 sn** sürüyor (`STT 0,8–2,1 sn | LLM 1,4–2,8 sn | TTS 1,5–2,2 sn`).
-   - Hızlandırma adayları: `STT_MODELLER` içinde `gpt-4o-mini-transcribe` vs `gpt-transcribe` hızını ölçmek; `LLM` çıkış/talimat kısalığını ve `reasoning_effort` ayarını kontrol etmek; kullanıcının onayını almadan model maliyetini artırmamak.
-4. **Belgeleri güncelle (`README_TAKIM.md` & `DEMO_SENARYOSU.md`):**
-   - Sunumda/demoda **Windows Mobil Etkin Nokta (`192.168.137.1`)** yöntemini, `araclar\wifi_ayarla.bat`, `araclar\sesleri_dinle.bat`, `/tx` ve `/proto` komutlarını belgelere ekle (eski belgeler yalnızca telefon hotspot'unu anlatıyor).
-5. **Kabul testleri (T1–T15) + 30 dk dayanıklılık testi:**
-   - T8 için 10 sesli sorudan ≥ 8 doğru `duyulan` ve gerekirse `/mik <8-20>` ayarı.
-   - T1–T6, T9, T10, T12, T14 (son sızıntı taraması) ve T15 (30 dk boyunca 2 dk'da bir soru + `/durum` heap/PSRAM takibi).
+3. ~~Gecikmeyi ≤ 4 sn hedefine çek (Faz 6.1)~~ **TAMAM (7 Aralık):**
+   - Parçalı ses: `X-Parcali: 1` → LLM bitince JSON (`pcm_bytes: -1`). `GET /audio/<id>?p=n` n. cümle hazır olana kadar bekler; `X-Devam: 1/0`. Firmware cümle cümle çalar.
+   - `reasoning_effort` `none`. Cümleler paralel TTS. Kısa ilk parça: `ILK_PARCA_MIN_KR=6`.
+   - Yavaş çağrıya kopya istek: `TTS_YEDEK_*`, `STT_YEDEK_SN=3`, `LLM_YEDEK_SN=4`. 22 sn'lik LLM takılması artık çevrimdışı cümleyle bitmiyor.
+   - LLM akışı ölçüldü; değmez (ilk token 1,2–1,8 sn). `gpt-5.4-nano` yalnızca ~0,3 sn hızlı, cevaplar kötü → `gpt-6-luna` kalır.
+   - Sonuç: buton bırakılınca ilk ses OpenAI normalken ~3 sn, yavaşken 5–7 sn (7 Aralık akşamı çok yavaştı, bir kez 14 sn).
+4. ~~Belgeleri güncelle (`README_TAKIM.md` & `DEMO_SENARYOSU.md`)~~ **TAMAM (7 Aralık):** Mobil Etkin Nokta `192.168.137.1`, `wifi_ayarla.bat`, `sesleri_dinle.bat`, `/tx`, `/proto`, `/ses 85`, amfi kablosu arızası, parçalı ses.
+5. **Kabul testleri (T1–T15) + 30 dk dayanıklılık — sürüyor:**
+   - 7 Aralık geçenler: T1, T7, T11, T13, T14. T13: `PITIRCIK_GUNLUK_SINIR=2` ile robot 429 aldı ve çevrimdışı cümleyi söyledi.
+   - Kalan: T2–T6, T8 (≥ 8/10 doğru `duyulan`, gerekirse `/mik <8-20>`), T9, T10, T12, T15 (2 dk'da bir soru + `/durum` heap/PSRAM).
 6. **Faz 7 (Telegram kumandası — isteğe bağlı):** Yalnızca tüm fazlar biterse ve kullanıcı isterse sorup başla.
