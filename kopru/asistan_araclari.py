@@ -11,6 +11,7 @@ import json
 import math
 import os
 import re
+import secrets
 import tempfile
 import threading
 import time
@@ -163,6 +164,17 @@ ARAC_SEMALARI = [
           {"deger": _sayi("Çevrilecek sayı."),
            "kaynak": _yazi("Kaynak birim (cm, inç, kg, F, km/sa...)."),
            "hedef": _yazi("Hedef birim.")}),
+    _sema("zar_at",
+          "1 ile 3 zar atar (gerçek rastgele). Sonucu kendi cümlenle söyle; sayıları uydurma.",
+          {"adet": _tam_veya_yok("Zar adedi, 1-3. Null ise 1 zar.")}),
+    _sema("yazi_tura",
+          "Yazı tura atar (gerçek rastgele). Sonuç yazi ya da tura. Sonucu kendi cümlenle söyle.",
+          {}),
+    _sema("tas_kagit_makas",
+          "Taş kağıt makas. Robot seçimini rastgele yapar. Sonuç kazandin, kaybettin ya da berabere. "
+          "Sonucu kendi cümlenle söyle.",
+          {"oyuncu": {"type": "string", "enum": ["tas", "kagit", "makas"],
+                      "description": "Kullanıcının seçimi."}}),
 ]
 
 _ARAC_ADLARI = {s["function"]["name"] for s in ARAC_SEMALARI}
@@ -964,6 +976,50 @@ def _birim_cevir(arg, _baglam):
 
 
 # --------------------------------------------------------------------------
+# Oyunlar (secrets: laptopla gerçek rastgele; model sayıyı uydurmasın)
+# --------------------------------------------------------------------------
+_TKM = ("tas", "kagit", "makas")
+# Anahtar, değeri yener.
+_TKM_YENER = {"tas": "makas", "kagit": "tas", "makas": "kagit"}
+
+
+def _zar_at(arg, _baglam):
+    ham = arg.get("adet")
+    if ham is None:
+        adet = 1
+    elif isinstance(ham, bool) or not isinstance(ham, int):
+        return _hata("Zar adedi tam sayı olmalı.")
+    else:
+        adet, hata = _tam_sayi(ham, 1, 3, "Zar adedi")
+        if hata:
+            return _hata(hata)
+    sonuclar = [secrets.randbelow(6) + 1 for _ in range(adet)]
+    return {"sonuclar": sonuclar, "toplam": sum(sonuclar)}, [{"tur": "zar", "sonuclar": list(sonuclar)}]
+
+
+def _yazi_tura(_arg, _baglam):
+    sonuc = secrets.choice(("yazi", "tura"))
+    return {"sonuc": sonuc}, [{"tur": "yazitura", "sonuc": sonuc}]
+
+
+def _tas_kagit_makas(arg, _baglam):
+    oyuncu = arg.get("oyuncu")
+    if oyuncu not in _TKM:
+        return _hata("Seçim tas, kagit ya da makas olmalı.")
+    robot = secrets.choice(_TKM)
+    if robot == oyuncu:
+        sonuc = "berabere"
+    elif _TKM_YENER[oyuncu] == robot:
+        sonuc = "kazandin"
+    else:
+        sonuc = "kaybettin"
+    return (
+        {"robot": robot, "oyuncu": oyuncu, "sonuc": sonuc},
+        [{"tur": "tkm", "robot": robot, "oyuncu": oyuncu, "sonuc": sonuc}],
+    )
+
+
+# --------------------------------------------------------------------------
 # Dağıtıcı
 # --------------------------------------------------------------------------
 _ARAC_FN = {
@@ -980,6 +1036,9 @@ _ARAC_FN = {
     "birim_cevir": _birim_cevir,
     "vikipedi_ara": _vikipedi_ara,
     "haber_ara": _haber_ara,
+    "zar_at": _zar_at,
+    "yazi_tura": _yazi_tura,
+    "tas_kagit_makas": _tas_kagit_makas,
 }
 
 
