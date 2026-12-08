@@ -56,11 +56,37 @@ _WMO = {
     95: "gök gürültülü sağanak", 96: "dolu ile fırtına", 99: "şiddetli dolu ile fırtına",
 }
 
+# Her anahtar 3 kısa cümle. Eylem kurulurken secrets.choice ile biri seçilir (firmware dizgi bekler).
 POMODORO_METINLERI = {
-    "mola": "Çalışma bitti, biraz mola ver.",
-    "calisma": "Mola bitti, hadi devam edelim.",
-    "bitti": "Turlar bitti, aferin, dinlenmeyi hak ettin.",
+    "mola": (
+        "Çalışma bitti, biraz mola ver.",
+        "Tur bitti, kısa bir mola iyi gelir.",
+        "Aferin, şimdi biraz nefeslen.",
+    ),
+    "calisma": (
+        "Mola bitti, hadi devam edelim.",
+        "Mola doldu, kaldığın yerden devam.",
+        "Hazırsan yeni tura geçelim.",
+    ),
+    "bitti": (
+        "Turlar bitti, aferin, dinlenmeyi hak ettin.",
+        "Pomodoro bitti, çok iyi çalıştın.",
+        "Hepsi tamam, şimdi rahatça dinlen.",
+    ),
 }
+
+_ZAMAN_KALIP = (
+    "{ad} için kurduğun süre doldu!",
+    "{ad} hazır, süre doldu!",
+    "Ding dong, {ad} süren bitti!",
+)
+_ZAMAN_BOS = (
+    "Ding dong, süre doldu!",
+    "Süre doldu, bak bakalım!",
+    "Zaman doldu, hazır mısın?",
+)
+_WIKI_OZET_TAVAN = 600
+_MADDE_BENZERLIK = 0.8
 
 _HESAP_FN = {"sqrt", "sin", "cos", "tan", "log", "ln", "abs", "round"}
 _HESAP_AD = {"pi", "e"}
@@ -305,7 +331,7 @@ def _vikipedi_ara(arg, _baglam):
             baslik = str(bulunan[0]["title"])
             ozet = _http_json(_WIKI_OZET_URL.format(dil=dil, baslik=quote(baslik.replace(" ", "_"), safe="")),
                               ayarlar.ARAMA_ZAMAN_ASIMI) or {}
-            metin = _kisa(ozet.get("extract"), 900)
+            metin = _kisa(ozet.get("extract"), _WIKI_OZET_TAVAN)
             if not metin:
                 continue
             sonuc = {"kaynak": f"Vikipedi ({dil})", "baslik": str(ozet.get("title") or baslik), "ozet": metin,
@@ -480,13 +506,23 @@ def _hava_durumu(arg, _baglam):
 # --------------------------------------------------------------------------
 # Sayaç eylemleri (robot uygular)
 # --------------------------------------------------------------------------
-def _zamanlayici_metin(etiket):
+def _etiket_ad(etiket):
+    """İlk harfi Türkçe büyütür (i -> İ, ı -> I)."""
+    ilk = {"i": "İ", "ı": "I"}.get(etiket[0], etiket[0].upper())
+    return f"{ilk}{etiket[1:]}"
+
+
+def zamanlayici_metin_secenekleri(etiket):
+    """Zamanlayıcı bitiş cümleleri. Boş etiket için de 3 kısa varyant."""
     etiket = _kisa(etiket, 80)
     if not etiket:
-        return "Ding dong, süre doldu!"
-    # "çay" -> "Çay" (Türkçe büyük harf: i -> İ, ı -> I)
-    ilk = {"i": "İ", "ı": "I"}.get(etiket[0], etiket[0].upper())
-    return f"{ilk}{etiket[1:]} için kurduğun süre doldu!"
+        return _ZAMAN_BOS
+    ad = _etiket_ad(etiket)
+    return tuple(kalip.format(ad=ad) for kalip in _ZAMAN_KALIP)
+
+
+def _zamanlayici_metin(etiket):
+    return secrets.choice(zamanlayici_metin_secenekleri(etiket))
 
 
 def _zamanlayici_kur(arg, baglam):
@@ -522,7 +558,7 @@ def _pomodoro_baslat(arg, baglam):
         "calisma_sn": calisma,
         "mola_sn": mola,
         "tur_sayisi": tur,
-        "metinler": dict(POMODORO_METINLERI),
+        "metinler": {anahtar: secrets.choice(secenekler) for anahtar, secenekler in POMODORO_METINLERI.items()},
     }
     return {"tamam": True, "calisma_sn": calisma, "mola_sn": mola, "tur_sayisi": tur}, [eylem]
 
@@ -599,55 +635,54 @@ def _metin_norm(metin):
     return _birim_norm(metin).replace(" ", "")
 
 
-def _yakin_mi(a, b):
-    """Kısa yazım hatası. Uzaksa False."""
+def _duzenleme(a, b):
+    """Düzenleme mesafesi. Listeler en fazla YAPILACAK_MAX."""
     if a == b:
-        return True
-    if not a or not b or abs(len(a) - len(b)) > 2:
-        return False
-    # Klasik düzenleme mesafesi; listeler en fazla YAPILACAK_MAX.
+        return 0
+    if not a:
+        return len(b)
+    if not b:
+        return len(a)
     once = list(range(len(b) + 1))
     for i, ca in enumerate(a, 1):
         simdi = [i]
         for j, cb in enumerate(b, 1):
-            ekle = simdi[j - 1] + 1
-            sil = once[j] + 1
-            degis = once[j - 1] + (ca != cb)
-            simdi.append(min(ekle, sil, degis))
+            simdi.append(min(simdi[j - 1] + 1, once[j] + 1, once[j - 1] + (ca != cb)))
         once = simdi
-    tavan = 1 if max(len(a), len(b)) <= 5 else 2
-    return once[-1] <= tavan
+    return once[-1]
+
+
+def _benzerlik(a, b):
+    if a == b:
+        return 1.0
+    if not a or not b:
+        return 0.0
+    return 1.0 - _duzenleme(a, b) / max(len(a), len(b))
 
 
 def _madde_bul(maddeler, sorgu):
-    """Numara (1'den), tam metin, alt dizgi veya yakın yazım. Bulunamazsa None."""
+    """(indeks, hata). Tam numara, tam (normalize) metin, ya da tek aday (benzerlik >= 0.8).
+    İki veya daha fazla yakın aday: hata metni onları listeler, indeks None."""
     sorgu = str(sorgu or "").strip()
     if re.fullmatch(r"\d+", sorgu):
         n = int(sorgu)
         if 1 <= n <= len(maddeler):
-            return n - 1
-        return None
+            return n - 1, None
+        return None, None
     hedef = _metin_norm(sorgu)
     if not hedef:
-        return None
+        return None, None
     normlar = [_metin_norm(m["metin"]) for m in maddeler]
     for i, nrm in enumerate(normlar):
         if nrm == hedef:
-            return i
-    aday = [i for i, nrm in enumerate(normlar) if hedef in nrm or nrm in hedef]
-    if len(aday) == 1:
-        return aday[0]
-    if len(aday) > 1:
-        return min(aday, key=lambda i: (abs(len(normlar[i]) - len(hedef)), i))
-    kelimeler = [k for k in _birim_norm(sorgu).split() if k]
-    if kelimeler:
-        aday = [i for i, nrm in enumerate(normlar) if all(k in nrm for k in kelimeler)]
-        if len(aday) == 1:
-            return aday[0]
-    yakin = [i for i, nrm in enumerate(normlar) if _yakin_mi(hedef, nrm)]
+            return i, None
+    yakin = [i for i, nrm in enumerate(normlar) if _benzerlik(hedef, nrm) >= _MADDE_BENZERLIK]
     if len(yakin) == 1:
-        return yakin[0]
-    return None
+        return yakin[0], None
+    if len(yakin) >= 2:
+        adlar = "; ".join(str(maddeler[i]["metin"]) for i in yakin)
+        return None, f"Birden fazla madde uyuyor: {adlar}. Hangisini diyorsun?"
+    return None, None
 
 
 def _yapilacak_ekle(arg, _baglam):
@@ -671,7 +706,9 @@ def _yapilacaklari_listele(_arg, _baglam):
 def _yapilacak_tamamla(arg, _baglam):
     with _yapilacak_kilit:
         maddeler = _yapilacak_oku()
-        indeks = _madde_bul(maddeler, arg.get("madde"))
+        indeks, belirsiz = _madde_bul(maddeler, arg.get("madde"))
+        if belirsiz:
+            return _hata(belirsiz)
         if indeks is None:
             return _hata("Madde bulunamadı.")
         silinen = maddeler.pop(indeks)
