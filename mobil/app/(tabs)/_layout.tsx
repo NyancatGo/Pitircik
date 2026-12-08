@@ -1,17 +1,19 @@
 import { SymbolView } from 'expo-symbols';
 import { Tabs } from 'expo-router';
+import { Platform } from 'react-native';
 
-import { renkler } from '@/src/tema/renkler';
+import { useTema } from '@/src/tema/useTema';
 
 export default function TabLayout() {
-  const tema = renkler.koyu;
+  const tema = useTema();
   return (
     <Tabs
       screenOptions={{
         headerShown: false,
         tabBarActiveTintColor: tema.vurgu,
         tabBarInactiveTintColor: tema.ikincilMetin,
-        tabBarStyle: { backgroundColor: tema.yuzey, borderTopColor: tema.kenar },
+        tabBarStyle: { backgroundColor: tema.yuzey, borderTopColor: tema.kenar, height: Platform.OS === 'ios' ? 86 : 68, paddingBottom: Platform.OS === 'ios' ? 24 : 8, paddingTop: 6 },
+        tabBarLabelStyle: { fontSize: 11 },
       }}>
       <Tabs.Screen
         name="index"

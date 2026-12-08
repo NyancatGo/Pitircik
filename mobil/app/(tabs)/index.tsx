@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
 
 import { useBaglanti } from '@/src/baglanti/BaglantiContext';
@@ -8,13 +9,18 @@ import RobotYuzu from '@/src/components/RobotYuzu';
 import { Kart, Rozet, Tus } from '@/src/components/Ortak';
 import { sayacKalanSaniye, sayacYazisi } from '@/src/veri/ornek';
 import { durumYazisi } from '@/src/types/robot';
+import { hataYazisi } from '@/src/api/istemci';
 import { renkler } from '@/src/tema/renkler';
+import { useTema } from '@/src/tema/useTema';
 
 export default function AnaEkran() {
-  const { durum, baglanti, ornekMod, hata, ornekDegistir, ornekSec, yenile } = useBaglanti();
+  const { durum, baglanti, ornekMod, hata, ornekDegistir, ornekSec, yenile, soyleGonder, komutGonder, api } = useBaglanti();
   const [gecen, setGecen] = useState(0);
-  const koyu = true;
-  const tema = renkler[koyu ? 'koyu' : 'acik'];
+  const [hizliMesaj, setHizliMesaj] = useState<string | null>(null);
+  const [hizliHata, setHizliHata] = useState<string | null>(null);
+  const tema = useTema();
+  const koyu = tema === renkler.koyu;
+  const insets = useSafeAreaInsets();
   const robot = durum?.robot;
   const kopru = durum?.kopru;
 
@@ -23,8 +29,19 @@ export default function AnaEkran() {
     return () => clearInterval(zaman);
   }, []);
 
+  async function hizliEylem(islem: () => Promise<unknown>, mesaj: string) {
+    setHizliHata(null);
+    setHizliMesaj(null);
+    try {
+      await islem();
+      setHizliMesaj(mesaj);
+    } catch (e) {
+      setHizliHata(hataYazisi(e));
+    }
+  }
+
   return (
-    <ScrollView style={[styles.ekran, { backgroundColor: tema.zemin }]} contentContainerStyle={styles.icerik}>
+    <ScrollView style={[styles.ekran, { backgroundColor: tema.zemin }]} contentContainerStyle={[styles.icerik, { paddingTop: insets.top + 16, paddingBottom: insets.bottom + 30 }]}>
       <View style={styles.ust}>
         <View>
           <Text style={[styles.kucukBaslik, { color: tema.vurgu }]}>PITIRCIK</Text>
@@ -43,7 +60,13 @@ export default function AnaEkran() {
 
       <RobotYuzu durum={robot?.durum} cevrimici={Boolean(robot?.cevrimici)} koyu={koyu} />
       <Text style={[styles.durumYazisi, { color: tema.metin }]}>{robot ? durumYazisi(robot) : 'Bağlantı bekleniyor…'}</Text>
-      {hata ? <Text style={[styles.hata, { color: tema.hata }]}>{hata}</Text> : null}
+      {hata ? (
+        <Kart tema={tema}>
+          <Text style={[styles.hata, { color: tema.hata }]}>{hata}</Text>
+          <Text style={[styles.aciklama, { color: tema.ikincilMetin }]}>Telefonun laptopun etkin noktasına bağlı mı? Köprünün açık olduğundan emin ol.</Text>
+          <Tus ad="Tekrar dene" tema={tema} ikincil onPress={yenile} />
+        </Kart>
+      ) : null}
 
       {!baglanti && !ornekMod ? (
         <Kart tema={tema}>
@@ -55,6 +78,24 @@ export default function AnaEkran() {
           </View>
         </Kart>
       ) : null}
+
+      <Kart tema={tema}>
+        <Text style={[styles.kartBaslik, { color: tema.metin }]}>Hızlı eylemler</Text>
+        <View style={styles.ikiTus}>
+          <View style={styles.esnek}><Tus ad="Soru sor" tema={tema} onPress={() => router.push('/sohbet')} /></View>
+          <View style={styles.esnek}><Tus ad="Merhaba söylet" tema={tema} ikincil onPress={() => hizliEylem(() => soyleGonder('Merhaba, ben Pıtırcık!'), 'Pıtırcık konuşmaya başladı.')} /></View>
+        </View>
+        <View style={styles.ikiTus}>
+          <View style={styles.esnek}><Tus ad="Zar at" tema={tema} ikincil onPress={() => hizliEylem(async () => { if (api && !ornekMod) await api.oyun({ tur: 'zar', adet: 2 }); }, 'Zarlar atıldı.')} /></View>
+          <View style={styles.esnek}><Tus ad="Yazı-tura" tema={tema} ikincil onPress={() => hizliEylem(async () => { if (api && !ornekMod) await api.oyun({ tur: 'yazitura' }); }, 'Yazı-tura atıldı.')} /></View>
+        </View>
+        <View style={styles.ikiTus}>
+          <View style={styles.esnek}><Tus ad="Taş-kâğıt-makas" tema={tema} ikincil onPress={() => hizliEylem(async () => { if (api && !ornekMod) await api.oyun({ tur: 'tkm', oyuncu: 'tas' }); }, 'Oyun başlatıldı.')} /></View>
+          <View style={styles.esnek}><Tus ad="Nefes" tema={tema} ikincil onPress={() => hizliEylem(() => komutGonder('nefes'), 'Nefes egzersizi başladı.')} /></View>
+        </View>
+        {hizliMesaj ? <Text style={[styles.aciklama, { color: tema.basari }]}>{hizliMesaj}</Text> : null}
+        {hizliHata ? <Text style={[styles.hata, { color: tema.hata }]}>{hizliHata}</Text> : null}
+      </Kart>
 
       <View style={styles.halkalar}>
         <Halka ad="Mutluluk" deger={robot?.m ?? 0} renk={tema.vurgu} tema={tema} />

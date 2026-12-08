@@ -1,12 +1,12 @@
 import { useState } from 'react';
 import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { router } from 'expo-router';
-
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useBaglanti } from '@/src/baglanti/BaglantiContext';
 import { adresiNormalizeEt } from '@/src/api/istasyon';
 import { hataYazisi } from '@/src/api/istemci';
 import { Kart, Tus } from '@/src/components/Ortak';
-import { renkler } from '@/src/tema/renkler';
+import { useTema } from '@/src/tema/useTema';
 
 export default function BaglantiEkrani() {
   const { baglanti, ornekMod, eslestir, baglantiyiKes, ornekSec, yenile } = useBaglanti();
@@ -14,7 +14,8 @@ export default function BaglantiEkrani() {
   const [anahtar, setAnahtar] = useState(baglanti?.anahtar ?? '');
   const [hata, setHata] = useState<string | null>(null);
   const [calisiyor, setCalisiyor] = useState(false);
-  const tema = renkler.koyu;
+  const tema = useTema();
+  const insets = useSafeAreaInsets();
 
   async function elleEslestir() {
     setCalisiyor(true);
@@ -30,7 +31,7 @@ export default function BaglantiEkrani() {
 
   return (
     <KeyboardAvoidingView style={styles.esnek} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-      <ScrollView style={[styles.ekran, { backgroundColor: tema.zemin }]} contentContainerStyle={styles.icerik} keyboardShouldPersistTaps="handled">
+      <ScrollView style={[styles.ekran, { backgroundColor: tema.zemin }]} contentContainerStyle={[styles.icerik, { paddingTop: insets.top + 16, paddingBottom: insets.bottom + 30 }]} keyboardShouldPersistTaps="handled">
         <Text style={[styles.kucukBaslik, { color: tema.vurgu }]}>BAĞLANTI</Text>
         <Text style={[styles.baslik, { color: tema.metin }]}>Pıtırcık’la eşleş</Text>
         <Text style={[styles.aciklama, { color: tema.ikincilMetin }]}>Köprü adresi ve eşleştirme anahtarı yalnızca telefonunda şifreli olarak saklanır.</Text>

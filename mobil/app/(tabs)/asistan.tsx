@@ -2,9 +2,11 @@ import { useEffect, useState } from 'react';
 import { Alert, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import { useBaglanti } from '@/src/baglanti/BaglantiContext';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { hataYazisi } from '@/src/api/istemci';
 import { Kart, Tus } from '@/src/components/Ortak';
-import { renkler } from '@/src/tema/renkler';
+import { useTema } from '@/src/tema/useTema';
+import type { Tema } from '@/src/tema/renkler';
 import { sayacKalanSaniye, sayacYazisi } from '@/src/veri/ornek';
 
 export default function AsistanEkrani() {
@@ -20,7 +22,8 @@ export default function AsistanEkrani() {
   const [bilgi, setBilgi] = useState<string | null>(null);
   const [calisiyor, setCalisiyor] = useState(false);
   const [gecen, setGecen] = useState(0);
-  const tema = renkler.koyu;
+  const insets = useSafeAreaInsets();
+  const tema = useTema();
   const robot = durum?.robot;
 
   useEffect(() => {
@@ -70,7 +73,7 @@ export default function AsistanEkrani() {
   }
 
   return (
-    <ScrollView style={[styles.ekran, { backgroundColor: tema.zemin }]} contentContainerStyle={styles.icerik} keyboardShouldPersistTaps="handled">
+    <ScrollView style={[styles.ekran, { backgroundColor: tema.zemin }]} contentContainerStyle={[styles.icerik, { paddingTop: insets.top + 16, paddingBottom: insets.bottom + 30 }]} keyboardShouldPersistTaps="handled">
       <Text style={[styles.kucukBaslik, { color: tema.vurgu }]}>ASİSTAN</Text>
       <Text style={[styles.baslik, { color: tema.metin }]}>Birlikte planlayalım</Text>
       {hata ? <Text style={[styles.hata, { color: tema.hata }]}>{hata}</Text> : null}
@@ -169,7 +172,7 @@ export default function AsistanEkrani() {
 
 function Girdi({ ad, deger, onChange, tema, metin = false }: {
   ad: string; deger: string; onChange: (metin: string) => void;
-  tema: typeof renkler.koyu; metin?: boolean;
+  tema: Tema; metin?: boolean;
 }) {
   return (
     <View style={styles.girdiKart}>
