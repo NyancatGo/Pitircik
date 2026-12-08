@@ -1250,7 +1250,7 @@ def arac_testleri(c, gecici):
 
         print("\n== sayaç eylemleri ==")
         r, e = A.arac_calistir("zamanlayici_kur", {"dakika": 5, "etiket": "çay"}, {"sayaclar": [{}, {}, {}]})
-        kontrol("zamanlayıcı eylemi", e == [{"tur": "zamanlayici", "sn": 300, "metin": "çay için süre doldu."}], str(e))
+        kontrol("zamanlayıcı eylemi", e == [{"tur": "zamanlayici", "sn": 300, "metin": "Çay için kurduğun süre doldu!"}], str(e))
         r, e = A.arac_calistir("zamanlayici_kur", {"dakika": 1.5, "etiket": "ders"}, {})
         kontrol("1.5 dk = 90 sn", e and e[0]["sn"] == 90, str(e))
         r, e = A.arac_calistir("zamanlayici_kur", {"dakika": 0, "etiket": "x"}, {})
@@ -1315,7 +1315,7 @@ def arac_testleri(c, gecici):
             r = c.post("/ask_text", json={"soru": "Sayaclari kur"}, headers={"X-Oturum": "aracmem1"})
         j = r.get_json() or {}
         beklenen = [
-            {"tur": "zamanlayici", "sn": 300, "metin": "çay için süre doldu."},
+            {"tur": "zamanlayici", "sn": 300, "metin": "Çay için kurduğun süre doldu!"},
             {"tur": "pomodoro", "calisma_sn": 1500, "mola_sn": 300, "tur_sayisi": 4,
              "metinler": dict(A.POMODORO_METINLERI)},
             {"tur": "hatirlatma", "sn": 600, "metin": "Hatırlatma: ilaç"},

@@ -348,8 +348,10 @@ def _hava_durumu(arg, _baglam):
 def _zamanlayici_metin(etiket):
     etiket = _kisa(etiket, 80)
     if not etiket:
-        return "Süre doldu."
-    return f"{etiket} için süre doldu."
+        return "Ding dong, süre doldu!"
+    # "çay" -> "Çay" (Türkçe büyük harf: i -> İ, ı -> I)
+    ilk = {"i": "İ", "ı": "I"}.get(etiket[0], etiket[0].upper())
+    return f"{ilk}{etiket[1:]} için kurduğun süre doldu!"
 
 
 def _zamanlayici_kur(arg, baglam):
