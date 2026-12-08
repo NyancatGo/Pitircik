@@ -1,29 +1,32 @@
-# Pıtırcık — Demo Senaryosu (5–6 dakika)
+# Pıtırcık — Demo Senaryosu (6–7 dakika)
 
 Her adımın yanında konuşmacı için tek cümlelik açıklama var.
 
-**Hazırlık (demodan önce):** laptopta Mobil Etkin Nokta açık (2,4 GHz) · `kopru_baslat.bat` çalışıyor (`OPENAI_API_KEY: VAR`) · robotta `/durum` → `WiFi=OK Kopru=OK openai=var`, `ses=85` · amfi USB'si takılı ve bir deneme sorusunda ses duyuldu · seri monitör açık (ateşlenen kuralları göstermek için).
+**Hazırlık (demodan önce):** laptopta Mobil Etkin Nokta açık (2,4 GHz, güç tasarrufu kapalı) · laptopun interneti sağlam (tercihen kablo ya da telefondan USB) · `kopru_baslat.bat` çalışıyor (`OPENAI_API_KEY: VAR`) · robotta `/durum` → `WiFi=OK Kopru=OK openai=var`, `ses=85` · amfi USB'si takılı ve bir deneme sorusunda ses duyuldu · `/unut` (hafıza temiz başlasın) · seri monitör açık (ateşlenen kuralları göstermek için).
 
 | # | Süre | Ne yapıyorsun | Konuşmacı cümlesi |
 |---|---|---|---|
-| 1 | 0:00 | Kartı aç (önce amfi USB'si, sonra kart). Ekranda öz-test, ardından "Merhaba, ben Pıtırcık!" | "Açılışta kendi kendini test ediyor: ekran, sensör, bellek, Wi-Fi, köprü, mikrofon ve amfi." |
-| 2 | 0:40 | Hiçbir şey yapma, gözlerin kırpmasını göster | "Gözler OLED'de RoboEyes ile çiziliyor; yüzü ruh hâli belirliyor." |
-| 3 | 1:00 | Dokunma sensörüne dokun → HAPPY + "bi-bip" | "Dokunma sensörü sevilmeyi sayıyor; sevildikçe mutluluk artıyor." |
-| 4 | 1:25 | Robotu salla → başı döner (DIZZY) + "vuuu" | "İvmeölçer sallanmayı ölçüyor; sert sallama mutluluğu düşürüyor." |
+| 1 | 0:00 | Kartı aç (önce amfi USB'si, sonra kart). Öz-test, ardından saate uygun selam ("Günaydın!" / "İyi akşamlar!") | "Açılışta kendini test ediyor; saati laptoptan öğreniyor ve saate göre selam veriyor." |
+| 2 | 0:35 | Hiçbir şey yapma: gözler kırpar, ara sıra bir şeye irkilip bakar. Robotu hafifçe yana eğ → gözler o yöne kayar | "Boşta bile canlı: göz kırpıyor, etrafa bakıyor; ivmeölçerle eğildiği yöne bakıyor." |
+| 3 | 1:00 | Dokunma sensörüne birkaç kez dokun → mutlu yüz, kalp gözler; art arda hızlı dokun → kıkırdar | "Dokunma sevilmeyi sayıyor; çok sevilince gözleri kalp oluyor, gıdıklanınca kıkırdıyor." |
+| 4 | 1:25 | Robotu salla → başı döner (DIZZY) + "vuuu"; ters çevir → şaşırır + "hop" | "Sert sallama mutluluğu düşürüyor; ters çevirince şaşırıyor." |
 | 5 | 1:50 | Buton 2'ye bas → MOD ekranı; seri monitörde kuralları göster (`/bulanik 8 0 5`) | "Bu MAT403'ün bulanık mantığı: 3 girdi, 2 çıktı, 12 kural; hangi kuralların ateşlendiği canlı görünüyor." |
-| 6 | 2:50 | Buton 1'i basılı tut: "Merhaba Pıtırcık, bugün nasılsın?" → bırak. Düşünüyor → cevap ekranda ve hoparlörde | "Ses laptop köprüsüne gidiyor; OpenAI yazıya çevirip cevaplıyor, ilk cümle hazır olunca 16 kHz çalınıyor, gerisi hâlâ üretilirken robot konuşmaya başlıyor." |
-| 7 | 3:50 | İkinci soru: "PWM nedir?" (ya da seri monitörden `/sor PWM nedir?`) | "Cevaba göre yüzü değişiyor: mutlu, üzgün ya da şaşkın." |
-| 8 | 4:40 | Seri monitörde `/cevrimdisi` yaz, bir soru daha sor | "İnternet giderse Pıtırcık susmuyor; flash'taki hazır cümlelerle çevrimdışı konuşuyor." |
-| 9 | 5:20 | `/cevrimici` yaz (isteğe bağlı) | "Bağlantı gelince yine akıllı moda dönüyor." |
-| 10 | 5:30 | Kapanış: robotu gösterip teşekkür et | "Pıtırcık, yalnız çalışan öğrenciye masada arkadaşlık eden, sevilen ve tepki veren bir robot." |
+| 6 | 2:40 | Buton 1'i basılı tut: "Merhaba Pıtırcık, bugün nasılsın?" → bırak. Düşünürken gözler bakınır, "hmm" der; konuşurken ağzı sesle oynar | "Ses köprüye gidiyor; OpenAI yazıya çevirip cevaplıyor. İlk cümle hazır olunca konuşmaya başlıyor, ağzı sesin şiddetiyle hareket ediyor." |
+| 7 | 3:30 | "Bugün Bartın'da hava nasıl?" | "Gerçek araç kullanıyor: hava servisinden canlı veri alıyor; yüzü de havaya göre değişiyor." |
+| 8 | 4:00 | "1 dakikalık çay zamanlayıcısı kur." → (1 dk sonra) chime + "Çay için kurduğun süre doldu!" · İsteğe bağlı: "25 dakikalık Pomodoro başlat", "Ne kadar kaldı?" | "Ders çalışma asistanı: zamanlayıcı, Pomodoro ve hatırlatıcıları robotun kendisi sayıyor." |
+| 9 | 4:40 | "Peki az önce ne sordum?" | "Konuşma hafızası var: robot açıkken son 10 soru-cevabı hatırlıyor." |
+| 10 | 5:10 | Seri monitörde `/cevrimdisi` yaz, bir soru daha sor | "İnternet giderse Pıtırcık susmuyor; flash'taki hazır cümlelerle çevrimdışı konuşuyor." |
+| 11 | 5:40 | `/cevrimici` yaz; Buton 2'ye çift tıkla → 3 nefeslik egzersiz (isteğe bağlı, 24 sn) | "Sınav öncesi sakinleşmek için gözleriyle nefes egzersizi yaptırıyor." |
+| 12 | 6:20 | Robotu yan yatır → uyur (Zzz); dikleştir → uyanır. Kapanış | "Pıtırcık, yalnız çalışan öğrenciye masada arkadaşlık eden, sevilen ve tepki veren bir robot." |
 
 ## Demo günü kontrol listesi
 
-- [ ] Mobil Etkin Nokta açık (2,4 GHz). Yedek: telefon hotspot'u, yine 2,4 GHz
+- [ ] Mobil Etkin Nokta açık (bant **2,4 GHz**, güç tasarrufu **kapalı**). Yedek: telefon hotspot'u, yine 2,4 GHz
+- [ ] Laptopun interneti sağlam (`curl -o NUL -w "%{time_total}" https://api.openai.com/v1/models` 1–2 sn altı)
 - [ ] `kopru_baslat.bat` açık, `OPENAI_API_KEY: VAR`
-- [ ] Robotta `/durum`: `WiFi=OK Kopru=OK openai=var`, `ses=85`
+- [ ] Robotta `/durum`: `WiFi=OK Kopru=OK openai=var`, **`ses=85`** (gece kısılmışsa `/ses 85`)
+- [ ] `/unut` ile hafıza temiz; açık sayaç yok (`/sayac`, gerekirse `/sayac iptal`)
 - [ ] Amfi USB kablosu takılı; bir deneme sorusunda ses duyuldu
-- [ ] İstersen telefondan `http://192.168.137.1:5000/ping` açılıyor (telefon, laptopun etkin noktasına bağlı; Güvenlik Duvarı izni)
 - [ ] `/cevrimdisi` denendi, `/cevrimici` ile geri dönüldü
 - [ ] Yedek plan hazır: sorun çıkarsa `/cevrimdisi` ile devam
 - [ ] Anahtar sohbette/ekranda/ekran görüntüsünde görünmüyor

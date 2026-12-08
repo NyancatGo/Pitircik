@@ -7,8 +7,13 @@ Pıtırcık, masada duran sesli yapay zekâ robotudur (BTS421). Bu kılavuz yaz�
 - **Mimari:** ESP32-S3 (gözler, sensörler, bulanık mantık, ses kaydı ve çalma) + laptop köprüsü (OpenAI: ses→yazı, cevap, yazı→ses). Köprü ESP32'yi API anahtarından ve ağır işten kurtarır; **anahtar laptopta, Windows ortam değişkeninde kalır.**
 - **Neden 16 kHz?** Amfi ve mikrofon zinciri 16 kHz'de; OpenAI TTS 24 kHz verir, köprü 16 kHz'e çevirir.
 - **İnternet giderse?** Pıtırcık susmaz: flash'taki hazır cümlelerle çevrimdışı konuşur.
-- **Konuşma hafızası:** robot açıkken son 10 soru-cevabı hatırlar ("Peki bunu nerede kullanırım?" gibi devam soruları çalışır). Robot her açılışta yeni bir oturum kimliği üretir; kapanıp açılınca ya da `/unut` yazılınca hafıza sıfırlanır. Köprü yeniden başlarsa da sıfırlanır. Ayar: `kopruyarlar.py` → `HAFIZA_TUR`.
+- **Konuşma hafızası:** robot açıkken son 10 soru-cevabı hatırlar ("Peki bunu nerede kullanırım?" gibi devam soruları çalışır). Robot her açılışta yeni bir oturum kimliği üretir; kapanıp açılınca ya da `/unut` yazılınca hafıza sıfırlanır. Köprü yeniden başlarsa da sıfırlanır. Ayar: `kopru\ayarlar.py` → `HAFIZA_TUR`.
 - **Kendini ve durumunu bilir:** tarih/saat, kendi donanımı ve sınırları (kamera yok, internette arama yok), ruh hâli ve son hisleri (az önce sevildi mi, sallandı mı, ne kadar yalnız kaldı) talimatla modele verilir. Bilmediğini uydurmaz, anlamsız ya da yanlış duyulmuş soruda tekrar sormanı ister.
+- **Asistan araçları (köprüde, ücretsiz):** hava durumu (Open-Meteo, anahtarsız; şehir söylenmezse Bartın), zamanlayıcı, Pomodoro, hatırlatıcı, yapılacaklar listesi (laptopta `kayitlar\yapilacaklar.json`, robot kapansa da kalır), hesap makinesi, birim çevirme. Model gerekince aracı çağırır, sonucu kendi cümlesiyle söyler. Örnek: "Bugün hava nasıl?", "25 dakikalık Pomodoro başlat", "10 dakika sonra su içmemi hatırlat", "Yapılacaklarıma fizik ödevini ekle", "348 çarpı 27", "5 inç kaç santim?".
+- **Sayaçlar robotta çalışır:** zamanlayıcı/Pomodoro/hatırlatma köprüden "eylem" olarak gelir, robot sayar; süre dolunca chime çalar ve cümleyi söyler (meşgulse işi bitince). "Ne kadar kaldı?" sorusu doğru cevaplanır. Buton 2 ekranında kalan süre görünür.
+- **Saat ve selam:** robot saati köprüden öğrenir; açılışta saate uygun selam verir (sabah "Günaydın", gece "biraz dinlen").
+- **Canlı yüz:** düşünürken gözler bakınır ve bir kez "hmm" der; konuşurken ekranda yazı yerine sesle açılıp kapanan bir ağız olur (`/yazi ac` ile eski yazılı ekran). Kalp gözler (çok sevilince), gıdıklanınca kıkırdama, uykudan önce esneme, uyurken Zzz, dinlerken gözlerin sese tepki vermesi, Pomodoro'da odak yüzü.
+- **Hareket ve ritüeller:** eğince gözler o yöne bakar, yan yatırınca uyur, ters çevirince şaşırır, uzun uykudan uyanınca "özledim" sevinci, boşta ara sıra irkilip bakar, Buton 2'ye çift tıklayınca nefes egzersizi, yapılacaklardan iş bitince kutlama, günün ilk dokunuşunda günün sözü. (`/hareket kapa` ile hareket özellikleri kapanır.)
 - **Cevap sesi cümle cümle gelir.** Köprü cevabı cümlelere ayırır. İlk cümle hazır olunca robot onu çalar; sonraki cümle bu arada hazırlanır, çalma bitince robot onu ister. "Merhaba!" gibi kısa bir ilk cümle tek başına çalar.
 - **Ne kadar beklenir? (7 Aralık)** OpenAI normalken ses, butonu bıraktıktan yaklaşık 3 sn sonra başlar. OpenAI yavaşsa 5–7 sn. Köprü yavaş çağrıya bir yedek istek gönderir ve önce biteni kullanır. Eskiden 22 sn takılıp çevrimdışı cümleye düşen cevap artık kısa kesilir.
 - **Bulanık mantık:** eFLL ile Mamdani + centroid; 3 girdi (sevilme, sallanma, ilgisizlik), 2 çıktı (mutluluk, enerji), 12 kural. MOD ekranında hangi kuralların ateşlendiği canlı görünür.
@@ -96,6 +101,10 @@ Bilgiler kartta saklanır (kaynak kodda yok). Wi-Fi bağlanamazsa Pıtırcık ç
 | `/uyku <sn>` | Uykuya geçme süresi (demo için `/uyku 20`) |
 | `/mik <8-20>` | Mikrofonun **en yüksek** kazancı (küçük sayı = daha yüksek tavan; varsayılan 14). Kayıt her seferinde otomatik seviyelenir: yüksek ses kırpılmaz, kısık ses en fazla +12 dB yükseltilir |
 | `/mikolc <1-6>` | Mikrofonu N saniye **sessizce** ölçer (tık sesi yok, yüz değişmez, köprüye gitmez). Tepe, kazanç, RMS ve gürültü tabanını yazar. Yalnızca robot boştayken (IDLE/HAPPY/SLEEPY) |
+| `/sayac` | Açık sayaçları listeler; `/sayac iptal` hepsini iptal eder |
+| `/hmm <ac\|kapa>` | Düşünürken "hmm" sesi |
+| `/yazi <ac\|kapa>` | Konuşurken yazılı ekran (ac) ya da ağızlı yüz (kapa, varsayılan) |
+| `/hareket <ac\|kapa\|kalibre>` | Eğme/yan yatma/ters çevirme özellikleri; `kalibre` = robot dik dururken "yukarı" yönünü yeniden öğren |
 | `/unut` | Konuşma hafızasını sıfırlar (yeni oturum kimliği). Sunumda baştan başlamak için |
 | `/yardim` | Komut listesi. `/tx` ve `/proto` çalışır ama bu listede yazmaz |
 
@@ -105,6 +114,10 @@ Bilgiler kartta saklanır (kaynak kodda yok). Wi-Fi bağlanamazsa Pıtırcık ç
 - **Dokunma sensörü:** HAPPY + "bi-bip". **Sallama:** DIZZY + "vuuu". Konuşma/düşünme sırasında ikisi de yok sayılır.
 - **Buton 2:** 4 sn MOD ekranı (mutluluk, enerji, girdiler, ateşlenen kurallar).
 - 60 sn ilgisizlik → SLEEPY (herhangi bir etkileşim uyandırır).
+- **Buton 2 çift tık:** 3 nefeslik egzersiz (4 sn al, 4 sn ver). Buton 1 ya da dokunma iptal eder.
+- **Art arda hızlı 3 dokunuş:** kıkırdar. **1 dakikada 3+ dokunuş:** kalp gözler.
+- **Eğ:** gözler o yöne bakar. **Yan yatır:** uyur; **dikleştir:** uyanır. **Ters çevir:** şaşırır + "hop".
+- Eğme yönü ters çıkarsa: `firmware\pitircik_ana\hareket.h` başındaki `HAREKET_X_ISARET` / `HAREKET_Y_ISARET` / `HAREKET_EKSEN_TAKAS` sabitleri. Robot açılırken dik durmalı (yukarı yönünü öğrenir).
 
 ## 7. Çevrimdışı cümleleri yeniden üretme (`phrases.h`)
 
