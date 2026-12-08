@@ -97,6 +97,8 @@ Bilgiler kartta saklanır (kaynak kodda yok). Wi-Fi bağlanamazsa Pıtırcık ç
 | `/kopru <ip>` | Köprü IP'si |
 | `/baglan` | Wi-Fi'ye yeniden bağlan + köprüye `/ping` |
 | `/sor <metin>` | Yazılı soru (mikrofonsuz test) |
+| `/soyle <metin>` | Metni yapay zekâya sormadan seslendirir; yalnız robot boştayken (IDLE/HAPPY) |
+| `/nefes` | Buton 2 çift tıkla aynı üç turluk nefes egzersizini başlatır; yalnız IDLE/HAPPY |
 | `/ses <0-100>` | Ses seviyesi. Onaylı değer **85**; kartta saklanır. Hiç ayarlanmadıysa yazılım 50 kullanır |
 | `/tx <5\|8\|11\|13\|15\|17\|19>` | Wi-Fi yayın gücü. **dBm**, gücün birimidir. Varsayılan 13. Bağlantı kopuyorsa canlı denemek içindir. Yazdığın 8 → 8,5 dBm, 19 → 19,5 dBm olur. Kartta saklanmaz; açılışta yine 13 |
 | `/proto <bg\|bgn>` | Wi-Fi standardı. `bg` = 802.11b ve g (eski, daha uyumlu; açılış ayarı). `bgn` = buna 802.11n eklenir (daha hızlı). Değişince robot yeniden bağlanır. Saklanmaz; açılışta yine `bg` |

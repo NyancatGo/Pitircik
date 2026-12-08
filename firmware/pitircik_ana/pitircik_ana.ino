@@ -93,6 +93,10 @@
 #define LISTEN_SAFETY_MS   9000UL
 #define TALK_SAFETY_MS     45000UL
 #define WIFI_RETRY_MS      30000UL
+#define NABIZ_MS           2000UL
+#define NABIZ_YAVAS_MS     10000UL
+#define NABIZ_ERKEN_MS     300UL
+#define QUZAK_LEN          6
 
 // Cevrimdisi mod icin ASCII hazir cumleler (phrases.h'deki sesle ayni sirada)
 static const char *OFFLINE_EKRAN[] = {
@@ -213,6 +217,11 @@ struct NetEvt {
   uint8_t  devam;        // 1: cevap soruyla bitti, butonsuz dinle (TALK_DONE)
 };
 
+// Kopru nabzindan UI'ya gelen tek seri komut satiri. Gizli ayar komutlari UI'de reddedilir.
+struct UzakCmd {
+  char text[256];
+};
+
 // Sonuc: gercek (kopru) cevap ya da cevrimdisi yedek
 struct Answer {
   bool real;
@@ -249,6 +258,7 @@ static QueueHandle_t qCmd = NULL;
 static QueueHandle_t qEvt = NULL;
 static QueueHandle_t qHmm = NULL;             // UI -> hmmTask, tek istek
 static QueueHandle_t qEylem = NULL;           // ag -> UI, doluysa birak (bekleme yok)
+static QueueHandle_t qUzak = NULL;            // ag -> UI, uygulama komut satirlari
 static SemaphoreHandle_t xTextMutex = NULL;
 static SemaphoreHandle_t xFuzzyMutex = NULL;
 static SemaphoreHandle_t xAmpMutex = NULL;    // klip boyunca; ic ice alinmaz
@@ -282,6 +292,7 @@ static volatile uint32_t gActiveReqId = 0;
 static volatile int gOfflineIdx = 0;
 
 static volatile PitircikState gState = ST_IDLE;
+static volatile uint32_t gNabizIste = 0;       // UI durum degisince erken nabiz ister (0 = yok)
 static volatile float gLastM = 50.0f, gLastE = 50.0f, gLastS = 0.0f, gLastH = 0.0f, gLastI = 0.0f;
 
 // Saat: /ping zaman (UTC epoch) + utc_fark_sn. Yerel = epoch + fark.
@@ -860,6 +871,8 @@ static void applyFaceForState(PitircikState st, float valM, float valE) {
 static void logStateTransition(PitircikState nextSt, float valM, float valE) {
   if (nextSt == ST_SLEEPY && gState != ST_SLEEPY) gUykuBasMs = millis();
   gState = nextSt;
+  gNabizIste = millis() + NABIZ_ERKEN_MS;
+  if (gNabizIste == 0) gNabizIste = 1;
   Serial.printf("[%7lu ms] Durum -> %s\r\n", (unsigned long)millis(), stateName(nextSt));
   if (gOledOk) applyFaceForState(nextSt, valM, valE);
 }
@@ -1774,6 +1787,102 @@ static bool eylemleriIsle(JsonDocument &d, bool uygula) {
   return oyun;
 }
 
+// Net gorevi bostayken durum bildirir ve uygulama komutlarini alir. OpenAI cagrisi yoktur.
+static void robotNabiz() {
+  if (WiFi.status() != WL_CONNECTED || !bridgeConfigured()) return;
+  char url[96];
+  bridgeUrl("/robot/nabiz", url, sizeof(url));
+  WiFiClient client;
+  HTTPClient http;
+  http.setReuse(false);
+  http.setConnectTimeout(800);
+  http.setTimeout(700);                 // baglanti + cevap icin yaklasik 1,5 sn ust sinir
+  if (!http.begin(client, url)) return; // HTTPClient begin basarisizsa end cagrilmaz
+
+  JsonDocument rq;
+  rq["durum"] = stateName(gState);
+  rq["m"] = gLastM;
+  rq["e"] = gLastE;
+  rq["s"] = gLastS;
+  rq["h"] = gLastH;
+  rq["i"] = gLastI;
+  rq["kurallar"] = gFiredMask;
+  float sicaklik = currentTempC();
+  if (!isnan(sicaklik)) rq["sicaklik"] = sicaklik;
+  rq["ses"] = gSes;
+  rq["sohbet"] = gSohbetAcik;
+  rq["hmm"] = gHmmAcik;
+  rq["yazi"] = gKonusmaYazi;
+  rq["hareket"] = gHareketAcik;
+  rq["uyku_sn"] = gUykuSn;
+  rq["cevrimdisi"] = gForceOffline;
+  char sayaclar[128];
+  zamanHdrOku(sayaclar, sizeof(sayaclar));
+  rq["sayaclar"] = sayaclar;
+  rq["rssi"] = WiFi.RSSI();
+  rq["ip"] = WiFi.localIP().toString();
+  rq["uptime_sn"] = millis() / 1000UL;
+  rq["heap"] = ESP.getFreeHeap();
+  rq["surum"] = "2.0";
+  String payload;
+  serializeJson(rq, payload);
+
+  char oturum[9];
+  oturumOku(oturum);
+  http.addHeader("X-Oturum", oturum);    // koprude loglanmaz, uygulamaya gonderilmez
+  http.addHeader("Content-Type", "application/json");
+  uint32_t t0 = millis();
+  int code = http.POST(payload);
+  uint32_t sure = millis() - t0;
+  int komutSayisi = 0;
+  bool eylemVar = false;
+  if (code == 200) {
+    gBridgeOk = true;
+    String body = http.getString();
+    JsonDocument d;
+    if (!deserializeJson(d, body)) {
+      eylemleriIsle(d, true);
+      eylemVar = !d["eylemler"].isNull() && d["eylemler"].size() > 0;
+      JsonArray komutlar = d["komutlar"].as<JsonArray>();
+      if (!komutlar.isNull()) {
+        for (JsonVariant v : komutlar) {
+          if (!v.is<const char *>()) continue;
+          const char *satir = v.as<const char *>();
+          if (!satir || satir[0] == '\0' || strlen(satir) > 255) continue;
+          UzakCmd uzak;
+          metinKopya(uzak.text, sizeof(uzak.text), satir);
+          if (qUzak && xQueueSend(qUzak, &uzak, 0) == pdTRUE) komutSayisi++;
+          else Serial.println("[Uzak] komut kuyrugu dolu, komut birakildi");
+          if (komutSayisi >= 4) break;    // kopru de nabiz basina en fazla 4 gonderir
+        }
+      }
+    }
+  } else if (code < 0) {
+    gBridgeOk = false;
+  }
+  http.end();
+
+  // Basarili nabizlar sessiz; hata/komut/eylem logu saniyede bir satiri gecmez.
+  static uint32_t sonLog = 0;
+  static int bekleyenHata = 0;
+  static uint32_t sonSure = 0;
+  if (code != 200) {
+    bekleyenHata = code;
+    sonSure = sure;
+  }
+  uint32_t simdi = millis();
+  if ((uint32_t)(simdi - sonLog) >= 1000UL) {
+    if (komutSayisi > 0 || eylemVar) {
+      Serial.printf("[Nabiz] HTTP 200, %lu ms | komut=%d eylem=%s\r\n",
+                    (unsigned long)sure, komutSayisi, eylemVar ? "var" : "yok");
+    } else {
+      Serial.printf("[Nabiz] HTTP %d, %lu ms\r\n", bekleyenHata, (unsigned long)sonSure);
+    }
+    bekleyenHata = 0;
+    sonLog = simdi;
+  }
+}
+
 static const int KOPRU_TAMAM = 0;
 static const int KOPRU_JSON = 1;
 static const int KOPRU_SES_BUYUK = 2;
@@ -2405,16 +2514,20 @@ static void netTask(void *pv) {
 
   uint32_t lastRetry = millis();
   uint32_t wifiKotuBas = 0;
+  uint32_t sonNabiz = millis() - NABIZ_YAVAS_MS;
   bool wasConnected = (WiFi.status() == WL_CONNECTED);
   NetCmd cmd;
   for (;;) {
     bool conn = (WiFi.status() == WL_CONNECTED);
+    bool agIsi = false;
     if (conn != wasConnected) {
       wasConnected = conn;
       if (conn) {
         Serial.printf("[Ag] Wi-Fi baglandi (IP %s, RSSI %d dBm)\r\n",
                       WiFi.localIP().toString().c_str(), WiFi.RSSI());
         bridgePing();
+        sonNabiz = millis() - NABIZ_YAVAS_MS;
+        agIsi = true;
       } else { Serial.println("[Ag] Wi-Fi koptu"); gBridgeOk = false; }
     }
     if (gWifiReconfig) {
@@ -2422,6 +2535,7 @@ static void netTask(void *pv) {
       if (wifiBegin()) Serial.println("[Ag] Wi-Fi yeniden kuruluyor...");
       lastRetry = millis();
       wifiKotuBas = 0;
+      agIsi = true;
     }
     // auto-reconnect acikken surucu hala deniyorsa begin() yok.
     // Yalniz kalici kopuk durumlarda, 20 sn sonra, en fazla 30 sn'de bir reconnect.
@@ -2438,6 +2552,16 @@ static void netTask(void *pv) {
       } else {
         wifiKotuBas = 0;
       }
+    }
+
+    uint32_t simdi = millis();
+    uint32_t istek = gNabizIste;
+    bool erken = istek != 0 && (int32_t)(simdi - istek) >= 0;
+    if (erken) gNabizIste = 0;
+    uint32_t aralik = (!gBridgeOk || gForceOffline) ? NABIZ_YAVAS_MS : NABIZ_MS;
+    if (!agIsi && (erken || (uint32_t)(simdi - sonNabiz) >= aralik)) {
+      robotNabiz();
+      sonNabiz = millis();
     }
 
     if (xQueueReceive(qCmd, &cmd, pdMS_TO_TICKS(200)) == pdTRUE) {
@@ -2483,6 +2607,7 @@ static void netTask(void *pv) {
             waitWifi(10000);
           }
           bridgePing();
+          sonNabiz = millis() - NABIZ_YAVAS_MS;
           break;
         case CMD_MIC_OLC:    doMicOlc(cmd); break;
       }
@@ -2960,7 +3085,7 @@ static void anonsMetinAscii(char *dst, size_t n) {
 }
 
 static void printHelp() {
-  Serial.println("Komutlar: /ssid <ad> | /sifre <sifre> | /kopru <ip> | /baglan | /sor <metin> | /ses <0-100> | "
+  Serial.println("Komutlar: /ssid <ad> | /sifre <sifre> | /kopru <ip> | /baglan | /sor <metin> | /soyle <metin> | /nefes | /ses <0-100> | "
                  "/cevrimdisi | /cevrimici | /durum | /bulanik S H I | /sicaklik [C|sensor] | "
                  "/yuz <ad> | /uyku <sn> | /mik <8-20> | /mikolc <1-6> | /unut | "
                  "/hmm <ac|kapa> | /yazi <ac|kapa> | /hareket <ac|kapa|kalibre> | /sohbet <ac|kapa> | "
@@ -3015,6 +3140,20 @@ static void drawSelfTest() {
   display.setCursor(0, 42);
   display.printf("Mik %s Amfi %s", gMicOk ? "ok" : "yok", gAmpOk ? "ok" : "yok");
   display.display();
+}
+
+static bool uzakKomutIzinli(const char *line) {
+  if (!line || line[0] != '/') return false;
+  static const char *const izinliler[] = {
+    "/baglan", "/sor", "/soyle", "/nefes", "/ses", "/cevrimdisi", "/cevrimici",
+    "/bulanik", "/sicaklik", "/yuz", "/uyku", "/hmm", "/yazi", "/hareket",
+    "/sohbet", "/unut", "/sayac"
+  };
+  for (size_t k = 0; k < sizeof(izinliler) / sizeof(izinliler[0]); k++) {
+    size_t n = strlen(izinliler[k]);
+    if (strncmp(line, izinliler[k], n) == 0 && (line[n] == ' ' || line[n] == '\0')) return true;
+  }
+  return false;
 }
 
 static void printStatus(uint32_t now) {
@@ -3429,19 +3568,18 @@ static void uiTask(void *pv) {
       }
     }
 
-    // 5) Seri port (bloklamaz)
-    while (Serial.available() > 0) {
-      char c = (char)Serial.read();
-      if (c == '\r') continue;
-      if (c != '\n') {
-        if (serLen + 1 < sizeof(serBuf)) serBuf[serLen++] = c;
-        continue;
+    // 5) Seri port ve uygulama komutlari ayni dogrulama ve durum makinesinden gecer.
+    auto satirIsle = [&](char *line, bool uzak) {
+      if (uzak) {
+        if (!uzakKomutIzinli(line)) {
+          Serial.println("[Uzak] komut izin listesi disinda, reddedildi");
+          return;
+        }
+        Serial.println("[Uzak] izinli komut uygulaniyor");
       }
-      serBuf[serLen] = '\0';
-      while (serLen > 0 && serBuf[serLen - 1] == ' ') serBuf[--serLen] = '\0';
-      char *line = serBuf;
       while (*line == ' ') line++;
-
+      size_t lineLen = strlen(line);
+      while (lineLen > 0 && line[lineLen - 1] == ' ') line[--lineLen] = '\0';
       if (line[0] == '/') {
         if (strncmp(line, "/ssid", 5) == 0 && (line[5] == ' ' || line[5] == '\0')) {
           const char *arg = line + 5;
@@ -3492,6 +3630,46 @@ static void uiTask(void *pv) {
             logStateTransition(ST_THINKING, gLastM, gLastE);
           } else {
             Serial.println("Pitircik su an mesgul (dusunuyor/konusuyor); biraz bekle.");
+          }
+        } else if (strncmp(line, "/soyle", 6) == 0 && (line[6] == ' ' || line[6] == '\0')) {
+          const char *arg = line + 6;
+          while (*arg == ' ') arg++;
+          if (!*arg) {
+            Serial.println("Kullanim: /soyle <metin>");
+          } else if (gState == ST_IDLE || gState == ST_HAPPY) {
+            lastInteractMs = now;
+            modOverlay = false;
+            modTekBas = 0;
+            gPttHeld = false;
+            uint32_t yeni = gActiveReqId + 1;
+            if (sendCmd(CMD_SOYLE, 0, yeni, arg)) {
+              gActiveReqId = yeni;
+              gSessizReq = yeni;
+              stateEnterMs = now;
+              logStateTransition(ST_THINKING, gLastM, gLastE);
+            } else {
+              Serial.println("Komut kuyrugu dolu; biraz bekle.");
+            }
+          } else {
+            Serial.println("Pitircik su an mesgul; soyletmek icin bosta olmali.");
+          }
+        } else if (strcmp(line, "/nefes") == 0) {
+          if (gState == ST_IDLE || gState == ST_HAPPY) {
+            lastInteractMs = now;
+            modOverlay = false;
+            modTekBas = 0;
+            modSonBasis = 0;
+            if (gState != ST_IDLE) {
+              stateEnterMs = now;
+              logStateTransition(ST_IDLE, gLastM, gLastE);
+            }
+            ozel = OY_NEFES;
+            ozelBas = now;
+            ozelSure = NEFES_TUR * NEFES_FAZ_MS * 2u;
+            if (!tatliSesIste(KLIP_NEFESBAS)) sendCmd(CMD_SFX, SFX_NOTA, 0, NULL);
+            Serial.println("[Nefes] 3 tur basladi");
+          } else {
+            Serial.println("[Nefes] yalniz IDLE/HAPPY durumunda baslar");
           }
         } else if (strncmp(line, "/ses", 4) == 0 && (line[4] == ' ' || line[4] == '\0')) {
           int v = -1;
@@ -3706,8 +3884,25 @@ static void uiTask(void *pv) {
       } else if (line[0] != '\0') {
         Serial.println("Soru sormak icin /sor <metin> yazin (ya da Buton 1'e basili tutup konusun).");
       }
-      memset(serBuf, 0, sizeof(serBuf));       // sifre vb. bellekte kalmasin
+    };
+
+    while (Serial.available() > 0) {
+      char c = (char)Serial.read();
+      if (c == '\r') continue;
+      if (c != '\n') {
+        if (serLen + 1 < sizeof(serBuf)) serBuf[serLen++] = c;
+        continue;
+      }
+      serBuf[serLen] = '\0';
+      satirIsle(serBuf, false);
+      memset(serBuf, 0, sizeof(serBuf));
       serLen = 0;
+    }
+
+    static UzakCmd uzakSatir;
+    for (int n = 0; n < 4 && qUzak && xQueueReceive(qUzak, &uzakSatir, 0) == pdTRUE; n++) {
+      satirIsle(uzakSatir.text, true);
+      memset(&uzakSatir, 0, sizeof(uzakSatir));
     }
 
     // 5b) Sayaclar. Kuyruk doluysa ag gorevi birakti; burada beklenmez.
@@ -4205,7 +4400,9 @@ void setup() {
   qEvt = xQueueCreate(8, sizeof(NetEvt));
   qHmm = xQueueCreate(3, sizeof(SesIstek));
   qEylem = xQueueCreate(6, sizeof(EylemMsg));
+  qUzak = xQueueCreate(QUZAK_LEN, sizeof(UzakCmd));
   if (!qEylem) Serial.printf("[Sayac] kuyruk kurulamadi\r\n");
+  if (!qUzak) Serial.printf("[Uzak] kuyruk kurulamadi\r\n");
 
   // Kalici ayarlar
   prefs.begin("pitircik", false);
