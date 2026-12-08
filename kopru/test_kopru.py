@@ -810,8 +810,10 @@ def offline_testler():
     r2 = _sor("Peki ya ikincisi", oturum)
     j2 = r2.get_json() or {}
     m2 = _mesajlar()
-    beklenen_json = json.dumps({"cevap": j1.get("cevap"), "duygu": j1.get("duygu"), "ekran": j1.get("ekran")},
-                               ensure_ascii=False)
+    beklenen_json = json.dumps(
+        {"cevap": j1.get("cevap"), "duygu": j1.get("duygu"), "ekran": j1.get("ekran"),
+         "jest": j1.get("jest"), "devam_dinle": j1.get("devam_dinle")},
+        ensure_ascii=False)
     kontrol("ayni oturum: onceki soru ve cevap JSON'u, sonra yeni soru",
             r2.status_code == 200 and [x["role"] for x in m2] == ["system", "user", "assistant", "user"]
             and m2[1]["content"] == "Ilk soru nedir" and m2[2]["content"] == beklenen_json
@@ -989,6 +991,8 @@ def offline_testler():
 
     print("\n== asistan araçları ==")
     arac_testleri(c, gecici)
+    print("\n== Beyin 2.0 ==")
+    beyin2_testleri(c, gecici)
 
 
 def _llm_kayitlari(sahte):
@@ -1050,11 +1054,13 @@ def arac_testleri(c, gecici):
     class PlanliSahte(SahteOpenAI):
         """İlk başarılı çağrıda araç, sonrakinde JSON. Yalnızca tools varken araç döner."""
 
-        def __init__(self, plan, cevap="Tamam.", duygu="mutlu"):
+        def __init__(self, plan, cevap="Tamam.", duygu="mutlu", jest="yok", devam_dinle=False):
             super().__init__(cevap_metni=cevap)
             self.plan = list(plan)
             self.arac_n = 0
             self.duygu = duygu
+            self.jest = jest
+            self.devam_dinle = devam_dinle
 
         def _llm(self, **kw):
             self.cagrilar.append(("llm", kw["model"], dict(kw)))
@@ -1076,7 +1082,8 @@ def arac_testleri(c, gecici):
                     content=None, tool_calls=calls))])
             if self.plan and self.plan[0][0] == "cevap":
                 self.plan.pop(0)
-            cevap = {"cevap": self.cevap_metni, "duygu": self.duygu, "ekran": "Tamam"}
+            cevap = {"cevap": self.cevap_metni, "duygu": self.duygu, "ekran": "Tamam",
+                     "jest": self.jest, "devam_dinle": self.devam_dinle}
             return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(
                 content=json.dumps(cevap, ensure_ascii=False)))])
 
@@ -1130,7 +1137,8 @@ def arac_testleri(c, gecici):
         kontrol("araç şeması adları ve strict",
                 adlar == ["hava_durumu", "zamanlayici_kur", "pomodoro_baslat", "hatirlatici_kur",
                           "sayac_iptal", "yapilacak_ekle", "yapilacaklari_listele", "yapilacak_tamamla",
-                          "yapilacaklari_temizle", "vikipedi_ara", "haber_ara", "hesapla", "birim_cevir"]
+                          "yapilacaklari_temizle", "vikipedi_ara", "haber_ara", "hesapla", "birim_cevir",
+                          "zar_at", "yazi_tura", "tas_kagit_makas"]
                 and all(t["function"]["strict"] is True
                         and t["function"]["parameters"]["additionalProperties"] is False
                         and set(t["function"]["parameters"]["required"]) == set(t["function"]["parameters"]["properties"])
@@ -1467,6 +1475,43 @@ def arac_testleri(c, gecici):
         kontrol("hava hatası duyguyu ezmez",
                 r.status_code == 200 and j.get("duygu") == "uzgun" and j.get("kutlama") is False,
                 str(j.get("duygu")))
+        hava_profil["simdi"] = 61
+        A._hava_onbellek.clear()
+        plan = [("arac", [("hava_durumu", {"sehir": "Testkent"})]), ("cevap", "Yağmur yağıyor.")]
+        s = hazir(PlanliSahte(plan, cevap="Yağmur yağıyor.", duygu="mutlu", jest="yildiz", devam_dinle=True))
+        talimatlar = []
+
+        def _tts_kaydet(**kw):
+            talimatlar.append(kw.get("instructions"))
+            return SimpleNamespace(content=np.full(24000, 8000, "<i2").tobytes())
+
+        s.audio.speech.create = _tts_kaydet
+        r = c.post("/ask_text", json={"soru": "Jest yagmuru kalsin"}, headers={"X-Oturum": "jesthava1"})
+        j = r.get_json() or {}
+        r2 = c.post("/ask_text", json={"soru": "Jest sonrasi"}, headers={"X-Oturum": "jesthava1"})
+        mes = son_kw(s)["messages"]
+        asistan = json.loads(mes[2]["content"]) if len(mes) > 2 and mes[2].get("role") == "assistant" else {}
+        jsonl_jest, jsonl_devam, jsonl_duygu = [], [], []
+        for yol in Path(ayarlar.KAYIT_KLASORU).glob("sorular_*.jsonl"):
+            for ham in yol.read_text(encoding="utf-8").splitlines():
+                if not ham.strip():
+                    continue
+                kayit = json.loads(ham)
+                if kayit.get("duyulan") == "Jest yagmuru kalsin":
+                    jsonl_jest.append(kayit.get("jest"))
+                    jsonl_devam.append(kayit.get("devam_dinle"))
+                    jsonl_duygu.append(kayit.get("duygu"))
+        yildiz_ipucu = ayarlar.TTS_TON_IPUCU["yildiz"]
+        bek_talimat = f"{ayarlar.TTS_TALIMAT.rstrip()} {yildiz_ipucu}"
+        kontrol("hava duyguyu ezer, jest ve devam_dinle kalır",
+                r.status_code == 200 and r2.status_code == 200
+                and j.get("duygu") == "uzgun" and j.get("jest") == "yildiz" and j.get("devam_dinle") is True
+                and asistan.get("duygu") == "uzgun" and asistan.get("jest") == "yildiz"
+                and asistan.get("devam_dinle") is True
+                and jsonl_duygu == ["uzgun"] and jsonl_jest == ["yildiz"] and jsonl_devam == [True]
+                and talimatlar and all(t == bek_talimat for t in talimatlar)
+                and ayarlar.TTS_TON_IPUCU["uzgun"] not in "".join(talimatlar),
+                f"duygu={j.get('duygu')!r} jest={j.get('jest')!r} jsonl={jsonl_jest} tts={len(talimatlar)}")
         hava_profil.update({"simdi": 0, "bugun": 2, "yarin": 61})
         A._hava_onbellek.clear()
 
@@ -1649,6 +1694,416 @@ def arac_testleri(c, gecici):
     finally:
         A._http_json, A._http_metin = eski_json, eski_metin
         A._arama_onbellek.clear()
+
+
+def beyin2_testleri(c, gecici):
+    """Jest, devam_dinle, duygu tonu, oyun araçları, gün bağlamı."""
+    eski_sayac = ayarlar.SAYAC_DOSYASI
+    eski_ton = ayarlar.TTS_DUYGU_TONU
+    eski_taban = ayarlar.TTS_YEDEK_TABAN_SN
+    eski_kar = ayarlar.TTS_YEDEK_KARAKTER_SN
+    eski_yedek = ayarlar.TTS_YEDEK_ISTEK
+    eski_client = K._client
+    eski_modeller = list(K._llm_modeller)
+    eski_onbellek = {k: dict(v) for k, v in K._llm_secenek_onbellek.items()}
+    eski_stt = list(K._stt_modeller)
+    eski_rb = A.secrets.randbelow
+    eski_sec = A.secrets.choice
+    try:
+        sema = K._SEMA["schema"]
+        oz = sema["properties"]
+        kontrol("şema jest/devam_dinle strict ve zorunlu",
+                K._SEMA["strict"] is True and sema["additionalProperties"] is False
+                and sema["required"] == ["cevap", "duygu", "ekran", "jest", "devam_dinle"]
+                and oz["duygu"]["enum"] == ["mutlu", "uzgun", "saskin", "notr"]
+                and oz["jest"]["type"] == "string" and oz["jest"]["enum"] == list(K._JESTLER)
+                and oz["devam_dinle"]["type"] == "boolean")
+        kontrol("jest temizleme",
+                all(K._jest_sec(ad) == ad for ad in K._JESTLER)
+                and K._jest_sec("dans") == "yok" and K._jest_sec("KALP") == "yok"
+                and K._jest_sec(None) == "yok" and K._jest_sec(1) == "yok" and K._jest_sec(" yok ") == "yok")
+        kontrol("devam_dinle yalnız bool",
+                K._devam_sec(True) is True and K._devam_sec(False) is False
+                and K._devam_sec(1) is False and K._devam_sec("true") is False
+                and K._devam_sec(None) is False and K._devam_sec("evet") is False)
+
+        sinir = {0: "gece", 4: "gece", 5: "sabah", 10: "sabah", 11: "öğle", 16: "öğle",
+                 17: "akşam", 21: "akşam", 22: "gece", 23: "gece"}
+        yanlis = [f"{s}->{ayarlar.gun_dilimi_yazi(s)}" for s, bek in sinir.items() if ayarlar.gun_dilimi_yazi(s) != bek]
+        kontrol("gün dilimi sınırları sabah/öğle/akşam/gece", not yanlis, ", ".join(yanlis))
+        kontrol("selam dilim metni duruyor",
+                K._gun_dilimi(8) == "sabah (Günaydın de)"
+                and K._gun_dilimi(11) == "gündüz (Merhaba ya da İyi günler de)"
+                and K._gun_dilimi(14) == "gündüz (Merhaba ya da İyi günler de)"
+                and K._gun_dilimi(17) == "akşam (İyi akşamlar de)"
+                and K._gun_dilimi(19) == "akşam (İyi akşamlar de)"
+                and K._gun_dilimi(2) == "gece, geç saat (Günaydın DEME; selam ver ve nazikçe dinlenmesini öner)")
+        duz = ayarlar.sistem_talimati_olustur(50, 50)
+        dolu = ayarlar.sistem_talimati_olustur(50, 50, gunluk_sohbet=3, gun_dilimi="akşam")
+        sifir = ayarlar.sistem_talimati_olustur(1, 1, gunluk_sohbet=0, gun_dilimi="gece")
+        yalniz = ayarlar.sistem_talimati_olustur(10, 10, gunluk_sohbet=2)
+        kontrol("talimat satırları yalnız kwargs ile",
+                "Bugünkü sohbet sayısı" not in duz and "Günün dilimi:" not in duz
+                and "Bugünkü sohbet sayısı: 3." in dolu and "Günün dilimi: akşam." in dolu
+                and "Bugünkü sohbet sayısı: 0." in sifir and "Günün dilimi: gece." in sifir
+                and "Bugünkü sohbet sayısı: 2." in yalniz and "Günün dilimi:" not in yalniz)
+
+        ayarlar.TTS_DUYGU_TONU = True
+        tablo = ayarlar.TTS_TON_IPUCU
+        matris = [
+            ("yildiz", "mutlu", tablo["yildiz"]),
+            ("gulme", "saskin", tablo["gulme"]),
+            ("utanma", "uzgun", tablo["utanma"]),
+            ("uykulu", "mutlu", tablo["uykulu"]),
+            ("goz_kirp", "uzgun", tablo["uzgun"]),
+            ("merak", "saskin", tablo["saskin"]),
+            ("yok", "mutlu", tablo["mutlu"]),
+            ("yok", "notr", ""),
+            ("kalp", "notr", ""),
+            ("dusunme", "uzgun", tablo["uzgun"]),
+            ("saskin_zipla", "saskin", tablo["saskin"]),
+        ]
+        ton_hata = [f"{j}/{d}->{K._ton_ipucu(d, j)!r}" for j, d, bek in matris if K._ton_ipucu(d, j) != bek]
+        kontrol("ton ipucu: dolu jest duyguyu ezer", not ton_hata, "; ".join(ton_hata))
+        ayarlar.TTS_DUYGU_TONU = False
+        kontrol("ton kapalıyken ipucu yok", K._ton_ipucu("mutlu", "yildiz") == "" and K._ton_ipucu("uzgun", "yok") == "")
+        ayarlar.TTS_DUYGU_TONU = True
+        kontrol("boş ipucu talimatı değiştirmez",
+                K._tts_talimat("") == ayarlar.TTS_TALIMAT and K._tts_talimat("  ") == ayarlar.TTS_TALIMAT)
+        kontrol("ipucu talimatın sonuna eklenir",
+                K._tts_talimat(tablo["yildiz"]) == f"{ayarlar.TTS_TALIMAT} {tablo['yildiz']}")
+
+        class TalimatSahte(SahteOpenAI):
+            def __init__(self):
+                super().__init__()
+                self.talimat = []
+                self._kilit = threading.Lock()
+                self._n = 0
+
+            def _tts(self, **kw):
+                with self._kilit:
+                    self._n += 1
+                    n = self._n
+                    self.talimat.append(kw.get("instructions"))
+                if getattr(self, "yavas", False) and n == 1:
+                    time.sleep(0.3)
+                if getattr(self, "bir_kez", False) and n == 1:
+                    raise APITimeoutError("Request timed out.")
+                return SimpleNamespace(content=np.full(24000, 1000, "<i2").tobytes())
+
+        s = TalimatSahte()
+        list(K.tts_cumleleri(["Birinci cumle burada.", "Ikinci cumle de burada!"], s, bosluk_ms=0))
+        kontrol("tts varsayılan ipucu yok", s.talimat == [ayarlar.TTS_TALIMAT, ayarlar.TTS_TALIMAT], str(s.talimat))
+        ipucu = tablo["gulme"]
+        bek = f"{ayarlar.TTS_TALIMAT} {ipucu}"
+        list(K.tts_cumleleri(["Birinci cumle burada.", "Ikinci cumle de burada!"], s, bosluk_ms=0, ton_ipucu=ipucu))
+        kontrol("ipucu her cümlede", s.talimat[-2:] == [bek, bek], str(s.talimat[-2:]))
+
+        ayarlar.TTS_YEDEK_TABAN_SN = 0.05
+        ayarlar.TTS_YEDEK_KARAKTER_SN = 0.0
+        ayarlar.TTS_YEDEK_ISTEK = True
+        yavas = TalimatSahte()
+        yavas.yavas = True
+        list(K.tts_cumleleri(["Yavas cumle burada."], yavas, bosluk_ms=0, ton_ipucu=ipucu))
+        kontrol("yedek istek de aynı ipucunu taşır",
+                len(yavas.talimat) >= 2 and all(t == bek for t in yavas.talimat), str(yavas.talimat))
+        ayarlar.TTS_YEDEK_TABAN_SN = eski_taban
+        ayarlar.TTS_YEDEK_KARAKTER_SN = eski_kar
+        ayarlar.TTS_YEDEK_ISTEK = eski_yedek
+
+        tekrar = TalimatSahte()
+        tekrar.bir_kez = True
+        K._openai_tts_16k(tekrar, "Merhaba dostum.", ipucu)
+        kontrol("TTS yeniden deneme ipucunu korur",
+                tekrar._n == 2 and tekrar.talimat == [bek, bek], str(tekrar.talimat))
+
+        print("\n== oyun araçları ==")
+        arac = {t["function"]["name"]: t["function"] for t in A.ARAC_SEMALARI}
+        kontrol("zar/yazı-tura/tkm şeması",
+                arac["zar_at"]["parameters"]["properties"]["adet"]["type"] == ["integer", "null"]
+                and arac["zar_at"]["parameters"]["required"] == ["adet"] and arac["zar_at"]["strict"] is True
+                and arac["yazi_tura"]["parameters"]["properties"] == {} and arac["yazi_tura"]["strict"] is True
+                and arac["tas_kagit_makas"]["parameters"]["properties"]["oyuncu"]["enum"] == ["tas", "kagit", "makas"])
+        nler = []
+
+        def rb(n):
+            nler.append(n)
+            return [0, 5, 2][len(nler) - 1]
+
+        try:
+            A.secrets.randbelow = rb
+            r, e = A.arac_calistir("zar_at", {"adet": 3})
+            kontrol("3 zar uçlar ve toplam",
+                    r == {"sonuclar": [1, 6, 3], "toplam": 10}
+                    and e == [{"tur": "zar", "sonuclar": [1, 6, 3]}] and nler == [6, 6, 6], str(r))
+            nler.clear()
+            r, e = A.arac_calistir("zar_at", '{"adet": null}')
+            kontrol("null adet 1 zar",
+                    r == {"sonuclar": [1], "toplam": 1} and e == [{"tur": "zar", "sonuclar": [1]}] and nler == [6], str(r))
+            nler.clear()
+            r, _e = A.arac_calistir("zar_at", {})
+            kontrol("adet yoksa 1 zar", r.get("sonuclar") == [1] and len(nler) == 1, str(r))
+            kotu_zar = []
+            for kotu in (0, 4, -1, True, 1.5, "2", 2.2):
+                once = len(nler)
+                rr, ee = A.arac_calistir("zar_at", {"adet": kotu})
+                if "hata" not in rr or ee or len(nler) != once or "sonuclar" in rr:
+                    kotu_zar.append(f"{kotu!r}->{rr}")
+            kontrol("zar adedi 1-3 dışı reddedilir", not kotu_zar, "; ".join(kotu_zar))
+
+            A.secrets.choice = lambda seq: seq[0]
+            r, e = A.arac_calistir("yazi_tura", "{}")
+            kontrol("yazı tura yazı", r == {"sonuc": "yazi"} and e == [{"tur": "yazitura", "sonuc": "yazi"}], str(e))
+            A.secrets.choice = lambda seq: seq[-1]
+            r, e = A.arac_calistir("yazi_tura", {})
+            kontrol("yazı tura tura", r == {"sonuc": "tura"} and e == [{"tur": "yazitura", "sonuc": "tura"}], str(e))
+
+            def _tkm_beklenen(robot, oyuncu):
+                if robot == oyuncu:
+                    return "berabere"
+                if A._TKM_YENER[oyuncu] == robot:
+                    return "kazandin"
+                return "kaybettin"
+
+            tkm_hata = []
+            for oyuncu in ("tas", "kagit", "makas"):
+                for robot in ("tas", "kagit", "makas"):
+                    A.secrets.choice = lambda seq, secim=robot: secim
+                    rr, ee = A.arac_calistir("tas_kagit_makas", {"oyuncu": oyuncu})
+                    beklenen = _tkm_beklenen(robot, oyuncu)
+                    govde = {"robot": robot, "oyuncu": oyuncu, "sonuc": beklenen}
+                    if rr != govde or ee != [{"tur": "tkm", **govde}]:
+                        tkm_hata.append(str(rr))
+            kontrol("tkm dokuz eşleşme ve eylem", not tkm_hata, "; ".join(tkm_hata))
+
+            def _secim_olmaz(_seq):
+                raise AssertionError("seçilmemeli")
+
+            A.secrets.choice = _secim_olmaz
+            enum_hata = []
+            for kotu in ("Tas", "spock", "", None, 1, "taş"):
+                rr, ee = A.arac_calistir("tas_kagit_makas", {"oyuncu": kotu})
+                if rr.get("hata") != "Seçim tas, kagit ya da makas olmalı." or ee:
+                    enum_hata.append(f"{kotu!r}->{rr}")
+            kontrol("tkm enum dışı reddedilir", not enum_hata, "; ".join(enum_hata))
+        finally:
+            A.secrets.randbelow = eski_rb
+            A.secrets.choice = eski_sec
+
+        gercek_zar = []
+        for _ in range(12):
+            rr, ee = A.arac_calistir("zar_at", {"adet": 3})
+            son = rr.get("sonuclar")
+            if not (isinstance(son, list) and len(son) == 3 and all(isinstance(x, int) and 1 <= x <= 6 for x in son)
+                    and rr.get("toplam") == sum(son) and ee == [{"tur": "zar", "sonuclar": son}]):
+                gercek_zar.append(str(rr))
+        kontrol("zar gerçek aralık 1-6", not gercek_zar, "; ".join(gercek_zar[:3]))
+        gercek_yazi = []
+        for _ in range(12):
+            rr, ee = A.arac_calistir("yazi_tura", {})
+            if rr.get("sonuc") not in ("yazi", "tura") or ee != [{"tur": "yazitura", "sonuc": rr.get("sonuc")}]:
+                gercek_yazi.append(str(rr))
+        kontrol("yazı tura gerçek sonuç", not gercek_yazi, "; ".join(gercek_yazi[:3]))
+        gercek_tkm = []
+        for oyuncu in ("tas", "kagit", "makas"):
+            rr, ee = A.arac_calistir("tas_kagit_makas", '{"oyuncu": "%s"}' % oyuncu)
+            robot = rr.get("robot")
+            if robot not in ("tas", "kagit", "makas") or rr.get("oyuncu") != oyuncu:
+                gercek_tkm.append(str(rr))
+                continue
+            if robot == oyuncu:
+                beklenen = "berabere"
+            elif A._TKM_YENER[oyuncu] == robot:
+                beklenen = "kazandin"
+            else:
+                beklenen = "kaybettin"
+            if rr.get("sonuc") != beklenen or ee != [{"tur": "tkm", "robot": robot, "oyuncu": oyuncu, "sonuc": beklenen}]:
+                gercek_tkm.append(str(rr))
+        kontrol("tkm gerçek seçim eylemle aynı", not gercek_tkm, "; ".join(gercek_tkm))
+        kontrol("oyun log özeti kısa",
+                K._arac_ozet("zar_at", '{"adet": 2}') == "2"
+                and K._arac_ozet("zar_at", '{"adet": null}') == "1"
+                and K._arac_ozet("yazi_tura", "{}") == "yazi-tura"
+                and K._arac_ozet("tas_kagit_makas", '{"oyuncu": "tas"}') == "tas")
+
+        class IfadeSahte(SahteOpenAI):
+            def __init__(self, metin="Tamam bu bir cevap.", duygu="mutlu", jest="yok", devam=False, kayit_tts=False):
+                super().__init__(cevap_metni=metin)
+                self.duygu = duygu
+                self.jest = jest
+                self.devam = devam
+                self.kayit_tts = kayit_tts
+                self.tts_kw = []
+
+            def _llm(self, **kw):
+                self.cagrilar.append(("llm", kw["model"], dict(kw)))
+                if kw["model"] in ("gpt-6-luna", "gpt-5.4-nano"):
+                    raise Exception("Error code: 404 - model_not_found")
+                if kw.get("reasoning_effort") in ("minimal", "none"):
+                    raise Exception("Unsupported value: reasoning_effort")
+                if "max_tokens" in kw:
+                    raise Exception("Unsupported parameter: 'max_tokens'")
+                cevap = {"cevap": self.cevap_metni, "duygu": self.duygu, "ekran": "Tamam",
+                         "jest": self.jest, "devam_dinle": self.devam}
+                return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(
+                    content=json.dumps(cevap, ensure_ascii=False)))])
+
+            def _tts(self, **kw):
+                self.cagrilar.append(("tts", kw["model"], kw["response_format"], kw["input"]))
+                if self.kayit_tts:
+                    self.tts_kw.append(dict(kw))
+                return SimpleNamespace(content=np.full(24000, 8000, "<i2").tobytes())
+
+        def hazir(sahte):
+            K._client = sahte
+            K._hafiza.clear()
+            K._llm_modeller = ["gpt-5-mini"]
+            K._stt_modeller = list(ayarlar.STT_MODELLER)
+            K._stt_ipucu_onbellek.clear()
+            K._llm_secenek_onbellek.clear()
+            K._llm_secenek_onbellek["gpt-5-mini"] = {
+                "rf": "schema", "tok": "max_completion_tokens", "reasoning": "low", "arac": True}
+            return sahte
+
+        def _son_mesaj(sahte):
+            llm = [x for x in sahte.cagrilar if x[0] == "llm"]
+            return llm[-1][2]["messages"] if llm else []
+
+        def _parcalari_bitir(kimlik):
+            n = 0
+            while kimlik and n < 8:
+                a = c.get(f"/audio/{kimlik}?p={n}")
+                if a.status_code != 200 or a.headers.get("X-Devam") != "1":
+                    break
+                n += 1
+
+        ayarlar.SAYAC_DOSYASI = gecici / "sayac_beyin.json"
+        bugun = datetime.now().strftime("%Y-%m-%d")
+        ayarlar.SAYAC_DOSYASI.write_text("{", encoding="utf-8")
+        kontrol("bozuk sayaç okuması 0", K.gunluk_sohbet_oku() == 0)
+        ayarlar.SAYAC_DOSYASI.write_text(json.dumps({"tarih": "1999-01-01", "sayi": 9}), encoding="utf-8")
+        kontrol("eski günün sayacı 0", K.gunluk_sohbet_oku() == 0)
+        ayarlar.SAYAC_DOSYASI.write_text(json.dumps({"tarih": bugun, "sayi": 4}), encoding="utf-8")
+        kontrol("sayaç salt okunur", K.gunluk_sohbet_oku() == 4 and K.gunluk_sohbet_oku() == 4)
+        s = hazir(IfadeSahte(metin="Baglam cevabi burada."))
+        r = c.post("/ask_text", json={"soru": "Baglam sorusu"})
+        j = r.get_json() or {}
+        icerik = _son_mesaj(s)[0]["content"] if _son_mesaj(s) else ""
+        disk = json.loads(ayarlar.SAYAC_DOSYASI.read_text(encoding="utf-8"))
+        dilim = ayarlar.gun_dilimi_yazi(datetime.now().hour)
+        kontrol("istem bugünkü sohbet ve gün dilimi",
+                r.status_code == 200 and disk.get("sayi") == 5 and disk.get("tarih") == bugun
+                and "Bugünkü sohbet sayısı: 5." in icerik and f"Günün dilimi: {dilim}." in icerik
+                and j.get("jest") == "yok" and j.get("devam_dinle") is False,
+                icerik[icerik.find("Bugünkü"):icerik.find("Bugünkü") + 80] if "Bugünkü" in icerik else "yok")
+
+        s = hazir(IfadeSahte(metin="Anlamadim galiba.", duygu="bilinmeyen", jest="dans", devam="evet"))
+        r = c.post("/ask_text", json={"soru": "Kotuye jest"})
+        j = r.get_json() or {}
+        kontrol("kötü jest ve devam_dinle temizlenir",
+                r.status_code == 200 and j.get("duygu") == "notr" and j.get("jest") == "yok"
+                and j.get("devam_dinle") is False, str((j.get("duygu"), j.get("jest"), j.get("devam_dinle"))))
+        s = hazir(IfadeSahte(metin="Buyuk harf jest.", jest="KALP", devam=1))
+        r = c.post("/ask_text", json={"soru": "Buyuk jest"})
+        j = r.get_json() or {}
+        kontrol("jest büyük harf ve devam 1 reddedilir",
+                r.status_code == 200 and j.get("jest") == "yok" and j.get("devam_dinle") is False)
+
+        s = hazir(IfadeSahte(metin="Kalp cevabi burada.", duygu="mutlu", jest="kalp", devam=True))
+        r1 = c.post("/ask_text", json={"soru": "Kalp sorusu burada"}, headers={"X-Oturum": "beyinmem1"})
+        j1 = r1.get_json() or {}
+        r2 = c.post("/ask_text", json={"soru": "Kalp devam"}, headers={"X-Oturum": "beyinmem1"})
+        mes = _son_mesaj(s)
+        asistan = json.loads(mes[2]["content"]) if len(mes) > 2 and mes[2].get("role") == "assistant" else {}
+        bek_hafiza = K._hafiza_json(j1.get("cevap"), j1.get("duygu"), j1.get("ekran"), j1.get("jest"), j1.get("devam_dinle"))
+        jsonl = []
+        for yol in Path(ayarlar.KAYIT_KLASORU).glob("sorular_*.jsonl"):
+            for ham in yol.read_text(encoding="utf-8").splitlines():
+                if not ham.strip():
+                    continue
+                kayit = json.loads(ham)
+                if kayit.get("duyulan") == "Kalp sorusu burada":
+                    jsonl.append(kayit)
+        kontrol("jest ve devam_dinle cevap, hafıza ve JSONL",
+                r1.status_code == 200 and r2.status_code == 200
+                and j1.get("jest") == "kalp" and j1.get("devam_dinle") is True and j1.get("duygu") == "mutlu"
+                and mes[2]["content"] == bek_hafiza
+                and asistan.get("jest") == "kalp" and asistan.get("devam_dinle") is True
+                and len(jsonl) == 1 and jsonl[0].get("jest") == "kalp" and jsonl[0].get("devam_dinle") is True
+                and jsonl[0].get("duygu") == "mutlu",
+                f"jest={j1.get('jest')!r} jsonl={len(jsonl)}")
+
+        pcm = (np.sin(np.arange(16000) / 16000 * 2 * np.pi * 300) * 8000).astype("<i2").tobytes()
+        s = hazir(IfadeSahte(metin="Merak cevabi.", jest="merak", devam=True, duygu="saskin"))
+        s.transcript = "Bu bir soru"
+        r = c.post("/ask", data=pcm, content_type="application/octet-stream")
+        j = r.get_json() or {}
+        kontrol("/ask jest ve devam_dinle",
+                r.status_code == 200 and j.get("duyulan") == "Bu bir soru" and j.get("jest") == "merak"
+                and j.get("devam_dinle") is True and j.get("duygu") == "saskin",
+                f"HTTP {r.status_code} jest={j.get('jest')!r}")
+        s.transcript = "x"
+        r = c.post("/ask", data=pcm, content_type="application/octet-stream")
+        j = r.get_json() or {}
+        kontrol("/ask sessiz jest yok, devam_dinle false",
+                r.status_code == 200 and j.get("duygu") == "saskin" and j.get("jest") == "yok"
+                and j.get("devam_dinle") is False)
+
+        r = c.post("/soyle", json={"metin": "Soyle jest.", "duygu": "mutlu", "jest": "kalp", "devam_dinle": True})
+        j = r.get_json() or {}
+        kontrol("/soyle jest yok ve devam_dinle false",
+                r.status_code == 200 and j.get("duygu") == "mutlu" and j.get("jest") == "yok"
+                and j.get("devam_dinle") is False and j.get("eylemler") == [])
+        if j.get("id"):
+            c.get(f"/audio/{j['id']}")
+
+        s = hazir(IfadeSahte(metin="Gunaydin yine.", duygu="mutlu", jest="kalp", devam=True))
+        r = c.post("/selam")
+        j = r.get_json() or {}
+        kontrol("/selam jest yok ve devam_dinle false",
+                r.status_code == 200 and j.get("cevap") == "Gunaydin yine." and j.get("duygu") == "mutlu"
+                and j.get("jest") == "yok" and j.get("devam_dinle") is False and j.get("eylemler") == [],
+                f"HTTP {r.status_code} jest={j.get('jest')!r}")
+        if j.get("id"):
+            c.get(f"/audio/{j['id']}")
+
+        metin = "Merhaba! Bugün iyiyim, seninle sohbet etmek güzel."
+        s = hazir(IfadeSahte(metin=metin, duygu="mutlu", jest="gulme", devam=False, kayit_tts=True))
+        r = c.post("/ask_text", json={"soru": "Parcali ton"}, headers={"X-Parcali": "1"})
+        j = r.get_json() or {}
+        _parcalari_bitir(j.get("id"))
+        bek = f"{ayarlar.TTS_TALIMAT} {tablo['gulme']}"
+        kontrol("parçalı tonda her cümle aynı ipucu",
+                r.status_code == 200 and j.get("pcm_bytes") == -1 and j.get("jest") == "gulme"
+                and s.tts_kw
+                and {k.get("input") for k in s.tts_kw} == {"Merhaba!", "Bugün iyiyim, seninle sohbet etmek güzel."}
+                and all(k.get("instructions") == bek and k.get("model") == ayarlar.TTS_MODEL
+                        and k.get("voice") == ayarlar.TTS_SES and k.get("speed") == ayarlar.TTS_HIZ
+                        for k in s.tts_kw),
+                str([(k.get("input"), k.get("instructions")) for k in s.tts_kw]))
+
+        ayarlar.TTS_DUYGU_TONU = False
+        s = hazir(IfadeSahte(metin="Duz bir cumle burada.", duygu="mutlu", jest="yildiz", kayit_tts=True))
+        r = c.post("/ask_text", json={"soru": "Tonsuz cumle"})
+        j = r.get_json() or {}
+        kontrol("ton kapalıyken talimat aynen",
+                r.status_code == 200 and j.get("jest") == "yildiz" and s.tts_kw
+                and all(k.get("instructions") == ayarlar.TTS_TALIMAT for k in s.tts_kw),
+                str([k.get("instructions") for k in s.tts_kw]))
+        ayarlar.TTS_DUYGU_TONU = True
+    finally:
+        ayarlar.SAYAC_DOSYASI = eski_sayac
+        ayarlar.TTS_DUYGU_TONU = eski_ton
+        ayarlar.TTS_YEDEK_TABAN_SN = eski_taban
+        ayarlar.TTS_YEDEK_KARAKTER_SN = eski_kar
+        ayarlar.TTS_YEDEK_ISTEK = eski_yedek
+        A.secrets.randbelow = eski_rb
+        A.secrets.choice = eski_sec
+        K._client = eski_client
+        K._llm_modeller = eski_modeller
+        K._stt_modeller = eski_stt
+        K._llm_secenek_onbellek.clear()
+        K._llm_secenek_onbellek.update(eski_onbellek)
 
 
 def canli_testler():

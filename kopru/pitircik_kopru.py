@@ -255,13 +255,39 @@ def _gecici_hata(exc) -> bool:
     return "Timeout" in ad or "Connection" in ad
 
 
-def _openai_tts_16k(client, cumle: str) -> np.ndarray:
-    """Tek cümle OpenAI TTS -> 16 kHz int16 (henüz işlenmemiş). Zaman aşımı/bağlantı hatasında bir kez daha dener."""
+def _ton_ipucu(duygu, jest) -> str:
+    """TTS'e eklenecek kısa ton. Kapalıysa ya da ipucu boşsa "". Dolu jest anahtarı duyguyu ezer."""
+    if not getattr(ayarlar, "TTS_DUYGU_TONU", False):
+        return ""
+    tablo = getattr(ayarlar, "TTS_TON_IPUCU", None) or {}
+    if not isinstance(tablo, dict):
+        return ""
+    if isinstance(jest, str) and jest in tablo:
+        metin = str(tablo.get(jest) or "").strip()
+        if metin:
+            return metin
+    if isinstance(duygu, str):
+        return str(tablo.get(duygu) or "").strip()
+    return ""
+
+
+def _tts_talimat(ton_ipucu: str = "") -> str:
+    """Boş ipucu = düz TTS_TALIMAT (diğer çağıranlar etkilenmez)."""
+    ek = (ton_ipucu or "").strip()
+    if not ek:
+        return ayarlar.TTS_TALIMAT
+    return f"{ayarlar.TTS_TALIMAT.rstrip()} {ek}"
+
+
+def _openai_tts_16k(client, cumle: str, ton_ipucu: str = "") -> np.ndarray:
+    """Tek cümle OpenAI TTS -> 16 kHz int16 (henüz işlenmemiş). Zaman aşımı/bağlantı hatasında bir kez daha dener.
+    ton_ipucu boşsa talimat değişmez; doluysa TTS_TALIMAT sonuna eklenir. Model, ses ve hız aynı kalır."""
+    talimat = _tts_talimat(ton_ipucu)
     for deneme in range(2):
         try:
             r = client.audio.speech.create(
                 model=ayarlar.TTS_MODEL, voice=ayarlar.TTS_SES, input=cumle,
-                instructions=ayarlar.TTS_TALIMAT, speed=ayarlar.TTS_HIZ, response_format="pcm",
+                instructions=talimat, speed=ayarlar.TTS_HIZ, response_format="pcm",
                 timeout=ayarlar.TTS_ZAMAN_ASIMI)
             ham = r.content if hasattr(r, "content") else r.read()
             return resample_24k_to_16k(ham)
@@ -310,18 +336,20 @@ def _yedekli_cagir(fn, esik: float, etiket: str):
         ex.shutdown(wait=False, cancel_futures=True)
 
 
-def tts_cumleleri(cumleler: list, client, bosluk_ms: int = ayarlar.TTS_CUMLE_ARASI_MS):
+def tts_cumleleri(cumleler: list, client, bosluk_ms: int = ayarlar.TTS_CUMLE_ARASI_MS, ton_ipucu: str = ""):
     """OpenAI TTS'i cümle cümle PARALEL çalıştırır; her cümleyi köprü ses işlemesinden geçirip SIRAYLA verir.
     İlk cümle hazır olur olmaz verilir (sonrakiler arkada üretilmeye devam eder). Hata olursa istisna fırlatır.
     TTS_YEDEK_ISTEK açıksa eşiği aşan cümleye bir yedek istek açılır; ilk başarıyla biten kullanılır.
-    bosluk_ms: 2. cümleden itibaren başa eklenen sessizlik."""
+    bosluk_ms: 2. cümleden itibaren başa eklenen sessizlik.
+    ton_ipucu: boşsa talimat değişmez; doluysa bu cevabın her cümlesine (yedek istek dahil) eklenir."""
     bosluk = bytes(2 * ayarlar.SAMPLE_RATE_ESP * bosluk_ms // 1000)
+    ipucu = ton_ipucu or ""
     ex = ThreadPoolExecutor(max_workers=max(1, 2 * len(cumleler)))
     try:
         baslar, isler = [], []
         for cumle in cumleler:
             baslar.append(time.time())
-            isler.append(ex.submit(_openai_tts_16k, client, cumle))
+            isler.append(ex.submit(_openai_tts_16k, client, cumle, ipucu))
         for i, (cumle, gorev, bas) in enumerate(zip(cumleler, isler, baslar)):
             adaylar = [gorev]
             if ayarlar.TTS_YEDEK_ISTEK and not gorev.done():
@@ -332,7 +360,7 @@ def tts_cumleleri(cumleler: list, client, bosluk_ms: int = ayarlar.TTS_CUMLE_ARA
                 if not gorev.done():
                     gecen = time.time() - bas
                     log(f"  [TTS] cumle {i + 1} yavas ({gecen:.1f} sn) -> yedek istek")
-                    adaylar.append(ex.submit(_openai_tts_16k, client, cumle))
+                    adaylar.append(ex.submit(_openai_tts_16k, client, cumle, ipucu))
             pcm = postprocess_pcm16k(_ilk_basarili(adaylar), ayarlar.NORMALIZE_TARGET_DBFS)
             if pcm:
                 yield (bosluk + pcm) if i else pcm
@@ -340,11 +368,12 @@ def tts_cumleleri(cumleler: list, client, bosluk_ms: int = ayarlar.TTS_CUMLE_ARA
         ex.shutdown(wait=False, cancel_futures=True)
 
 
-def tts_uret(metin: str, client):
-    """(pcm16k_bytes, kaynak) döner; hiçbiri çalışmazsa (b'', 'yok')."""
+def tts_uret(metin: str, client, ton_ipucu: str = ""):
+    """(pcm16k_bytes, kaynak) döner; hiçbiri çalışmazsa (b'', 'yok').
+    ton_ipucu boşsa talimat değişmez."""
     if client is not None:
         try:
-            pcm = b"".join(tts_cumleleri(cumlelere_bol(metin) or [metin], client))
+            pcm = b"".join(tts_cumleleri(cumlelere_bol(metin) or [metin], client, ton_ipucu=ton_ipucu))
             if pcm:
                 return pcm, "openai"
         except Exception as e:  # noqa: BLE001
@@ -498,6 +527,10 @@ def stt_cagri(client, pcm: bytes):
     raise son_hata if son_hata else RuntimeError("STT modeli yok")
 
 
+# Yüz jesti. Bilinmeyen değer "yok" olur (duygu gibi).
+_JESTLER = ("yok", "goz_kirp", "kalp", "yildiz", "utanma", "gulme", "dusunme",
+            "saskin_zipla", "uykulu", "merak")
+
 _SEMA = {
     "name": "pitircik_cevap",
     "strict": True,
@@ -507,11 +540,25 @@ _SEMA = {
             "cevap": {"type": "string"},
             "duygu": {"type": "string", "enum": ["mutlu", "uzgun", "saskin", "notr"]},
             "ekran": {"type": "string"},
+            "jest": {"type": "string", "enum": list(_JESTLER)},
+            "devam_dinle": {"type": "boolean"},
         },
-        "required": ["cevap", "duygu", "ekran"],
+        "required": ["cevap", "duygu", "ekran", "jest", "devam_dinle"],
         "additionalProperties": False,
     },
 }
+
+
+def _jest_sec(ham) -> str:
+    """Bilinmeyen, boş ya da dize olmayan jest → yok. Büyük/küçük harf duygu gibi aynen kalır."""
+    if isinstance(ham, str) and ham in _JESTLER:
+        return ham
+    return "yok"
+
+
+def _devam_sec(ham) -> bool:
+    """Yalnızca gerçek bool. 1, "true", null → false."""
+    return ham if isinstance(ham, bool) else False
 
 
 def _llm_kw(model, mesajlar, sec, arac_gonder):
@@ -641,6 +688,13 @@ def _arac_ozet(ad, argumanlar):
             return str(arg.get("madde") or "")[:40]
         if ad in ("vikipedi_ara", "haber_ara"):
             return str(arg.get("sorgu") or "")[:50]
+        if ad == "zar_at":
+            adet = arg.get("adet")
+            return "1" if adet is None else str(adet)
+        if ad == "yazi_tura":
+            return "yazi-tura"
+        if ad == "tas_kagit_makas":
+            return str(arg.get("oyuncu") or "")
     except Exception:  # noqa: BLE001
         return ""
     return ""
@@ -724,21 +778,35 @@ def _hava_yuzu(soru, cevap, model_duygu, hava):
     return _wmo_duygu(kod, model_duygu)
 
 
+def _hafiza_json(cevap, duygu, ekran, jest, devam_dinle) -> str:
+    """Hafızadaki asistan turu. Eski alanlar durur; jest ve devam_dinle eklenir."""
+    return json.dumps(
+        {"cevap": cevap, "duygu": duygu, "ekran": ekran,
+         "jest": jest, "devam_dinle": bool(devam_dinle)},
+        ensure_ascii=False)
+
+
 def llm_cagri(client, soru: str, m: int, e: int, sicaklik, gecmis=None,
-              sevilme=None, sallanma=None, ilgisizlik=None, sayaclar=None, arac_kullan=None):
-    """(dict, model, eylemler, arac_iz) döner. dict: cevap, duygu, ekran.
-    gecmis: bu oturumun onceki turlari [(soru, cevap, duygu, ekran), ...] (yoksa bos).
+              sevilme=None, sallanma=None, ilgisizlik=None, sayaclar=None, arac_kullan=None,
+              gunluk_sohbet=None, gun_dilimi=None):
+    """(dict, model, eylemler, arac_iz) döner. dict: cevap, duygu, ekran (jest modelden gelir).
+    gecmis: [(soru, cevap, duygu, ekran, jest, devam_dinle), ...] (eski 4'lü tur da okunur).
     Araç turu en fazla ARAC_TUR_MAX. Hafızaya araç mesajı yazılmaz; onu çağıran yapar.
     arac_kullan=False ise (selam) tools gönderilmez.
-    arac_iz: {"kutlama": bool, "hava": dict|None} — yalnızca bu istek."""
+    arac_iz: {"kutlama": bool, "hava": dict|None} — yalnızca bu istek.
+    gunluk_sohbet / gun_dilimi: sistem talimatına kısa bağlam (None = satır yok)."""
     if arac_kullan is None:
         arac_kullan = bool(ayarlar.ARACLAR_ACIK)
     temel = [{"role": "system", "content": ayarlar.sistem_talimati_olustur(
-        m, e, sicaklik, None, sevilme, sallanma, ilgisizlik, sayaclar=sayaclar)}]
-    for eski_soru, eski_cevap, eski_duygu, eski_ekran in (gecmis or ()):
+        m, e, sicaklik, None, sevilme, sallanma, ilgisizlik, sayaclar=sayaclar,
+        gunluk_sohbet=gunluk_sohbet, gun_dilimi=gun_dilimi)}]
+    for tur in (gecmis or ()):
+        eski_soru, eski_cevap, eski_duygu, eski_ekran = tur[0], tur[1], tur[2], tur[3]
+        eski_jest = tur[4] if len(tur) > 4 else "yok"
+        eski_devam = tur[5] if len(tur) > 5 else False
         temel.append({"role": "user", "content": eski_soru})
-        temel.append({"role": "assistant", "content": json.dumps(
-            {"cevap": eski_cevap, "duygu": eski_duygu, "ekran": eski_ekran}, ensure_ascii=False)})
+        temel.append({"role": "assistant", "content": _hafiza_json(
+            eski_cevap, eski_duygu, eski_ekran, eski_jest, eski_devam)})
     temel.append({"role": "user", "content": soru})
     son_hata = None
     tavan = max(0, int(ayarlar.ARAC_TUR_MAX))
@@ -842,6 +910,20 @@ def sayac_kontrol_ve_artir() -> bool:
         except OSError:
             pass
         return True
+
+
+def gunluk_sohbet_oku() -> int:
+    """Bugünkü sohbet sayısı. Sayaç dosyasını salt okur; artırmaz. Eski gün ya da bozuk dosya → 0."""
+    bugun = datetime.now().strftime("%Y-%m-%d")
+    with _sayac_lock:
+        try:
+            with open(ayarlar.SAYAC_DOSYASI, "r", encoding="utf-8") as f:
+                d = json.load(f)
+            if isinstance(d, dict) and d.get("tarih") == bugun:
+                return max(0, int(d.get("sayi", 0)))
+        except (OSError, ValueError, TypeError):
+            pass
+    return 0
 
 
 def jsonl_yaz(kayit: dict):
@@ -1015,10 +1097,13 @@ def hafiza_getir(oturum):
         return list(kuyruk)
 
 
-def hafiza_ekle(oturum, soru, cevap, duygu, ekran):
-    """Gercek bir turu ekler. Oturum sayisi HAFIZA_OTURUM_MAX'i asarsa en eski oturum dusurulur."""
+def hafiza_ekle(oturum, soru, cevap, duygu, ekran, jest="yok", devam_dinle=False):
+    """Gercek bir turu ekler. Oturum sayisi HAFIZA_OTURUM_MAX'i asarsa en eski oturum dusurulur.
+    jest / devam_dinle asistan JSON'una yazilir; tur sayisi ve oturum kurallari ayni."""
     if not oturum:
         return
+    jest = _jest_sec(jest)
+    devam_dinle = _devam_sec(devam_dinle)
     with _hafiza_lock:
         kuyruk = _hafiza.get(oturum)
         if kuyruk is None:
@@ -1026,7 +1111,7 @@ def hafiza_ekle(oturum, soru, cevap, duygu, ekran):
             _hafiza[oturum] = kuyruk
         else:
             _hafiza.move_to_end(oturum)
-        kuyruk.append((soru, cevap, duygu, ekran))
+        kuyruk.append((soru, cevap, duygu, ekran, jest, devam_dinle))
         while len(_hafiza) > ayarlar.HAFIZA_OTURUM_MAX:
             _hafiza.popitem(last=False)
 
@@ -1046,6 +1131,7 @@ def _kayit(b: dict, tts_s: float, tts_kaynak: str, ilk_ses=None):
     jsonl_yaz({
         "zaman": datetime.now().isoformat(timespec="seconds"),
         "duyulan": b["duyulan"], "cevap": b["cevap"], "duygu": b["duygu"], "ekran": b["ekran"],
+        "jest": b.get("jest", "yok"), "devam_dinle": b.get("devam_dinle") is True,
         "hafiza_tur": hafiza_tur,
         "eylemler": list(b.get("eylemler") or []),
         "sureler": sureler,
@@ -1059,7 +1145,7 @@ def _parcali_ses_uret(kayit: SesParcalari, cumleler: list, b: dict):
     ilk_ses = None
     kaynak = "openai"
     try:
-        for pcm in tts_cumleleri(cumleler, _client, bosluk_ms=0):   # cümle arası duraksama = ESP'nin indirme arası
+        for pcm in tts_cumleleri(cumleler, _client, bosluk_ms=0, ton_ipucu=b.get("ton_ipucu") or ""):
             kayit.ekle(pcm)
             if ilk_ses is None:
                 ilk_ses = time.time() - b["t0"]
@@ -1081,14 +1167,19 @@ def _parcali_ses_uret(kayit: SesParcalari, cumleler: list, b: dict):
 
 
 def _ses_cevabi(duyulan, cevap, duygu, ekran, stt_s, llm_s, stt_model, llm_model, t0, parcali,
-                hafiza_tur, eylemler, kutlama=False):
+                hafiza_tur, eylemler, kutlama=False, jest="yok", devam_dinle=False):
     """TTS + JSON. /ask, /ask_text, /soyle ve /selam aynı gövdeyi kullanır.
-    kutlama: bu istekte yapılacaklar maddesi gerçekten düştüyse True."""
+    kutlama: bu istekte yapılacaklar maddesi gerçekten düştüyse True.
+    jest / devam_dinle eski robotta yok sayılır. Ton, bu cevabın her cümlesine eklenir."""
     eylemler = list(eylemler or [])
+    jest = _jest_sec(jest)
+    devam_dinle = _devam_sec(devam_dinle)
+    ton = _ton_ipucu(duygu, jest)
     b = {"duyulan": duyulan, "cevap": cevap, "duygu": duygu, "ekran": ekran, "stt_s": stt_s, "llm_s": llm_s,
          "stt_model": stt_model, "llm_model": llm_model, "t0": t0, "hafiza_tur": hafiza_tur,
-         "eylemler": eylemler}
+         "eylemler": eylemler, "jest": jest, "devam_dinle": devam_dinle, "ton_ipucu": ton}
     govde = {"duyulan": duyulan, "cevap": cevap, "duygu": duygu, "ekran": ekran,
+             "jest": jest, "devam_dinle": devam_dinle,
              "eylemler": eylemler, "kutlama": bool(kutlama)}
     if parcali:
         # Yalnızca parçalı yol: kısa ilk cümle ("Merhaba!") tek başına kalsın. Eski yol varsayılan 12'yi kullanır.
@@ -1099,7 +1190,7 @@ def _ses_cevabi(duyulan, cevap, duygu, ekran, stt_s, llm_s, stt_model, llm_model
         govde.update({"id": kimlik, "pcm_bytes": -1})
         return jsonify(govde)
     t = time.time()
-    pcm, tts_kaynak = tts_uret(cevap, _client)
+    pcm, tts_kaynak = tts_uret(cevap, _client, ton_ipucu=ton)
     tts_s = time.time() - t
     kimlik = cache_ekle(pcm) if pcm else ""
     _kayit(b, tts_s, tts_kaynak)
@@ -1118,6 +1209,8 @@ def isle(duyulan: str, stt_s: float, stt_model, m, e, sic, t0: float, parcali: b
     hafiza_tur = 0
     eylemler = []
     kutlama = False
+    jest = "yok"
+    devam_dinle = False
     if len(duyulan.strip()) < 2:
         cevap, duygu, ekran = ayarlar.SESSIZ_CEVAP, "saskin", ayarlar.SESSIZ_EKRAN
     else:
@@ -1125,22 +1218,26 @@ def isle(duyulan: str, stt_s: float, stt_model, m, e, sic, t0: float, parcali: b
         hafiza_tur = len(gecmis)
         t = time.time()
         veri, llm_model, eylemler, arac_iz = llm_cagri(
-            _client, duyulan, m, e, sic, gecmis, sevilme, sallanma, ilgisizlik, sayaclar=sayaclar)
+            _client, duyulan, m, e, sic, gecmis, sevilme, sallanma, ilgisizlik, sayaclar=sayaclar,
+            gunluk_sohbet=gunluk_sohbet_oku(), gun_dilimi=ayarlar.gun_dilimi_yazi(datetime.now().hour))
         llm_s = time.time() - t
         ham_cevap = str(veri.get("cevap", "")).strip()
         cevap = ham_cevap or "Hmm, bir an düşündüm ama söyleyemedim."
         duygu = veri.get("duygu", "notr")
         if duygu not in ("mutlu", "uzgun", "saskin", "notr"):
             duygu = "notr"
+        jest = _jest_sec(veri.get("jest", "yok"))
+        devam_dinle = _devam_sec(veri.get("devam_dinle", False))
         hava = arac_iz.get("hava") if isinstance(arac_iz, dict) else None
         if isinstance(hava, dict) and "hata" not in hava:
+            # Hava yüzü yalnızca duyguyu değiştirir; jest ve devam_dinle aynı kalır.
             duygu = _hava_yuzu(duyulan, cevap, duygu, hava)
         ekran = ekran_temizle(str(veri.get("ekran", "")) or cevap) or ekran_temizle(cevap)
         if ham_cevap:
-            hafiza_ekle(oturum, duyulan, cevap, duygu, ekran)
+            hafiza_ekle(oturum, duyulan, cevap, duygu, ekran, jest, devam_dinle)
         kutlama = bool(arac_iz.get("kutlama")) if isinstance(arac_iz, dict) else False
     return _ses_cevabi(duyulan, cevap, duygu, ekran, stt_s, llm_s, stt_model, llm_model,
-                       t0, parcali, hafiza_tur, eylemler, kutlama)
+                       t0, parcali, hafiza_tur, eylemler, kutlama, jest, devam_dinle)
 
 
 def _on_kontrol():
@@ -1231,12 +1328,13 @@ def ask_text():
 
 _SOYLE_MAX = 300
 def _gun_dilimi(saat: int) -> str:
-    """Selam için günün dilimi (model gece 02'de 'Günaydın' demesin)."""
-    if 5 <= saat < 11:
+    """Selam cümlesi. Saat sınırları ayarlar.gun_dilimi_yazi ile aynı (11–17 öğle → selamda gündüz)."""
+    dilim = ayarlar.gun_dilimi_yazi(saat)
+    if dilim == "sabah":
         return "sabah (Günaydın de)"
-    if 11 <= saat < 17:
+    if dilim == "öğle":
         return "gündüz (Merhaba ya da İyi günler de)"
-    if 17 <= saat < 22:
+    if dilim == "akşam":
         return "akşam (İyi akşamlar de)"
     return "gece, geç saat (Günaydın DEME; selam ver ve nazikçe dinlenmesini öner)"
 
@@ -1268,7 +1366,9 @@ def soyle():
         return on
     duygu = _duygu_sec(veri.get("duygu"))
     ekran = ekran_temizle(metin) or ekran_temizle(metin)
-    return _ses_cevabi("", metin, duygu, ekran, 0.0, 0.0, None, None, t0, _parcali_mi(), 0, [])
+    # /soyle: jest yok, devam_dinle false (gövdedeki alan yok sayılır).
+    return _ses_cevabi("", metin, duygu, ekran, 0.0, 0.0, None, None, t0, _parcali_mi(), 0, [],
+                       jest="yok", devam_dinle=False)
 
 
 @app.route("/selam", methods=["POST"])
@@ -1291,7 +1391,9 @@ def selam():
         cevap = ham or "Merhaba!"
         duygu = _duygu_sec(veri.get("duygu"))
         ekran = ekran_temizle(str(veri.get("ekran", "")) or cevap) or ekran_temizle(cevap)
-        return _ses_cevabi("", cevap, duygu, ekran, 0.0, llm_s, None, llm_model, t0, _parcali_mi(), 0, [])
+        # /selam: modelin jest / devam_dinle değeri yok sayılır.
+        return _ses_cevabi("", cevap, duygu, ekran, 0.0, llm_s, None, llm_model, t0, _parcali_mi(), 0, [],
+                           jest="yok", devam_dinle=False)
     except Exception as ex:  # noqa: BLE001
         log(f"  [HATA] /selam: {type(ex).__name__}: {guvenli_metin(ex)}")
         return jsonify({"hata": "openai hatasi"}), 503

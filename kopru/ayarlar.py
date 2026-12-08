@@ -24,6 +24,18 @@ TTS_SES = "sage"
 TTS_HIZ = 1.15
 TTS_ALTERNATIF_SESLER = ["coral", "nova", "shimmer", "sage"]
 TTS_TALIMAT = "Tatlı, sevimli, sıcak ve neşeli genç bir arkadaş sesiyle konuş; doğal, güler yüzlü ve akıcı Türkçe olsun."
+# Aynı ses, hafif ton. Anahtar duygu ya da jest olabilir; dolu jest ipucu duyguyu ezer. Boş ipucu eklenmez.
+TTS_DUYGU_TONU = True
+TTS_TON_IPUCU = {
+    "mutlu": "Biraz daha neşeli ve gülümseyerek konuş.",
+    "uzgun": "Biraz daha yumuşak, yavaş ve şefkatli konuş.",
+    "saskin": "Hafif şaşırmış ve meraklı bir tonla konuş.",
+    "yildiz": "Heyecanlı ve enerjik konuş.",
+    "utanma": "Hafif utangaç ve sevimli konuş.",
+    "uykulu": "Biraz uykulu ve sakin konuş.",
+    "gulme": "Kıkırdayarak, eğlenerek konuş.",
+    "notr": "",
+}
 
 EDGE_TTS_SES = "tr-TR-EmelNeural"
 TTS_ZAMAN_ASIMI = 6.0           # tek cümlelik TTS isteği (sn); aşılırsa bir kez daha denenir
@@ -101,6 +113,22 @@ def _tarih_yazi(simdi) -> str:
     return f"{simdi.day} {_AYLAR[simdi.month - 1]} {simdi.year} {_GUNLER[simdi.weekday()]}, saat {simdi:%H:%M}"
 
 
+def gun_dilimi_yazi(saat: int) -> str:
+    """Saatten kısa gün dilimi: sabah / öğle / akşam / gece.
+    Sınırlar selamla aynı: 5–11 sabah, 11–17 öğle, 17–22 akşam, dışı gece."""
+    try:
+        s = int(saat)
+    except (TypeError, ValueError):
+        s = 0
+    if 5 <= s < 11:
+        return "sabah"
+    if 11 <= s < 17:
+        return "öğle"
+    if 17 <= s < 22:
+        return "akşam"
+    return "gece"
+
+
 def _his_yazi(sevilme, sallanma, ilgisizlik) -> str:
     """Robotun son dakikadaki sensör girdilerini (bulanık mantık girdileri) cümleye çevirir."""
     parcalar = []
@@ -142,9 +170,10 @@ def _sayac_yazi(sayaclar) -> str:
 
 
 def sistem_talimati_olustur(m: int, e: int, sicaklik=None, simdi=None, sevilme=None, sallanma=None,
-                            ilgisizlik=None, sayaclar=None) -> str:
+                            ilgisizlik=None, sayaclar=None, gunluk_sohbet=None, gun_dilimi=None) -> str:
     """LLM sistem talimatı (IS_DOSYASI Bölüm 4.4; 8 Aralık: kimlik, yetenek sınırları, tutarlılık, bağlam).
-    simdi: datetime (None = şimdi). sevilme/sallanma/ilgisizlik: robotun bulanık mantık girdileri (yoksa None)."""
+    simdi: datetime (None = şimdi). sevilme/sallanma/ilgisizlik: robotun bulanık mantık girdileri (yoksa None).
+    gunluk_sohbet: bugünkü sohbet sayısı (None = satır yok). gun_dilimi: sabah/öğle/akşam/gece (None = satır yok)."""
     from datetime import datetime
     simdi = simdi or datetime.now()
     metin = (
@@ -217,4 +246,15 @@ def sistem_talimati_olustur(m: int, e: int, sicaklik=None, simdi=None, sevilme=N
             "oda sıcaklığı değildir. Yalnızca soru sıcaklık, hava ya da \"nasılsın\" ile ilgiliyse "
             "esprili bir şekilde kısaca değin.\n"
         )
+    # [Beyin 2.0] gunluk_sohbet / gun_dilimi — kisa baglam satirlari (None ise eklenmez)
+    if gunluk_sohbet is not None:
+        try:
+            n_sohbet = int(gunluk_sohbet)
+        except (TypeError, ValueError):
+            n_sohbet = 0
+        if n_sohbet < 0:
+            n_sohbet = 0
+        metin += f"- Bugünkü sohbet sayısı: {n_sohbet}.\n"
+    if gun_dilimi:
+        metin += f"- Günün dilimi: {gun_dilimi}.\n"
     return metin.rstrip()
