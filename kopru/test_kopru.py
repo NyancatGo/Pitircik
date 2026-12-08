@@ -220,7 +220,7 @@ def offline_testler():
     kontrol("LLM: temperature gönderilmedi", "temperature" not in son)
     kontrol("LLM: yedek modele geçildi (gpt-5-mini)", son["model"] == "gpt-5-mini")
     kontrol("LLM: max_completion_tokens=200", son.get("max_completion_tokens") == 200)
-    kontrol("LLM: sistem talimatında M/E/sıcaklık", "mutluluk=72/100" in son["messages"][0]["content"] and "31 °C" in son["messages"][0]["content"])
+    kontrol("LLM: sistem talimatında M/E/sıcaklık", "Ruh hâlin: mutlusun" in son["messages"][0]["content"] and "31 °C" in son["messages"][0]["content"])
     kontrol("LLM: json_schema", son["response_format"]["type"] == "json_schema")
     kontrol("LLM: ilk deneme reasoning_effort=none", llm_cagrilari[0][2].get("reasoning_effort") == "none")
     kontrol("LLM: 'none' desteklenmeyince 'low'a geçildi", son.get("reasoning_effort") == "low")
@@ -980,14 +980,14 @@ def offline_testler():
     r_me = c.post("/ask_text", json={"soru": "Sadece mutluluk"}, headers={"X-Ruh-Hali": "M=40;E=80"})
     icerik_me = _mesajlar(K._client)[0]["content"]
     kontrol("yalniz M/E his satiri yok, 200",
-            r_me.status_code == 200 and "Son hislerin" not in icerik_me and "mutluluk=40/100" in icerik_me
+            r_me.status_code == 200 and "Son hislerin" not in icerik_me and "Ruh hâlin: normalsin" in icerik_me
             and yil in icerik_me)
     r_cop = c.post("/ask_text", json={"soru": "Cop baslik"}, headers={"X-Ruh-Hali": "?? cop ??"})
     j_cop = r_cop.get_json() or {}
     icerik_cop = _mesajlar(K._client)[0]["content"]
     kontrol("cop ruh hali 200, varsayilan, his yok",
             r_cop.status_code == 200 and j_cop.get("duygu") in ("mutlu", "uzgun", "saskin", "notr")
-            and "mutluluk=50/100" in icerik_cop and "Son hislerin" not in icerik_cop)
+            and "Ruh hâlin: normalsin" in icerik_cop and "Son hislerin" not in icerik_cop)
 
     print("\n== asistan araçları ==")
     arac_testleri(c, gecici)
@@ -1563,7 +1563,7 @@ def arac_testleri(c, gecici):
                 and "ekran" in j and "tools" not in kw
                 and kw["messages"][-1]["content"].startswith("[Sistem: robot az önce açıldı. Saat ")
                 and "günün dilimi:" in kw["messages"][-1]["content"]
-                and "mutluluk=80/100" in sistem and "Pomodoro 1/4" in sistem and "selam009" not in K._hafiza,
+                and "Ruh hâlin: çok mutlusun" in sistem and "Pomodoro 1/4" in sistem and "selam009" not in K._hafiza,
                 f"HTTP {r.status_code} cevap={j.get('cevap')!r}")
         r = c.post("/ask_text", json={"soru": "Selam sonrasi"}, headers={"X-Oturum": "selam009"})
         kullanici = [m["content"] for m in son_kw(s)["messages"] if m["role"] == "user"]
