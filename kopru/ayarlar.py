@@ -6,6 +6,9 @@ SURUM = "1.0.0"
 
 HOST = "0.0.0.0"
 PORT = 5000
+# Köprüyü kullanabilen ağlar. Dışı 403. Env PITIRCIK_IZINLI_AGLAR (virgülle CIDR) listeyi ezer.
+# 192.168.137.0/24 Windows mobil erişim noktası, 172.20.10.0/28 iPhone, 192.168.43.0/24 Android.
+IZINLI_AGLAR = ["127.0.0.0/8", "192.168.137.0/24", "172.20.10.0/28", "192.168.43.0/24"]
 
 MAX_CONTENT_LENGTH = 256 * 1024
 MAX_ASK_BYTES = 192000          # 6 sn @ 16 kHz s16le mono
@@ -14,6 +17,7 @@ SAMPLE_RATE_ESP = 16000
 SAMPLE_RATE_OPENAI_TTS = 24000
 
 AUDIO_CACHE_MAX = 10
+AUDIO_TTL_SN = 120              # ses kaydı en fazla bu kadar saniye tutulur (zaman aşımında silinmez)
 GUNLUK_SINIR = 300              # env: PITIRCIK_GUNLUK_SINIR ile ezilebilir
 
 # Model adları (sırayla denenir; bulunamazsa sıradakine geçilir)
@@ -65,6 +69,10 @@ STT_HPF_HZ = 80                 # uğultu ve elde tutma gürültüsü
 STT_KIRP_PAD_MS = 300           # ilk/son konuşma çerçevesinin iki yanı
 STT_HEDEF_DBFS = -3.0           # tepe hedefi
 STT_MAX_KAZANC_DB = 20          # sessiz kayda en fazla bu kadar kazanç
+# Sessiz kayıtta STT'ye hiç gitme (para + "duyamadım" hızlı): hem tabanın bu kadar üstüne çıkan an yok
+# hem de en yüksek seviye bu değerin altında
+STT_SESSIZ_GORELI_DB = 12
+STT_SESSIZ_MUTLAK_DBFS = -30.0
 # Özel ad ve teknik sözcükler için ipucu (model sessizlikte listeyi tekrar edebilir).
 STT_IPUCU = "Pıtırcık, Bartın, ESP32, PWM, OLED, bulanık mantık, Arduino, sensör, mikrodenetleyici"
 
@@ -88,6 +96,7 @@ HAFIZA_OTURUM_MAX = 8           # aynı anda tutulan en fazla oturum (eski olan 
 # Asistan araçları (model gerektiğinde çağırır; hepsi laptopta çalışır)
 ARACLAR_ACIK = True
 ARAC_TUR_MAX = 3                # bir soruda en fazla bu kadar araç turu
+ARAC_SURE_BUTCE_SN = 12         # bir sorudaki araç döngüsünün toplam süresi (sn)
 VARSAYILAN_SEHIR = "Bartın"     # hava durumunda şehir söylenmezse
 HAVA_ONBELLEK_SN = 600          # aynı şehrin hava durumu 10 dk önbellekte (Open-Meteo, ücretsiz, anahtarsız)
 HAVA_ZAMAN_ASIMI = 6.0
@@ -96,7 +105,7 @@ YAPILACAKLAR_DOSYASI = KAYIT_KLASORU / "yapilacaklar.json"   # laptopta kalır; 
 ARAMA_ZAMAN_ASIMI = 6.0
 VIKIPEDI_ONBELLEK_SN = 3600     # aynı arama 1 saat önbellekte
 HABER_ONBELLEK_SN = 600         # haber araması 10 dk önbellekte
-HABER_MAX = 6                   # modele verilecek en fazla haber başlığı
+HABER_MAX = 5                   # modele verilecek en fazla haber (başlık, kaynak, tarih)
 YAPILACAK_MAX = 30
 POMODORO_CALISMA_DK = 25
 POMODORO_MOLA_DK = 5
