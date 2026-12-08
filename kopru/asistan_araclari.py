@@ -17,7 +17,7 @@ import threading
 import time
 import unicodedata
 import xml.etree.ElementTree as ET
-from datetime import datetime
+from datetime import date, datetime, timedelta, timezone
 from email.utils import parsedate_to_datetime
 from pathlib import Path
 from urllib.parse import quote, urlencode
@@ -201,6 +201,28 @@ ARAC_SEMALARI = [
           "Sonucu kendi cümlenle söyle.",
           {"oyuncu": {"type": "string", "enum": ["tas", "kagit", "makas"],
                       "description": "Kullanıcının seçimi."}}),
+    _sema("tarih_hesapla",
+          "Tarih hesaplar: iki tarih arası gün (ör. sınava kaç gün kaldı), bir tarihe gün ekleme, bir tarihin "
+          "haftanın hangi günü olduğu. Bugünün tarihi talimatta; göreli tarihleri (yarın, gelecek cuma, 15 Ocak) "
+          "YYYY-MM-DD'ye sen çevir.",
+          {"islem": {"type": "string", "enum": ["fark", "ekle", "gun"],
+                     "description": "Yapılacak tarih işlemi."},
+           "tarih1": _yazi_veya_yok("Başlangıç ya da incelenecek tarih (YYYY-MM-DD). Null ise bugün."),
+           "tarih2": _yazi_veya_yok("Fark işleminde bitiş tarihi (YYYY-MM-DD)."),
+           "gun": _tam_veya_yok("Eklenecek ya da çıkarılacak gün sayısı; ekle işleminde zorunlu.")}),
+    _sema("doviz_kuru",
+          "İki para birimi arasındaki günlük referans kurunu getirir ve miktarı çevirir. Kaynak kod ya da Türkçe "
+          "para birimi adı olabilir; hedef verilmezse TRY kullanılır.",
+          {"kaynak": _yazi("Para birimi kodu ya da Türkçe adı (dolar, avro, USD gibi)."),
+           "hedef": _yazi_veya_yok("Hedef para birimi. Null ise TRY."),
+           "miktar": _sayi_veya_yok("Çevrilecek miktar. Null ise 1.")}),
+    _sema("dunya_saati",
+          "Başka bir şehrin yerel saatini, tarihini, saat dilimini ve laptopa göre saat farkını getirir.",
+          {"sehir": _yazi("Saati öğrenilecek şehir.")}),
+    _sema("gunun_ozeti",
+          "Günün kısa özeti: tarih, varsayılan şehrin havası, yapılacaklar ve robottaki sayaçlar. 'Bugün neler var', "
+          "'günüm nasıl', 'sabah özeti' gibi isteklerde kullan.",
+          {}),
 ]
 
 _ARAC_ADLARI = {s["function"]["name"] for s in ARAC_SEMALARI}
@@ -1057,6 +1079,226 @@ def _tas_kagit_makas(arg, _baglam):
 
 
 # --------------------------------------------------------------------------
+# Tarih, döviz, dünya saati ve günün özeti
+# --------------------------------------------------------------------------
+_TARIH_GUNLER = ("Pazartesi", "Salı", "Çarşamba", "Perşembe", "Cuma", "Cumartesi", "Pazar")
+_TARIH_AYLAR = ("Ocak", "Şubat", "Mart", "Nisan", "Mayıs", "Haziran", "Temmuz", "Ağustos",
+                "Eylül", "Ekim", "Kasım", "Aralık")
+_DOVIZ_URL = "https://api.frankfurter.dev/v1/latest"
+_DOVIZ_NOT = "Avrupa Merkez Bankası'nın günlük referans kuru; anlık piyasa fiyatı değildir."
+_PARA_ADLARI = {
+    "dolar": "USD", "abd dolari": "USD", "amerikan dolari": "USD", "usd": "USD",
+    "euro": "EUR", "avro": "EUR", "eur": "EUR",
+    "sterlin": "GBP", "ingiliz sterlini": "GBP", "pound": "GBP", "gbp": "GBP",
+    "frank": "CHF", "isvicre frangi": "CHF", "chf": "CHF",
+    "yen": "JPY", "japon yeni": "JPY", "jpy": "JPY",
+    "lira": "TRY", "tl": "TRY", "turk lirasi": "TRY", "try": "TRY",
+}
+
+
+def _tarih_tr(tarih):
+    return f"{tarih.day} {_TARIH_AYLAR[tarih.month - 1]} {tarih.year} {_TARIH_GUNLER[tarih.weekday()]}"
+
+
+def _tarih_ayristir(deger):
+    if deger is None:
+        tarih = date.today()
+    else:
+        if not isinstance(deger, str):
+            raise ValueError("Tarih YYYY-MM-DD biçiminde olmalı.")
+        try:
+            tarih = datetime.strptime(deger, "%Y-%m-%d").date()
+        except ValueError:
+            raise ValueError("Geçersiz tarih; YYYY-MM-DD biçimini kullan.") from None
+    if not 1900 <= tarih.year <= 2200:
+        raise ValueError("Tarih yılı 1900 ile 2200 arasında olmalı.")
+    return tarih
+
+
+def _tarih_hesapla(arg, _baglam):
+    try:
+        islem = arg.get("islem")
+        if islem not in ("fark", "ekle", "gun"):
+            return _hata("İşlem fark, ekle ya da gun olmalı.")
+        baslangic = _tarih_ayristir(arg.get("tarih1"))
+        if islem == "fark":
+            if arg.get("tarih2") is None:
+                return _hata("Fark için tarih2 gerekli.")
+            bitis = _tarih_ayristir(arg.get("tarih2"))
+            fark = (bitis - baslangic).days
+            return {
+                "islem": islem, "baslangic": _tarih_tr(baslangic), "bitis": _tarih_tr(bitis),
+                "gun_farki": fark, "hafta": abs(fark) // 7, "artan_gun": abs(fark) % 7,
+                "bitis_gunu": _TARIH_GUNLER[bitis.weekday()],
+            }, []
+        if islem == "ekle":
+            if arg.get("gun") is None:
+                return _hata("Gün eklemek için gun alanı gerekli.")
+            gun, hata = _tam_sayi(arg.get("gun"), -36500, 36500, "Gün")
+            if hata:
+                return _hata(hata)
+            sonuc = baslangic + timedelta(days=gun)
+            if not 1900 <= sonuc.year <= 2200:
+                return _hata("Sonuç yılı 1900 ile 2200 arasında olmalı.")
+            return {
+                "islem": islem, "baslangic": _tarih_tr(baslangic), "gun": gun,
+                "sonuc": _tarih_tr(sonuc), "sonuc_iso": sonuc.isoformat(),
+            }, []
+        return {
+            "islem": islem, "tarih": _tarih_tr(baslangic),
+            "haftanin_gunu": _TARIH_GUNLER[baslangic.weekday()],
+            "hafta_sonu": baslangic.weekday() >= 5, "yilin_gunu": baslangic.timetuple().tm_yday,
+        }, []
+    except ValueError as ex:
+        return _hata(str(ex))
+    except Exception:  # noqa: BLE001
+        return _hata("Tarih hesaplanamadı.")
+
+
+def _para_birimi(deger, ad):
+    ham = str(deger or "").strip()
+    norm = _birim_norm(ham)
+    if norm in ("altin", "gram altin", "bitcoin", "btc"):
+        raise ValueError("Altın ve kripto fiyatı veremiyorum; yalnız döviz kuru.")
+    if norm in ("ruble", "rus rublesi", "rub"):
+        raise ValueError("Bu para birimi desteklenmiyor.")
+    if norm in _PARA_ADLARI:
+        return _PARA_ADLARI[norm]
+    if re.fullmatch(r"[A-Za-z]{3}", ham):
+        return ham.upper()
+    raise ValueError(f"{ad} para birimi tanınmadı.")
+
+
+def _doviz_kuru(arg, _baglam):
+    try:
+        kaynak = _para_birimi(arg.get("kaynak"), "Kaynak")
+        hedef = _para_birimi(arg.get("hedef") or "TRY", "Hedef")
+        ham_miktar = arg.get("miktar")
+        if ham_miktar is None:
+            miktar = 1
+        elif isinstance(ham_miktar, bool):
+            return _hata("Miktar 0'dan büyük ve en fazla 1000000000 olmalı.")
+        else:
+            try:
+                miktar = float(ham_miktar)
+            except (TypeError, ValueError):
+                return _hata("Miktar sayı olmalı.")
+        if not math.isfinite(miktar) or not 0 < miktar <= 1e9:
+            return _hata("Miktar 0'dan büyük ve en fazla 1000000000 olmalı.")
+        if kaynak == hedef:
+            return {
+                "kaynak": kaynak, "hedef": hedef, "miktar": miktar, "kur": 1.0,
+                "sonuc": round(miktar, 2), "tarih": date.today().isoformat(), "not": _DOVIZ_NOT,
+            }, []
+        anahtar = f"doviz:{kaynak}:{hedef}"
+        kayit = _arama_oku(anahtar, ayarlar.DOVIZ_ONBELLEK_SN)
+        if kayit is None:
+            url = _DOVIZ_URL + "?" + urlencode({"base": kaynak, "symbols": hedef})
+            try:
+                veri = _http_json(url, ayarlar.DOVIZ_ZAMAN_ASIMI)
+                kur = float((veri or {}).get("rates", {})[hedef])
+                tarih = str((veri or {}).get("date") or "")
+                if not math.isfinite(kur) or kur <= 0 or not tarih:
+                    raise ValueError("kur")
+                kayit = {"kur": kur, "tarih": tarih}
+                _arama_yaz(anahtar, kayit)
+            except Exception:  # noqa: BLE001
+                return _hata("Kur bilgisi alınamadı.")
+        kur = round(float(kayit["kur"]), 4)
+        return {
+            "kaynak": kaynak, "hedef": hedef, "miktar": miktar, "kur": kur,
+            "sonuc": round(miktar * float(kayit["kur"]), 2),
+            "tarih": str(kayit["tarih"]), "not": _DOVIZ_NOT,
+        }, []
+    except ValueError as ex:
+        return _hata(str(ex))
+    except Exception:  # noqa: BLE001
+        return _hata("Kur bilgisi alınamadı.")
+
+
+def _yerel_ofset_sn():
+    fark = datetime.now().astimezone().utcoffset()
+    return fark.total_seconds() if fark is not None else 0.0
+
+
+def _dunya_saati(arg, _baglam):
+    try:
+        sehir = _kisa(arg.get("sehir"), 100)
+        if not sehir:
+            return _hata("Şehir bulunamadı.")
+        kayit = _arama_oku(f"dunya:{_birim_norm(sehir)}", ayarlar.DUNYA_SAATI_ONBELLEK_SN)
+        if kayit is None:
+            try:
+                konum = _http_json(_hava_url_konum(sehir), ayarlar.HAVA_ZAMAN_ASIMI)
+                sonuclar = (konum or {}).get("results") or []
+                if not sonuclar:
+                    return _hata("Şehir bulunamadı.")
+                ilk = sonuclar[0]
+                url = _TAHMIN_URL + "?" + urlencode({
+                    "latitude": ilk["latitude"], "longitude": ilk["longitude"],
+                    "current": "temperature_2m", "timezone": "auto",
+                })
+                tahmin = _http_json(url, ayarlar.HAVA_ZAMAN_ASIMI)
+                ofset = float(tahmin["utc_offset_seconds"])
+                if not math.isfinite(ofset):
+                    raise ValueError("ofset")
+                kayit = {
+                    "sehir": str(ilk.get("name") or sehir), "ulke": str(ilk.get("country") or ""),
+                    "ofset": ofset, "saat_dilimi": str(tahmin.get("timezone") or ""),
+                }
+                if not kayit["saat_dilimi"]:
+                    raise ValueError("saat dilimi")
+                _arama_yaz(f"dunya:{_birim_norm(sehir)}", kayit)
+            except Exception:  # noqa: BLE001
+                return _hata("Saat bilgisi alınamadı.")
+        ofset = float(kayit["ofset"])
+        uzak_zaman = datetime.now(timezone.utc).replace(tzinfo=None) + timedelta(seconds=ofset)
+        fark = round((ofset - _yerel_ofset_sn()) / 1800.0) / 2.0
+        return {
+            "sehir": str(kayit["sehir"]), "ulke": str(kayit["ulke"]),
+            "saat": uzak_zaman.strftime("%H:%M"), "tarih": _tarih_tr(uzak_zaman.date()),
+            "saat_dilimi": str(kayit["saat_dilimi"]), "fark_saat": _onda(fark, 1),
+        }, []
+    except Exception:  # noqa: BLE001
+        return _hata("Saat bilgisi alınamadı.")
+
+
+def _gunun_ozeti(_arg, baglam):
+    simdi = datetime.now()
+    sonuc = {
+        "tarih": _tarih_tr(simdi.date()), "saat": simdi.strftime("%H:%M"),
+        "hava": {"hata": "Hava durumu alınamadı."},
+        "yapilacaklar": {"sayi": 0, "ilk": []}, "sayaclar": [],
+    }
+    try:
+        hava, _eylemler = _hava_durumu({"sehir": None}, baglam)
+        if isinstance(hava, dict):
+            sonuc["hava"] = hava
+    except Exception:  # noqa: BLE001
+        pass
+    try:
+        with _yapilacak_kilit:
+            maddeler = _yapilacak_oku()
+        sonuc["yapilacaklar"] = {
+            "sayi": len(maddeler), "ilk": [str(m["metin"]) for m in maddeler[:3]],
+        }
+    except Exception:  # noqa: BLE001
+        pass
+    try:
+        sayaclar = []
+        for sayac in _sayaclar(baglam):
+            kalan = float(sayac.get("kalan_sn", 0))
+            if not math.isfinite(kalan):
+                continue
+            sayaclar.append({"tur": str(sayac.get("tur") or ""),
+                             "kalan_dk": max(0, int(math.ceil(kalan / 60.0)))})
+        sonuc["sayaclar"] = sayaclar
+    except Exception:  # noqa: BLE001
+        pass
+    return sonuc, []
+
+
+# --------------------------------------------------------------------------
 # Dağıtıcı
 # --------------------------------------------------------------------------
 _ARAC_FN = {
@@ -1076,6 +1318,10 @@ _ARAC_FN = {
     "zar_at": _zar_at,
     "yazi_tura": _yazi_tura,
     "tas_kagit_makas": _tas_kagit_makas,
+    "tarih_hesapla": _tarih_hesapla,
+    "doviz_kuru": _doviz_kuru,
+    "dunya_saati": _dunya_saati,
+    "gunun_ozeti": _gunun_ozeti,
 }
 
 
