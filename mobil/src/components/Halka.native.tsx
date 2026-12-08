@@ -1,4 +1,5 @@
 import { StyleSheet, Text, View } from 'react-native';
+import Svg, { Circle } from 'react-native-svg';
 import type { Tema } from '@/src/tema/renkler';
 
 export default function Halka({ ad, deger, renk, tema }: { ad: string; deger: number; renk: string; tema: Tema }) {
@@ -7,9 +8,9 @@ export default function Halka({ ad, deger, renk, tema }: { ad: string; deger: nu
   const gecerli = Math.max(0, Math.min(100, deger));
   return (
     <View style={styles.kapsayici} accessibilityLabel={`${ad}: yüzde ${gecerli}`}>
-      <svg width={78} height={78} viewBox="0 0 78 78" aria-hidden="true">
-        <circle cx={39} cy={39} r={yari} stroke={tema.kenar} strokeWidth={6} fill="none" />
-        <circle
+      <Svg width={78} height={78} viewBox="0 0 78 78">
+        <Circle cx={39} cy={39} r={yari} stroke={tema.kenar} strokeWidth={6} fill="none" />
+        <Circle
           cx={39}
           cy={39}
           r={yari}
@@ -21,7 +22,7 @@ export default function Halka({ ad, deger, renk, tema }: { ad: string; deger: nu
           strokeDashoffset={cevre * (1 - gecerli / 100)}
           transform="rotate(-90 39 39)"
         />
-      </svg>
+      </Svg>
       <Text style={[styles.deger, { color: tema.metin }]}>{Math.round(gecerli)}</Text>
       <Text style={[styles.ad, { color: tema.ikincilMetin }]}>{ad}</Text>
     </View>

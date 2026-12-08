@@ -42,6 +42,7 @@ export function BaglantiSaglayici({ children }: { children: React.ReactNode }) {
   const [yapilacaklar, setYapilacaklar] = useState<YapilacakMadde[]>(ORNEK_YAPILACAKLAR);
   const [istatistik, setIstatistik] = useState<Istatistik | null>(ORNEK_ISTATISTIK);
   const [kuyruk, setKuyruk] = useState(Promise.resolve());
+  const [uygulamaAktif, setUygulamaAktif] = useState(AppState.currentState === 'active');
   const api = useMemo(() => (baglanti ? new PitircikApi(baglanti) : null), [baglanti]);
   const canli = useRef(true);
 
@@ -61,6 +62,13 @@ export function BaglantiSaglayici({ children }: { children: React.ReactNode }) {
   }, [api]);
 
   useEffect(() => {
+    const abone = AppState.addEventListener('change', (yeni) => {
+      setUygulamaAktif(yeni === 'active');
+    });
+    return () => abone.remove();
+  }, []);
+
+  useEffect(() => {
     canli.current = true;
     baglantiOku()
       .then((kayit) => {
@@ -75,18 +83,19 @@ export function BaglantiSaglayici({ children }: { children: React.ReactNode }) {
   }, []);
 
   useEffect(() => {
-    if (!api || ornekMod) return;
+    if (!api || ornekMod || !uygulamaAktif) return;
     const zaman = setInterval(yenile, 1000);
     const ilkIstek = setTimeout(yenile, 0);
     const abone = AppState.addEventListener('change', (yeni) => {
       if (yeni === 'active') yenile();
+      else setUygulamaAktif(false);
     });
     return () => {
       clearTimeout(ilkIstek);
       clearInterval(zaman);
       abone.remove();
     };
-  }, [api, ornekMod, yenile]);
+  }, [api, ornekMod, uygulamaAktif, yenile]);
 
   const eslestir = useCallback(async (bilgi: BaglantiBilgisi) => {
     const apiYeni = new PitircikApi(bilgi);

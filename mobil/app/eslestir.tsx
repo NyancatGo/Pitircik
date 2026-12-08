@@ -2,19 +2,20 @@ import { useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import { router } from 'expo-router';
-
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useBaglanti } from '@/src/baglanti/BaglantiContext';
 import { eslestirmeCoz } from '@/src/api/istasyon';
 import { hataYazisi } from '@/src/api/istemci';
 import { Tus } from '@/src/components/Ortak';
-import { renkler } from '@/src/tema/renkler';
+import { useTema } from '@/src/tema/useTema';
 
 export default function EslestirmeEkrani() {
   const [izin, izinIste] = useCameraPermissions();
   const [okundu, setOkundu] = useState(false);
   const [hata, setHata] = useState<string | null>(null);
   const { eslestir } = useBaglanti();
-  const tema = renkler.koyu;
+  const tema = useTema();
+  const insets = useSafeAreaInsets();
 
   async function kodOku(data: string) {
     if (okundu) return;
@@ -30,7 +31,7 @@ export default function EslestirmeEkrani() {
   }
 
   return (
-    <View style={[styles.ekran, { backgroundColor: tema.zemin }]}>
+    <View style={[styles.ekran, { backgroundColor: tema.zemin, paddingTop: insets.top + 16, paddingBottom: insets.bottom + 20 }]}>
       <View style={styles.ust}>
         <Text style={[styles.baslik, { color: tema.metin }]}>QR ile eşleştir</Text>
         <Pressable onPress={() => router.back()} accessibilityRole="button" accessibilityLabel="Kapat">
@@ -60,7 +61,7 @@ export default function EslestirmeEkrani() {
 }
 
 const styles = StyleSheet.create({
-  ekran: { flex: 1, padding: 22, paddingTop: 60, gap: 18 },
+  ekran: { flex: 1, padding: 22, gap: 18 },
   ust: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   baslik: { fontSize: 28, fontWeight: '800' },
   kapat: { fontSize: 16, fontWeight: '700', padding: 10 },

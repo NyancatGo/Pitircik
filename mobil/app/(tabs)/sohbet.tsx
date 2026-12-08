@@ -2,12 +2,14 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { FlatList, KeyboardAvoidingView, Platform, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import { useBaglanti } from '@/src/baglanti/BaglantiContext';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { hataYazisi } from '@/src/api/istemci';
 import { Tus } from '@/src/components/Ortak';
-import { renkler } from '@/src/tema/renkler';
+import { useTema } from '@/src/tema/useTema';
+import type { Tema } from '@/src/tema/renkler';
 import type { SohbetTuru } from '@/src/types/robot';
 
-function Mesaj({ tur, tema }: { tur: SohbetTuru; tema: typeof renkler.koyu }) {
+function Mesaj({ tur, tema }: { tur: SohbetTuru; tema: Tema }) {
   const saat = tur.zaman.includes('T') ? tur.zaman.slice(11, 16) : tur.zaman.slice(-8, -3);
   return (
     <View style={styles.tur}>
@@ -29,7 +31,8 @@ export default function SohbetEkrani() {
   const [gonderiliyor, setGonderiliyor] = useState(false);
   const [hata, setHata] = useState<string | null>(null);
   const liste = useRef<FlatList<SohbetTuru>>(null);
-  const tema = renkler.koyu;
+  const insets = useSafeAreaInsets();
+  const tema = useTema();
   const robot = durum?.robot;
   const kopru = durum?.kopru;
   const mesgul = !ornekMod && (!robot?.cevrimici || ['THINKING', 'TALKING'].includes(robot?.durum ?? ''));
@@ -67,7 +70,7 @@ export default function SohbetEkrani() {
   }
 
   return (
-    <KeyboardAvoidingView style={[styles.ekran, { backgroundColor: tema.zemin }]} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+    <KeyboardAvoidingView style={[styles.ekran, { backgroundColor: tema.zemin, paddingTop: insets.top + 8, paddingBottom: insets.bottom }]} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
       <View style={styles.ust}>
         <View>
           <Text style={[styles.kucukBaslik, { color: tema.vurgu }]}>SOHBET</Text>
@@ -108,7 +111,7 @@ export default function SohbetEkrani() {
 }
 
 const styles = StyleSheet.create({
-  ekran: { flex: 1, padding: 18, paddingTop: 56 },
+  ekran: { flex: 1, padding: 18 },
   ust: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   kucukBaslik: { fontSize: 13, fontWeight: '800', letterSpacing: 2 },
   baslik: { fontSize: 28, fontWeight: '800', marginTop: 3 },

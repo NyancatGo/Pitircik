@@ -3,9 +3,10 @@ import { Alert, ScrollView, StyleSheet, Switch, Text, TextInput, View } from 're
 import Slider from '@react-native-community/slider';
 
 import { useBaglanti } from '@/src/baglanti/BaglantiContext';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { hataYazisi } from '@/src/api/istemci';
 import { Kart, Tus } from '@/src/components/Ortak';
-import { renkler } from '@/src/tema/renkler';
+import { useTema } from '@/src/tema/useTema';
 
 export default function AyarlarEkrani() {
   const { durum, ornekMod, komutGonder, istatistik, istatistikYenile, baglantiyiKes, yenile } = useBaglanti();
@@ -17,7 +18,8 @@ export default function AyarlarEkrani() {
   const [hata, setHata] = useState<string | null>(null);
   const [bilgi, setBilgi] = useState<string | null>(null);
   const [calisiyor, setCalisiyor] = useState(false);
-  const tema = renkler.koyu;
+  const insets = useSafeAreaInsets();
+  const tema = useTema();
 
   useEffect(() => {
     const zaman = setTimeout(() => istatistikYenile().catch((e) => setHata(hataYazisi(e))), 0);
@@ -52,8 +54,8 @@ export default function AyarlarEkrani() {
     : 'İstatistik bekleniyor…';
 
   return (
-    <ScrollView style={[styles.ekran, { backgroundColor: tema.zemin }]} contentContainerStyle={styles.icerik} keyboardShouldPersistTaps="handled">
-      <Text style={[styles.kucukBaslik, { color: tema.vurgu }]}>AYARLAR</Text>
+    <ScrollView style={[styles.ekran, { backgroundColor: tema.zemin }]} contentContainerStyle={[styles.icerik, { paddingTop: insets.top + 16, paddingBottom: insets.bottom + 30 }]} keyboardShouldPersistTaps="handled">
+      <Text style={[styles.kucukBaslik, { color: tema.vurgu }]} maxFontSizeMultiplier={2.2}>AYARLAR</Text>
       <Text style={[styles.baslik, { color: tema.metin }]}>Pıtırcık’ı kişiselleştir</Text>
       {hata ? <Text style={[styles.hata, { color: tema.hata }]}>{hata}</Text> : null}
       {bilgi ? <Text style={[styles.bilgi, { color: tema.basari }]}>{bilgi}</Text> : null}
@@ -118,7 +120,7 @@ export default function AyarlarEkrani() {
         <Text style={[styles.kartBaslik, { color: tema.metin }]}>Bugünkü istatistik</Text>
         <Text style={[styles.metin, { color: tema.metin }]}>{istatistikSatir}</Text>
         <Text style={[styles.metin, { color: tema.ikincilMetin }]}>Günlük sınır: {kopru?.gunluk_sinir ?? istatistik?.gunluk_sinir ?? 300}</Text>
-        {istatistik?.ruh_gecmisi.length ? <RuhGrafigi noktalar={istatistik.ruh_gecmisi} /> : null}
+        {istatistik?.ruh_gecmisi.length ? <RuhGrafigi noktalar={istatistik.ruh_gecmisi} renk={tema.vurgu} /> : null}
         {istatistik ? <Text style={[styles.kucuk, { color: tema.ikincilMetin }]}>Duygular: {Object.entries(istatistik.duygular).map(([ad, n]) => `${ad} ${n}`).join(' · ') || 'Henüz kayıt yok'}</Text> : null}
       </Kart>
 
@@ -127,12 +129,12 @@ export default function AyarlarEkrani() {
   );
 }
 
-function RuhGrafigi({ noktalar }: { noktalar: { sn: number; m: number; e: number }[] }) {
+function RuhGrafigi({ noktalar, renk }: { noktalar: { sn: number; m: number; e: number }[]; renk: string }) {
   const enFazla = Math.max(1, ...noktalar.map((n) => n.m));
   return (
     <View style={styles.grafik} accessibilityLabel="Son bir saatlik mutluluk grafiği">
       {noktalar.map((n, i) => (
-        <View key={`${n.sn}-${i}`} style={[styles.cubuk, { height: Math.max(4, (n.m / enFazla) * 80), backgroundColor: renkler.koyu.vurgu }]} />
+        <View key={`${n.sn}-${i}`} style={[styles.cubuk, { height: Math.max(4, (n.m / enFazla) * 80), backgroundColor: renk }]} />
       ))}
     </View>
   );

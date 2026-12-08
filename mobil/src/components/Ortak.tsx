@@ -1,4 +1,5 @@
 import { Pressable, StyleSheet, Text, View } from 'react-native';
+import * as Haptics from 'expo-haptics';
 import type { Tema } from '@/src/tema/renkler';
 
 export function Rozet({ ad, aktif, renk, tema }: { ad: string; aktif: boolean; renk?: string; tema: Tema }) {
@@ -20,7 +21,10 @@ export function Tus({ ad, onPress, tema, ikincil = false, disabled = false, acce
 }) {
   return (
     <Pressable
-      onPress={onPress}
+      onPress={() => {
+        Haptics.selectionAsync().catch(() => undefined);
+        onPress();
+      }}
       disabled={disabled}
       accessibilityRole="button"
       accessibilityLabel={ad}

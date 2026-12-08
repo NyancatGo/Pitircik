@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { AppState, StyleSheet, Text, View } from 'react-native';
 import Svg, { Path, Rect } from 'react-native-svg';
 import Animated, {
   Easing,
@@ -29,6 +29,7 @@ export default function RobotYuzu({ durum, cevrimici, koyu }: Props) {
   const tema = koyu ? renkler.koyu : renkler.acik;
 
   useEffect(() => {
+    if (AppState.currentState !== 'active') return;
     kirpma.value = withRepeat(
       withSequence(
         withTiming(1, { duration: 2400 }),
@@ -50,6 +51,15 @@ export default function RobotYuzu({ durum, cevrimici, koyu }: Props) {
     sallanma.value = model.stil === 'dizzy'
       ? withRepeat(withTiming(1, { duration: 180 }), -1, true)
       : withTiming(0, { duration: 160 });
+    const abone = AppState.addEventListener('change', (yeni) => {
+      if (yeni !== 'active') {
+        kirpma.value = 1;
+        bakma.value = 0;
+        agiz.value = 0;
+        sallanma.value = 0;
+      }
+    });
+    return () => abone.remove();
   }, [agiz, bakma, kirpma, model.stil, sallanma]);
 
   const kapakStili = useAnimatedStyle(() => ({ transform: [{ scaleY: kirpma.value }] }));
