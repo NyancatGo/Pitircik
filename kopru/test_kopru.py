@@ -1130,7 +1130,7 @@ def arac_testleri(c, gecici):
         kontrol("araç şeması adları ve strict",
                 adlar == ["hava_durumu", "zamanlayici_kur", "pomodoro_baslat", "hatirlatici_kur",
                           "sayac_iptal", "yapilacak_ekle", "yapilacaklari_listele", "yapilacak_tamamla",
-                          "yapilacaklari_temizle", "hesapla", "birim_cevir"]
+                          "yapilacaklari_temizle", "vikipedi_ara", "haber_ara", "hesapla", "birim_cevir"]
                 and all(t["function"]["strict"] is True
                         and t["function"]["parameters"]["additionalProperties"] is False
                         and set(t["function"]["parameters"]["required"]) == set(t["function"]["parameters"]["properties"])
@@ -1562,6 +1562,93 @@ def arac_testleri(c, gecici):
         K._llm_secenek_onbellek.update(eski_onbellek)
         K._client = eski_client
         os.environ.pop("PITIRCIK_GUNLUK_SINIR", None)
+
+    # ---------------- web arama araçları (Vikipedi, haber) ----------------
+    print("\n== web arama araçları ==")
+    eski_json, eski_metin = A._http_json, A._http_metin
+    istenen = []
+
+    def sahte_wiki(url, _za):
+        istenen.append(url)
+        if "list=search" in url:
+            if "tr.wikipedia" in url and "Yokolmuskonu" in url:
+                return {"query": {"search": []}}
+            if "en.wikipedia" in url and "Yokolmuskonu" in url:
+                return {"query": {"search": [{"title": "Lost Topic"}]}}
+            if "Hicbiryerde" in url:
+                return {"query": {"search": []}}
+            return {"query": {"search": [{"title": "Nikola Tesla"}, {"title": "Tesla (birim)"},
+                                         {"title": "Tesla, Inc."}]}}
+        if "page/summary/Nikola_Tesla" in url:
+            return {"title": "Nikola Tesla", "extract": "Nikola Tesla Sırp-Amerikalı mucit ve elektrik mühendisi."}
+        if "page/summary/Lost_Topic" in url:
+            return {"title": "Lost Topic", "extract": "An English-only article."}
+        raise OSError("beklenmeyen url")
+
+    rss = ("<?xml version='1.0' encoding='UTF-8'?><rss version='2.0'><channel><title>x</title>"
+           "<item><title>Takım 2-1 kazandı - Spor Sitesi</title><source url='https://a'>Spor Sitesi</source>"
+           "<pubDate>Mon, 07 Dec 2026 18:30:00 GMT</pubDate></item>"
+           "<item><title>İkinci haber</title><source url='https://b'>Haber Ajansı</source>"
+           "<pubDate>Sun, 06 Dec 2026 09:00:00 GMT</pubDate></item>"
+           "<item><title></title></item></channel></rss>")
+    rss_istek = []
+
+    def sahte_rss(url, _za):
+        rss_istek.append(url)
+        if "bozuk" in url:
+            return "<<<bu xml degil"
+        if "varlik" in url:
+            return "<?xml version='1.0'?><!DOCTYPE r [<!ENTITY a 'b'>]><rss><channel><item><title>&a;</title></item></channel></rss>"
+        if "bos" in url:
+            return "<rss><channel></channel></rss>"
+        return rss
+
+    try:
+        A._http_json, A._http_metin = sahte_wiki, sahte_rss
+        A._arama_onbellek.clear()
+        s, e = A.arac_calistir("vikipedi_ara", '{"sorgu": "Nikola Tesla"}')
+        kontrol("vikipedi_ara Türkçe özet + diğer maddeler",
+                e == [] and s.get("kaynak") == "Vikipedi (tr)" and s.get("baslik") == "Nikola Tesla"
+                and "mucit" in s.get("ozet", "") and s.get("diger_maddeler") == ["Tesla (birim)", "Tesla, Inc."], str(s))
+        n = len(istenen)
+        s2, _ = A.arac_calistir("vikipedi_ara", '{"sorgu": "nikola  tesla"}')
+        kontrol("vikipedi_ara önbellek (aynı sorgu tekrar istek atmaz)", s2 == s and len(istenen) == n)
+        s, _ = A.arac_calistir("vikipedi_ara", '{"sorgu": "Yokolmuskonu"}')
+        kontrol("vikipedi_ara Türkçe yoksa İngilizce", s.get("kaynak") == "Vikipedi (en)" and "English" in s.get("ozet", ""), str(s))
+        s, _ = A.arac_calistir("vikipedi_ara", '{"sorgu": "Hicbiryerde"}')
+        kontrol("vikipedi_ara bulunamadı -> hata", "hata" in s, str(s))
+        s, _ = A.arac_calistir("vikipedi_ara", '{"sorgu": ""}')
+        kontrol("vikipedi_ara boş sorgu -> hata", "hata" in s)
+
+        s, e = A.arac_calistir("haber_ara", '{"sorgu": "maç sonucu"}')
+        hab = s.get("haberler") or []
+        kontrol("haber_ara başlık, kaynak, tarih (boş başlık atlanır)",
+                e == [] and s.get("kaynak") == "Google Haberler" and len(hab) == 2
+                and hab[0]["baslik"].startswith("Takım 2-1") and hab[0]["kaynak"] == "Spor Sitesi"
+                and hab[0]["tarih"].startswith("2026-12-07") and "hl=tr" in rss_istek[-1], str(s))
+        n = len(rss_istek)
+        A.arac_calistir("haber_ara", '{"sorgu": "Maç Sonucu"}')
+        kontrol("haber_ara önbellek", len(rss_istek) == n)
+        s, _ = A.arac_calistir("haber_ara", '{"sorgu": "bozuk"}')
+        kontrol("haber_ara bozuk XML -> hata, fırlatmaz", "hata" in s, str(s))
+        s, _ = A.arac_calistir("haber_ara", '{"sorgu": "varlik"}')
+        kontrol("haber_ara DTD/ENTITY reddedilir", "hata" in s, str(s))
+        s, _ = A.arac_calistir("haber_ara", '{"sorgu": "bos"}')
+        kontrol("haber_ara sonuç yok -> hata", "hata" in s, str(s))
+
+        def patlayan(*_a):
+            raise OSError("ag yok")
+        A._http_json, A._http_metin = patlayan, patlayan
+        A._arama_onbellek.clear()
+        s1, _ = A.arac_calistir("vikipedi_ara", '{"sorgu": "Nikola Tesla"}')
+        s2, _ = A.arac_calistir("haber_ara", '{"sorgu": "maç sonucu"}')
+        kontrol("ağ yokken arama araçları hata döner, fırlatmaz", "hata" in s1 and "hata" in s2)
+        sistem = ayarlar.sistem_talimati_olustur(50, 50)
+        kontrol("talimat arama araçlarını ve 'önce ara' kuralını anlatıyor",
+                "haber_ara" in sistem and "vikipedi_ara" in sistem and "Habere göre" in sistem)
+    finally:
+        A._http_json, A._http_metin = eski_json, eski_metin
+        A._arama_onbellek.clear()
 
 
 def canli_testler():

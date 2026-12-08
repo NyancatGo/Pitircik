@@ -80,6 +80,11 @@ VARSAYILAN_SEHIR = "Bartın"     # hava durumunda şehir söylenmezse
 HAVA_ONBELLEK_SN = 600          # aynı şehrin hava durumu 10 dk önbellekte (Open-Meteo, ücretsiz, anahtarsız)
 HAVA_ZAMAN_ASIMI = 6.0
 YAPILACAKLAR_DOSYASI = KAYIT_KLASORU / "yapilacaklar.json"   # laptopta kalır; robot kapansa da silinmez
+# Web arama araçları (ücretsiz, anahtarsız): Vikipedi özeti ve Google Haberler RSS
+ARAMA_ZAMAN_ASIMI = 6.0
+VIKIPEDI_ONBELLEK_SN = 3600     # aynı arama 1 saat önbellekte
+HABER_ONBELLEK_SN = 600         # haber araması 10 dk önbellekte
+HABER_MAX = 6                   # modele verilecek en fazla haber başlığı
 YAPILACAK_MAX = 30
 POMODORO_CALISMA_DK = 25
 POMODORO_MOLA_DK = 5
@@ -154,10 +159,10 @@ def sistem_talimati_olustur(m: int, e: int, sicaklik=None, simdi=None, sevilme=N
         "- Bağlantı durumun: ŞU AN ÇEVRİMİÇİSİN. Wi-Fi'ye ve laptop köprüsüne bağlısın, köprü de internete bağlı; "
         "bu cevabı zaten internet üzerinden üretiyorsun. \"İnternete bağlı mısın?\" diye sorulursa \"Evet, bağlıyım\" de. "
         "Bağlantı koparsa bu talimatı hiç görmezsin; o zaman robot kendi hafızasındaki hazır cümlelerle çevrimdışı konuşur.\n"
-        "- Bağlı olsan da tarayıcın yok: internette genel arama yapamaz, web sitesi açamazsın; güncel haber ve döviz "
-        "bilgin yoktur (hava durumu için aracın var).\n"
-        "- Araçların var: hava durumu, zamanlayıcı ve Pomodoro, hatırlatıcı, yapılacaklar listesi, hesap makinesi, "
-        "birim çevirme. Sayaçlar ve hatırlatıcılar sende (robotta) çalışır; süre dolunca sesli haber verirsin. "
+        "- İnternette arama araçların var: Vikipedi (ansiklopedik bilgi) ve haber arama (Google Haberler, güncel "
+        "olaylar). Web sitesi açamazsın; canlı fiyat ve kur için kesin değer veremeyebilirsin.\n"
+        "- Araçların var: Vikipedi ve haber arama, hava durumu, zamanlayıcı ve Pomodoro, hatırlatıcı, yapılacaklar "
+        "listesi, hesap makinesi, birim çevirme. Sayaçlar ve hatırlatıcılar sende (robotta) çalışır; süre dolunca sesli haber verirsin. "
         "Yapılacaklar listesi laptopta saklanır, kapansan da kaybolmaz.\n"
         "- Ruh hâlini bulanık mantık belirler: dokunulma (sevilme), sallanma ve ilgisizlikten mutluluk ve enerji hesaplanır.\n"
         "- Bunları yalnızca sorulursa ya da konuya uyuyorsa anlat; her cevapta kendinden bahsetme.\n"
@@ -166,8 +171,13 @@ def sistem_talimati_olustur(m: int, e: int, sicaklik=None, simdi=None, sevilme=N
         "- Türkçe, en fazla 2 kısa cümle (yaklaşık 25 kelime). Sesli okunacak; liste, emoji, kod, markdown kullanma.\n"
         "- Önce sorunun gerçekte ne istediğini anla, sonra doğrudan cevap ver. Hesap ve mantık sorularında dikkatli ol, "
         "doğru sonucu söyle.\n"
-        "- Bilmediğin ya da emin olmadığın şeyi uydurma; kısaca bilmediğini söyle. Güncel bilgi istenirse "
-        "bilemeyeceğini dürüstçe söyle.\n"
+        "- Bilmediğin ya da emin olmadığın şeyi uydurma.\n"
+        "- Kendi bilgin belli bir tarihe kadardır; bugünün tarihi aşağıda yazıyor. Güncel olabilecek ya da emin "
+        "olmadığın konularda (son olaylar, maç sonuçları, yeni çıkan ürün ve sürümler, seçimler, yaşayan kişilerin "
+        "son durumu, \"en son\", \"şu an\", \"bu yıl\" gibi sorular) cevaplamadan önce haber_ara ya da vikipedi_ara "
+        "aracını kullan. Bulduğunu kısaca ve kaynağını söyleyerek anlat (\"Habere göre...\", \"Vikipedi'ye göre...\"). "
+        "Haberin tarihine bak; eski haberi yeniymiş gibi sunma. Bulamazsan dürüstçe söyle.\n"
+        "- Genel ve değişmeyen bilgide (matematik, temel bilim, kavram açıklaması) arama yapma, doğrudan cevapla.\n"
         "- Soru yarım, anlamsız ya da yanlış duyulmuş gibi görünüyorsa tahmin yürütme; nazikçe tekrar sormasını iste.\n"
         "- Önceki konuşma mesajlarda varsa onu hatırla: \"o\", \"peki ya\", \"az önce\" gibi göndermeleri ona göre anla, "
         "daha önce söylediklerinle çelişme, aynı şakayı tekrarlama. Konuşmanın başını sorarlarsa hatırladığını söyle.\n"

@@ -15,9 +15,11 @@ import tempfile
 import threading
 import time
 import unicodedata
+import xml.etree.ElementTree as ET
 from datetime import datetime
+from email.utils import parsedate_to_datetime
 from pathlib import Path
-from urllib.parse import urlencode
+from urllib.parse import quote, urlencode
 from urllib.request import Request, urlopen
 
 import ayarlar
@@ -27,8 +29,16 @@ _TAHMIN_URL = "https://api.open-meteo.com/v1/forecast"
 _HAVA_GUNCEL = "temperature_2m,weather_code,wind_speed_10m,relative_humidity_2m"
 _HAVA_GUNLUK = "temperature_2m_max,temperature_2m_min,precipitation_probability_max,weather_code"
 
+_WIKI_ARA_URL = "https://{dil}.wikipedia.org/w/api.php"
+_WIKI_OZET_URL = "https://{dil}.wikipedia.org/api/rest_v1/page/summary/{baslik}"
+_HABER_URL = "https://news.google.com/rss/search"
+_ARAMA_UA = "Pitircik-masa-robotu/1.0 (ogrenci ders projesi)"
+_HTTP_TAVAN = 600_000          # tek yanıtta en fazla bayt (RSS/JSON)
+
 _hava_onbellek = {}
 _hava_kilit = threading.Lock()
+_arama_onbellek = {}
+_arama_kilit = threading.Lock()
 _yapilacak_kilit = threading.Lock()
 
 # WMO hava kodu -> kısa Türkçe
@@ -136,6 +146,15 @@ ARAC_SEMALARI = [
           "Listeden madde düşer. madde, sıra numarası ('2') ya da metnin bir parçası olabilir.",
           {"madde": _yazi("Numara veya metin.")}),
     _sema("yapilacaklari_temizle", "Yapılacaklar listesini tamamen boşaltır.", {}),
+    _sema("vikipedi_ara",
+          "Vikipedi'de arar ve en uygun maddenin kısa özetini getirir. Kişi, yer, kurum, kavram, tarih, bilim gibi "
+          "ansiklopedik sorularda ve bilgisinden emin olmadığın konularda kullan. Önce Türkçe, bulamazsa İngilizce arar.",
+          {"sorgu": _yazi("Aranacak konu; kısa ve öz (ör. 'Nikola Tesla', 'Bartın Üniversitesi', 'PWM').")}),
+    _sema("haber_ara",
+          "Güncel haberlerde arar (Google Haberler, Türkçe). Son olaylar, maç sonuçları, yeni çıkan ürünler, "
+          "seçimler, yaşayan kişilerin son durumu gibi bilgin eski olabilecek konularda kullan. "
+          "Her haber için başlık, kaynak ve tarih döner.",
+          {"sorgu": _yazi("Kısa anahtar kelimeler (ör. 'Galatasaray maç sonucu', 'iPhone yeni model').")}),
     _sema("hesapla",
           "Güvenli hesap makinesi. + - * / // % **, parantez, sqrt, sin, cos, tan (derece), log, ln, abs, round, pi, e.",
           {"ifade": _yazi("Matematik ifadesi. Ondalık virgül ve x çarpım kabul edilir.")}),
@@ -220,9 +239,113 @@ def _kisa(metin, tavan):
 # --------------------------------------------------------------------------
 def _http_json(url, zaman_asimi):
     """GET JSON. Testler bu fonksiyonu taklit eder; canlıda urllib kullanır."""
-    istek = Request(url, headers={"User-Agent": "pitircik-kopru", "Accept": "application/json"})
+    istek = Request(url, headers={"User-Agent": _ARAMA_UA, "Accept": "application/json"})
     with urlopen(istek, timeout=zaman_asimi) as yanit:
-        return json.loads(yanit.read().decode("utf-8"))
+        return json.loads(yanit.read(_HTTP_TAVAN).decode("utf-8"))
+
+
+def _http_metin(url, zaman_asimi):
+    """GET metin (RSS). Testler taklit eder."""
+    istek = Request(url, headers={"User-Agent": _ARAMA_UA, "Accept": "application/rss+xml, text/xml"})
+    with urlopen(istek, timeout=zaman_asimi) as yanit:
+        return yanit.read(_HTTP_TAVAN).decode("utf-8", errors="replace")
+
+
+# --------------------------------------------------------------------------
+# Web arama: Vikipedi özeti ve Google Haberler RSS (ücretsiz, anahtarsız)
+# --------------------------------------------------------------------------
+def _arama_oku(anahtar, omur_sn):
+    with _arama_kilit:
+        kayit = _arama_onbellek.get(anahtar)
+        if not kayit:
+            return None
+        an, veri = kayit
+        if time.time() - an > float(omur_sn):
+            _arama_onbellek.pop(anahtar, None)
+            return None
+        return json.loads(json.dumps(veri))
+
+
+def _arama_yaz(anahtar, veri):
+    with _arama_kilit:
+        _arama_onbellek[anahtar] = (time.time(), veri)
+        if len(_arama_onbellek) > 64:
+            eski = min(_arama_onbellek, key=lambda k: _arama_onbellek[k][0])
+            _arama_onbellek.pop(eski, None)
+
+
+def _vikipedi_ara(arg, _baglam):
+    sorgu = _kisa(arg.get("sorgu"), 120)
+    if not sorgu:
+        return _hata("Arama sözcüğü boş.")
+    for dil in ("tr", "en"):
+        anahtar = f"wiki|{dil}|{_metin_norm(sorgu)}"
+        kayit = _arama_oku(anahtar, ayarlar.VIKIPEDI_ONBELLEK_SN)
+        if kayit:
+            return kayit, []
+        try:
+            ara = _http_json(_WIKI_ARA_URL.format(dil=dil) + "?" + urlencode({
+                "action": "query", "list": "search", "srsearch": sorgu, "srlimit": 3,
+                "format": "json", "utf8": 1}), ayarlar.ARAMA_ZAMAN_ASIMI)
+            bulunan = ((ara or {}).get("query") or {}).get("search") or []
+            if not bulunan or not bulunan[0].get("title"):
+                continue
+            baslik = str(bulunan[0]["title"])
+            ozet = _http_json(_WIKI_OZET_URL.format(dil=dil, baslik=quote(baslik.replace(" ", "_"), safe="")),
+                              ayarlar.ARAMA_ZAMAN_ASIMI) or {}
+            metin = _kisa(ozet.get("extract"), 900)
+            if not metin:
+                continue
+            sonuc = {"kaynak": f"Vikipedi ({dil})", "baslik": str(ozet.get("title") or baslik), "ozet": metin,
+                     "diger_maddeler": [str(b["title"]) for b in bulunan[1:3] if b.get("title")]}
+            _arama_yaz(anahtar, sonuc)
+            return sonuc, []
+        except Exception:  # noqa: BLE001
+            continue
+    return _hata("Vikipedi'de bulunamadı ya da şu an erişilemedi.")
+
+
+def _rss_tarih(ham):
+    """RSS pubDate -> yerel 'YYYY-AA-GG SS:DD'. Okunamazsa boş."""
+    try:
+        an = parsedate_to_datetime(str(ham))
+        if an.tzinfo is not None:
+            an = an.astimezone()
+        return f"{an:%Y-%m-%d %H:%M}"
+    except Exception:  # noqa: BLE001
+        return ""
+
+
+def _haber_ara(arg, _baglam):
+    sorgu = _kisa(arg.get("sorgu"), 120)
+    if not sorgu:
+        return _hata("Arama sözcüğü boş.")
+    anahtar = f"haber|{_metin_norm(sorgu)}"
+    kayit = _arama_oku(anahtar, ayarlar.HABER_ONBELLEK_SN)
+    if kayit:
+        return kayit, []
+    try:
+        xml = _http_metin(_HABER_URL + "?" + urlencode({"q": sorgu, "hl": "tr", "gl": "TR", "ceid": "TR:tr"}),
+                          ayarlar.ARAMA_ZAMAN_ASIMI)
+        if "<!DOCTYPE" in xml[:500].upper() or "<!ENTITY" in xml.upper():
+            return _hata("Haber yanıtı okunamadı.")     # dış varlık / DTD kabul edilmez
+        kok = ET.fromstring(xml)
+        haberler = []
+        for oge in kok.iter("item"):
+            baslik = _kisa(oge.findtext("title"), 200)
+            if not baslik:
+                continue
+            haberler.append({"baslik": baslik, "kaynak": _kisa(oge.findtext("source"), 60),
+                             "tarih": _rss_tarih(oge.findtext("pubDate"))})
+            if len(haberler) >= int(ayarlar.HABER_MAX):
+                break
+        if not haberler:
+            return _hata("Bu konuda haber bulunamadı.")
+        sonuc = {"kaynak": "Google Haberler", "sorgu": sorgu, "haberler": haberler}
+        _arama_yaz(anahtar, sonuc)
+        return sonuc, []
+    except Exception:  # noqa: BLE001
+        return _hata("Haberlere şu an erişilemedi.")
 
 
 def _sehir_anahtar(sehir):
@@ -855,6 +978,8 @@ _ARAC_FN = {
     "yapilacaklari_temizle": _yapilacaklari_temizle,
     "hesapla": _hesapla,
     "birim_cevir": _birim_cevir,
+    "vikipedi_ara": _vikipedi_ara,
+    "haber_ara": _haber_ara,
 }
 
 
