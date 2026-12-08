@@ -70,7 +70,13 @@
 #define DIZZY_MS           2500
 #define MOD_INFO_MS        4000
 #define THINKING_SAFETY_MS 25000UL
-#define HMM_GECIKME_MS     1800UL          // THINKING'de bir kez "hmm"
+// Dusunurken dolgu sozleri: insan gibi, yalniz bekleme uzayinca
+#define HMM_K1_MS          4000UL          // kisa "hmm" (her seferinde degil)
+#define HMM_K2_MS          8500UL          // "Bir saniye, bakiyorum..."
+#define HMM_K3_MS          14000UL         // "Az kaldi..."
+#define HMM_SERI_MS        45000UL         // son konusmadan bu kadar icinde: seri sohbet, kisa hmm yok
+#define HMM_KISA_ARA_MS    90000UL         // kisa hmm en fazla bu aralikla bir
+#define HMM_KISA_OLASILIK  60U             // uygunsa yuzde kac ihtimalle kisa hmm
 #define THINK_GAZE_MS      800UL           // bakis: NE, N, NW, N
 #define THINK_NARROW_MS    2500UL          // sonra goz yuksekligi 30
 #define THINK_SWEAT_MS     8000UL          // yavas cevap: ter
@@ -118,7 +124,8 @@ enum SfxId : uint8_t {
 };
 
 // Ek ses klipleri (hmmTask kuyrugu): hmm dusunurken, kikir ve esneme UI'den
-enum SesKlipTur : uint8_t { KLIP_HMM = 0, KLIP_KIKIR, KLIP_ESNEME };
+enum SesKlipTur : uint8_t { KLIP_HMM = 0, KLIP_KIKIR, KLIP_ESNEME, KLIP_HMM_UZUN, KLIP_HMM_COK };
+static uint32_t gSonKonusmaBitis = 0;          // son cevabin bittigi an (UI): seri sohbet algisi
 struct SesIstek {
   uint8_t tur;
   uint32_t reqId;
@@ -1133,14 +1140,24 @@ static void ekSesCal(const EkSes &k) {
   flushAmpSilence(80);
 }
 
-static void playHmm(uint32_t reqId) {
+static int gHmmUzunLast = -1;
+static int gHmmCokLast = -1;
+
+// Dolgu sozu: kademeye gore liste (kisa / uzun / cok uzun bekleme). Cevap geldiyse calmaz.
+static void playHmm(uint32_t reqId, uint8_t tur) {
+  const EkSes *liste = HMM_SESLER;
+  int adet = HMM_COUNT;
+  int *son = &gHmmLast;
+  const char *ad = "kisa";
+  if (tur == KLIP_HMM_UZUN) { liste = HMMUZUN_SESLER; adet = HMMUZUN_COUNT; son = &gHmmUzunLast; ad = "uzun"; }
+  else if (tur == KLIP_HMM_COK) { liste = HMMCOK_SESLER; adet = HMMCOK_COUNT; son = &gHmmCokLast; ad = "cok uzun"; }
   ampLock();
   bool ok = gHmmAcik && gSes > 0 && gAmpOk && gState == ST_THINKING
-            && gActiveReqId == reqId && HMM_COUNT > 0;
+            && gActiveReqId == reqId && adet > 0;
   if (ok) {
-    int idx = ekSesSec(HMM_COUNT, &gHmmLast);
-    Serial.printf("[Hmm] klip %d\r\n", idx);
-    ekSesCal(HMM_SESLER[idx]);
+    int idx = ekSesSec(adet, son);
+    Serial.printf("[Hmm] %s bekleme, klip %d\r\n", ad, idx);
+    ekSesCal(liste[idx]);
   }
   ampUnlock();
 }
@@ -1168,7 +1185,7 @@ static void hmmTask(void *pv) {
       vTaskDelay(pdMS_TO_TICKS(50));
       continue;
     }
-    if (is.tur == KLIP_HMM) playHmm(is.reqId);
+    if (is.tur == KLIP_HMM || is.tur == KLIP_HMM_UZUN || is.tur == KLIP_HMM_COK) playHmm(is.reqId, is.tur);
     else playTatli(is.tur);
   }
 }
@@ -2261,23 +2278,49 @@ static void showTalk(const char *text, DuyguTipi emo, uint32_t now, bool fresh) 
   }
 }
 
-// THINKING 1800 ms olduysa bu istek icin bir kez hmm kuyruguna yaz.
-// Ayar kapali, ses 0 veya amfi yoksa slot harcanmaz; acilinca ayni istekte calar.
+// Dusunurken kademeli dolgu sozu (insan gibi):
+//  - 4 sn: kisa "hmm" — ama seri sohbette (son cevaptan 45 sn icinde) hic, 90 sn'de en fazla bir, %60 ihtimal
+//  - 8,5 sn: "Bir saniye, bakiyorum..."   - 14 sn: "Az kaldi..."  (uzun bekleme sessiz kalmasin)
+// Her kademe bu istekte en fazla bir kez. Cevap gelince (THINKING biter) hicbiri calmaz.
+static void hmmKuyruga(uint8_t tur, uint32_t rid) {
+  SesIstek is;
+  is.tur = tur;
+  is.reqId = rid;
+  xQueueSend(qHmm, &is, 0);
+}
+
 static void maybeQueueHmm(uint32_t now, uint32_t entered) {
   if (gState != ST_THINKING) return;
-  if ((now - entered) < HMM_GECIKME_MS) return;
   if (!gHmmAcik || !gAmpOk || gSes <= 0 || !qHmm) return;
   uint32_t rid = gActiveReqId;
-  if (gSessizReq != 0 && rid == gSessizReq) return;   // anons / selam: hmm yok
-  static uint32_t queuedFor = 0;
-  static bool queued = false;
-  if (queued && queuedFor == rid) return;
-  SesIstek is;
-  is.tur = KLIP_HMM;
-  is.reqId = rid;
-  if (xQueueSend(qHmm, &is, 0) == pdTRUE) {
-    queued = true;
-    queuedFor = rid;
+  if (gSessizReq != 0 && rid == gSessizReq) return;   // anons / selam: dolgu yok
+  static uint32_t kademeReq = 0;
+  static uint8_t kademe = 0;
+  static bool kisaAtla = false;
+  static uint32_t sonKisaHmm = 0;
+  if (rid != kademeReq) {
+    kademeReq = rid;
+    kademe = 0;
+    bool seri = gSonKonusmaBitis != 0 && (uint32_t)(entered - gSonKonusmaBitis) < HMM_SERI_MS;
+    bool yakin = sonKisaHmm != 0 && (uint32_t)(now - sonKisaHmm) < HMM_KISA_ARA_MS;
+    bool zar = (esp_random() % 100U) < HMM_KISA_OLASILIK;
+    kisaAtla = seri || yakin || !zar;
+  }
+  uint32_t gecen = now - entered;
+  if (kademe == 0 && gecen >= HMM_K1_MS) {
+    kademe = 1;
+    if (!kisaAtla) {
+      sonKisaHmm = now;
+      hmmKuyruga(KLIP_HMM, rid);
+    }
+  }
+  if (kademe == 1 && gecen >= HMM_K2_MS) {
+    kademe = 2;
+    hmmKuyruga(KLIP_HMM_UZUN, rid);
+  }
+  if (kademe == 2 && gecen >= HMM_K3_MS) {
+    kademe = 3;
+    hmmKuyruga(KLIP_HMM_COK, rid);
   }
 }
 
@@ -3288,6 +3331,7 @@ static void uiTask(void *pv) {
         gSessizReq = 0;
         logStateTransition(ST_IDLE, gLastM, gLastE);
       } else if (ev.type == EVT_TALK_DONE && gState == ST_TALKING) {
+        gSonKonusmaBitis = now;
         stateEnterMs = now;
         lastInteractMs = now;
         if (pendingEmotion == DUYGU_MUTLU) {
