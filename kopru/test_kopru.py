@@ -1211,7 +1211,8 @@ def arac_testleri(c, gecici):
                 adlar == ["hava_durumu", "zamanlayici_kur", "pomodoro_baslat", "hatirlatici_kur",
                           "sayac_iptal", "yapilacak_ekle", "yapilacaklari_listele", "yapilacak_tamamla",
                           "yapilacaklari_temizle", "vikipedi_ara", "haber_ara", "hesapla", "birim_cevir",
-                          "zar_at", "yazi_tura", "tas_kagit_makas"]
+                          "zar_at", "yazi_tura", "tas_kagit_makas",
+                          "tarih_hesapla", "doviz_kuru", "dunya_saati", "gunun_ozeti"]
                 and all(t["function"]["strict"] is True
                         and t["function"]["parameters"]["additionalProperties"] is False
                         and set(t["function"]["parameters"]["required"]) == set(t["function"]["parameters"]["properties"])
