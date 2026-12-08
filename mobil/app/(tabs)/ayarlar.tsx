@@ -1,0 +1,158 @@
+import { useEffect, useState } from 'react';
+import { Alert, ScrollView, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
+import Slider from '@react-native-community/slider';
+
+import { useBaglanti } from '@/src/baglanti/BaglantiContext';
+import { hataYazisi } from '@/src/api/istemci';
+import { Kart, Tus } from '@/src/components/Ortak';
+import { renkler } from '@/src/tema/renkler';
+
+export default function AyarlarEkrani() {
+  const { durum, ornekMod, komutGonder, istatistik, istatistikYenile, baglantiyiKes, yenile } = useBaglanti();
+  const robot = durum?.robot;
+  const kopru = durum?.kopru;
+  const [ses, setSes] = useState(robot?.ses ?? 85);
+  const [uykuGirdi, setUykuGirdi] = useState<string | null>(null);
+  const uyku = uykuGirdi ?? String(robot?.uyku_sn ?? 60);
+  const [hata, setHata] = useState<string | null>(null);
+  const [bilgi, setBilgi] = useState<string | null>(null);
+  const [calisiyor, setCalisiyor] = useState(false);
+  const tema = renkler.koyu;
+
+  useEffect(() => {
+    const zaman = setTimeout(() => istatistikYenile().catch((e) => setHata(hataYazisi(e))), 0);
+    return () => clearTimeout(zaman);
+  }, [istatistikYenile]);
+
+  async function islem(fn: () => Promise<void>, mesaj: string) {
+    setCalisiyor(true);
+    setHata(null);
+    setBilgi(null);
+    try {
+      await fn();
+      setBilgi(mesaj);
+    } catch (e) {
+      setHata(hataYazisi(e));
+    } finally {
+      setCalisiyor(false);
+    }
+  }
+
+  async function sesKaydet(deger: number) {
+    setSes(deger);
+    if (!ornekMod) await islem(() => komutGonder('ses', { deger }), `Ses seviyesi ${deger} olarak doğrulandı.`);
+  }
+
+  function anahtar(ad: 'sohbet' | 'hmm' | 'yazi' | 'hareket', deger: boolean) {
+    if (!ornekMod) islem(() => komutGonder(ad, { deger }), 'Ayar robota gönderildi.');
+  }
+
+  const istatistikSatir = istatistik
+    ? `${istatistik.bugun_soru}/${istatistik.gunluk_sinir} soru · ${istatistik.ortalama_ilk_ses_sn != null ? `${istatistik.ortalama_ilk_ses_sn} sn ilk ses` : 'ilk ses ölçümü yok'}`
+    : 'İstatistik bekleniyor…';
+
+  return (
+    <ScrollView style={[styles.ekran, { backgroundColor: tema.zemin }]} contentContainerStyle={styles.icerik} keyboardShouldPersistTaps="handled">
+      <Text style={[styles.kucukBaslik, { color: tema.vurgu }]}>AYARLAR</Text>
+      <Text style={[styles.baslik, { color: tema.metin }]}>Pıtırcık’ı kişiselleştir</Text>
+      {hata ? <Text style={[styles.hata, { color: tema.hata }]}>{hata}</Text> : null}
+      {bilgi ? <Text style={[styles.bilgi, { color: tema.basari }]}>{bilgi}</Text> : null}
+
+      <Kart tema={tema}>
+        <View style={styles.satir}>
+          <Text style={[styles.kartBaslik, { color: tema.metin }]}>Ses seviyesi</Text>
+          <Text style={[styles.deger, { color: tema.vurgu }]}>{ses}</Text>
+        </View>
+        <Slider
+          value={ses}
+          onValueChange={setSes}
+          onSlidingComplete={(v) => sesKaydet(Math.round(v))}
+          minimumValue={0}
+          maximumValue={100}
+          step={1}
+          minimumTrackTintColor={tema.vurgu}
+          maximumTrackTintColor={tema.kenar}
+          thumbTintColor={tema.vurgu}
+          accessibilityLabel="Ses seviyesi"
+          disabled={calisiyor}
+        />
+        <View style={styles.satir}>
+          <Text style={[styles.kucuk, { color: tema.ikincilMetin }]}>0</Text>
+          <Text style={[styles.kucuk, { color: tema.vurgu }]}>85 önerilen</Text>
+          <Text style={[styles.kucuk, { color: tema.ikincilMetin }]}>100</Text>
+        </View>
+        {([['Sohbet modu', 'sohbet', robot?.sohbet], ['Düşünme sesi', 'hmm', robot?.hmm], ['Konuşma yazısı', 'yazi', robot?.yazi], ['Hareketler', 'hareket', robot?.hareket]] as const).map(([ad, anahtarAdi, deger]) => (
+          <View style={styles.satir} key={anahtarAdi}>
+            <Text style={[styles.metin, { color: tema.metin }]}>{ad}</Text>
+            <Switch value={Boolean(deger)} onValueChange={(v) => anahtar(anahtarAdi, v)} trackColor={{ false: tema.kenar, true: tema.vurgu }} thumbColor={tema.metin} accessibilityLabel={ad} />
+          </View>
+        ))}
+        <View style={styles.satir}>
+          <Text style={[styles.metin, { color: tema.metin }]}>Çevrimdışı mod</Text>
+          <Switch value={Boolean(robot?.cevrimdisi)} onValueChange={(v) => { if (!ornekMod) islem(() => komutGonder('cevrimdisi', { deger: v }), 'Çalışma modu değiştirildi.'); }} trackColor={{ false: tema.kenar, true: tema.vurgu }} thumbColor={tema.metin} accessibilityLabel="Çevrimdışı mod" />
+        </View>
+        <View style={styles.uykuSatir}>
+          <Text style={[styles.metin, { color: tema.metin }]}>Uykuya geçiş (sn)</Text>
+          <TextInput value={uyku} onChangeText={setUykuGirdi} keyboardType="number-pad" maxLength={4} style={[styles.uykuGirdi, { color: tema.metin, borderColor: tema.kenar, backgroundColor: tema.zemin }]} accessibilityLabel="Uykuya geçiş süresi" />
+          <Tus ad="Kaydet" tema={tema} ikincil onPress={() => {
+            const n = Number(uyku);
+            if (!Number.isInteger(n) || n < 10 || n > 3600) setHata('Uyku süresi 10–3600 saniye olmalı.');
+            else if (!ornekMod) islem(() => komutGonder('uyku', { deger: n }), 'Uyku süresi kaydedildi.');
+          }} />
+        </View>
+      </Kart>
+
+      <Kart tema={tema}>
+        <Text style={[styles.kartBaslik, { color: tema.metin }]}>Robot ve bağlantı</Text>
+        <Tus ad="Nefes egzersizi" tema={tema} ikincil onPress={() => { if (!ornekMod) islem(() => komutGonder('nefes'), 'Nefes egzersizi başlatıldı.'); }} />
+        <Tus ad="Mutlu yüzü göster" tema={tema} ikincil onPress={() => { if (!ornekMod) islem(() => komutGonder('yuz', { deger: 'happy' }), 'Yüz önizlemesi gönderildi.'); }} />
+        <Tus ad="Bağlantıyı yenile" tema={tema} ikincil onPress={yenile} />
+        <Tus ad="Hafızayı sıfırla" tema={tema} ikincil onPress={() => Alert.alert('Hafıza sıfırlansın mı?', 'Konuşma hafızası yeni bir oturumla başlar.', [
+          { text: 'Vazgeç', style: 'cancel' },
+          { text: 'Sıfırla', style: 'destructive', onPress: () => { if (!ornekMod) islem(() => komutGonder('unut'), 'Konuşma hafızası sıfırlandı.'); } },
+        ])} />
+        <Tus ad="Bağlantıyı kes" tema={tema} ikincil onPress={baglantiyiKes} />
+      </Kart>
+
+      <Kart tema={tema}>
+        <Text style={[styles.kartBaslik, { color: tema.metin }]}>Bugünkü istatistik</Text>
+        <Text style={[styles.metin, { color: tema.metin }]}>{istatistikSatir}</Text>
+        <Text style={[styles.metin, { color: tema.ikincilMetin }]}>Günlük sınır: {kopru?.gunluk_sinir ?? istatistik?.gunluk_sinir ?? 300}</Text>
+        {istatistik?.ruh_gecmisi.length ? <RuhGrafigi noktalar={istatistik.ruh_gecmisi} /> : null}
+        {istatistik ? <Text style={[styles.kucuk, { color: tema.ikincilMetin }]}>Duygular: {Object.entries(istatistik.duygular).map(([ad, n]) => `${ad} ${n}`).join(' · ') || 'Henüz kayıt yok'}</Text> : null}
+      </Kart>
+
+      <Text style={[styles.hakkinda, { color: tema.ikincilMetin }]}>Pıtırcık · Yerel köprüyle çalışır. Eşleştirme anahtarı yalnız telefonunda saklanır.</Text>
+    </ScrollView>
+  );
+}
+
+function RuhGrafigi({ noktalar }: { noktalar: { sn: number; m: number; e: number }[] }) {
+  const enFazla = Math.max(1, ...noktalar.map((n) => n.m));
+  return (
+    <View style={styles.grafik} accessibilityLabel="Son bir saatlik mutluluk grafiği">
+      {noktalar.map((n, i) => (
+        <View key={`${n.sn}-${i}`} style={[styles.cubuk, { height: Math.max(4, (n.m / enFazla) * 80), backgroundColor: renkler.koyu.vurgu }]} />
+      ))}
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  ekran: { flex: 1 },
+  icerik: { padding: 20, paddingTop: 56, paddingBottom: 40, gap: 18 },
+  kucukBaslik: { fontSize: 13, fontWeight: '800', letterSpacing: 2 },
+  baslik: { fontSize: 30, fontWeight: '800', marginTop: -12 },
+  hata: { fontSize: 14, lineHeight: 20 },
+  bilgi: { fontSize: 14, lineHeight: 20 },
+  kartBaslik: { fontSize: 19, fontWeight: '700' },
+  satir: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', minHeight: 36 },
+  deger: { fontSize: 24, fontWeight: '700' },
+  metin: { fontSize: 15, lineHeight: 22 },
+  kucuk: { fontSize: 12 },
+  uykuSatir: { flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 6 },
+  uykuGirdi: { flex: 1, minHeight: 46, borderWidth: 1, borderRadius: 12, paddingHorizontal: 10, fontSize: 16 },
+  grafik: { height: 90, flexDirection: 'row', alignItems: 'flex-end', gap: 4 },
+  cubuk: { flex: 1, borderRadius: 3, minWidth: 3 },
+  hakkinda: { fontSize: 13, lineHeight: 20, textAlign: 'center' },
+});

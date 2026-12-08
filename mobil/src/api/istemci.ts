@@ -1,5 +1,12 @@
 import { adresiNormalizeEt } from './istasyon';
-import type { BaglantiBilgisi, DurumCevabi } from '@/src/types/robot';
+import type {
+  BaglantiBilgisi,
+  DurumCevabi,
+  Istatistik,
+  KomutVerisi,
+  SohbetCevabi,
+  YapilacakMadde,
+} from '@/src/types/robot';
 
 export type ApiHataTuru = 'baglanti' | 'zaman_asimi' | 'anahtar' | 'mesgul' | 'cevrimdisi' | 'sunucu' | 'gecersiz';
 
@@ -98,6 +105,56 @@ export class PitircikApi {
 
   durum(sinyal?: AbortSignal) {
     return this.istek<DurumCevabi>('/uygulama/durum', { sinyal, deneme: 0 });
+  }
+
+  sohbet() {
+    return this.istek<SohbetCevabi>('/uygulama/sohbet?limit=50', { deneme: 0 });
+  }
+
+  sor(metin: string) {
+    return this.istek<{ ok: boolean }>('/uygulama/sor', { method: 'POST', govde: { metin }, deneme: 0 });
+  }
+
+  soyle(metin: string) {
+    return this.istek<{ ok: boolean }>('/uygulama/soyle', { method: 'POST', govde: { metin }, deneme: 0 });
+  }
+
+  komut(ad: string, veri: KomutVerisi = {}) {
+    return this.istek<{ ok: boolean }>('/uygulama/komut', {
+      method: 'POST', govde: { ad, ...veri }, deneme: 0,
+    });
+  }
+
+  sayac(veri: KomutVerisi) {
+    return this.istek<{ ok: boolean; eylem?: unknown }>('/uygulama/sayac', {
+      method: 'POST', govde: veri, deneme: 0,
+    });
+  }
+
+  oyun(veri: KomutVerisi) {
+    return this.istek<{ ok: boolean; sonuc: Record<string, unknown> }>('/uygulama/oyun', {
+      method: 'POST', govde: veri, deneme: 0,
+    });
+  }
+
+  yapilacaklar() {
+    return this.istek<{ maddeler: YapilacakMadde[]; sayi: number }>('/uygulama/yapilacaklar', { deneme: 0 });
+  }
+
+  yapilacakEkle(metin: string) {
+    return this.istek<{ ok: boolean; sayi: number }>('/uygulama/yapilacaklar', {
+      method: 'POST', govde: { metin }, deneme: 0,
+    });
+  }
+
+  yapilacakSil(no: number) {
+    return this.istek<{ ok: boolean; kalan: number }>(`/uygulama/yapilacaklar?no=${no}`, {
+      method: 'DELETE', deneme: 0,
+    });
+  }
+
+  istatistik() {
+    return this.istek<Istatistik>('/uygulama/istatistik', { deneme: 0 });
   }
 }
 

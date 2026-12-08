@@ -1,0 +1,212 @@
+import { useEffect, useState } from 'react';
+import { Alert, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+
+import { useBaglanti } from '@/src/baglanti/BaglantiContext';
+import { hataYazisi } from '@/src/api/istemci';
+import { Kart, Tus } from '@/src/components/Ortak';
+import { renkler } from '@/src/tema/renkler';
+import { sayacKalanSaniye, sayacYazisi } from '@/src/veri/ornek';
+
+export default function AsistanEkrani() {
+  const { api, durum, ornekMod, yapilacaklar, yapilacakYenile, yapilacakEkle, yapilacakSil, komutGonder } = useBaglanti();
+  const [tur, setTur] = useState<'zamanlayici' | 'hatirlatma' | 'pomodoro'>('zamanlayici');
+  const [dakika, setDakika] = useState('5');
+  const [etiket, setEtiket] = useState('');
+  const [calisma, setCalisma] = useState('25');
+  const [mola, setMola] = useState('5');
+  const [turlar, setTurlar] = useState('4');
+  const [yeniMadde, setYeniMadde] = useState('');
+  const [hata, setHata] = useState<string | null>(null);
+  const [bilgi, setBilgi] = useState<string | null>(null);
+  const [calisiyor, setCalisiyor] = useState(false);
+  const [gecen, setGecen] = useState(0);
+  const tema = renkler.koyu;
+  const robot = durum?.robot;
+
+  useEffect(() => {
+    const zaman = setInterval(() => setGecen((n) => n + 1), 1000);
+    const ilk = setTimeout(() => yapilacakYenile().catch((e) => setHata(hataYazisi(e))), 0);
+    return () => { clearInterval(zaman); clearTimeout(ilk); };
+  }, [yapilacakYenile]);
+
+  async function islem(fn: () => Promise<void>, basari: string) {
+    setCalisiyor(true);
+    setHata(null);
+    setBilgi(null);
+    try {
+      await fn();
+      setBilgi(basari);
+    } catch (e) {
+      setHata(hataYazisi(e));
+    } finally {
+      setCalisiyor(false);
+    }
+  }
+
+  async function sayacKur() {
+    const n = Number(dakika);
+    if (!Number.isInteger(n) || n < 1 || n > 180) {
+      setHata('Dakika 1–180 arasında olmalı.');
+      return;
+    }
+    if (ornekMod || !api) {
+      setBilgi('Sayaç örnek modda kuruldu.');
+      return;
+    }
+    await islem(async () => { await api.sayac(tur === 'pomodoro'
+      ? { tur, calisma_dk: Number(calisma), mola_dk: Number(mola), tur_sayisi: Number(turlar) }
+      : { tur, dakika: n, etiket, mesaj: etiket }); }, 'Sayaç robota gönderildi.');
+  }
+
+  async function oyun(turAdi: 'zar' | 'yazitura' | 'tkm') {
+    if (ornekMod || !api) {
+      setBilgi('Oyun örnek modda başlatıldı.');
+      return;
+    }
+    await islem(async () => {
+      const cevap = await api.oyun({ tur: turAdi, adet: turAdi === 'zar' ? 2 : undefined, oyuncu: turAdi === 'tkm' ? 'tas' : undefined });
+      setBilgi(JSON.stringify(cevap.sonuc));
+    }, 'Oyun robota gönderildi.');
+  }
+
+  return (
+    <ScrollView style={[styles.ekran, { backgroundColor: tema.zemin }]} contentContainerStyle={styles.icerik} keyboardShouldPersistTaps="handled">
+      <Text style={[styles.kucukBaslik, { color: tema.vurgu }]}>ASİSTAN</Text>
+      <Text style={[styles.baslik, { color: tema.metin }]}>Birlikte planlayalım</Text>
+      {hata ? <Text style={[styles.hata, { color: tema.hata }]}>{hata}</Text> : null}
+      {bilgi ? <Text style={[styles.bilgi, { color: tema.basari }]}>{bilgi}</Text> : null}
+
+      {robot?.sayaclar?.length ? (
+        <Kart tema={tema}>
+          <Text style={[styles.kartBaslik, { color: tema.metin }]}>Açık sayaçlar</Text>
+          {robot.sayaclar.map((s, n) => (
+            <View style={styles.sayacSatir} key={`${s.tur}-${n}`}>
+              <Text style={[styles.metin, { color: tema.ikincilMetin }]}>
+                {s.tur === 'pomodoro' ? `Pomodoro ${s.tur_no}/${s.tur_sayisi} · ${s.evre === 'mola' ? 'Mola' : 'Çalışma'}` : s.tur === 'hatirlatma' ? 'Hatırlatma' : 'Zamanlayıcı'}
+              </Text>
+              <Text style={[styles.sayacSure, { color: tema.vurgu }]}>{sayacYazisi(sayacKalanSaniye(s.kalan_sn, gecen * 1000))}</Text>
+            </View>
+          ))}
+          <Tus ad="Tüm sayaçları iptal et" tema={tema} ikincil onPress={() => {
+            if (!ornekMod) islem(() => komutGonder('sayac_iptal', { deger: 'hepsi' }), 'Sayaçlar iptal edildi.');
+          }} />
+        </Kart>
+      ) : null}
+
+      <Kart tema={tema}>
+        <Text style={[styles.kartBaslik, { color: tema.metin }]}>Yeni sayaç</Text>
+        <View style={styles.secimler}>
+          {(['zamanlayici', 'hatirlatma', 'pomodoro'] as const).map((ad) => (
+            <Pressable key={ad} onPress={() => setTur(ad)} style={[styles.secim, { borderColor: tur === ad ? tema.vurgu : tema.kenar }]} accessibilityRole="button" accessibilityLabel={ad}>
+              <Text style={{ color: tur === ad ? tema.vurgu : tema.ikincilMetin, fontWeight: '600' }}>{ad === 'zamanlayici' ? 'Zamanlayıcı' : ad === 'hatirlatma' ? 'Hatırlatma' : 'Pomodoro'}</Text>
+            </Pressable>
+          ))}
+        </View>
+        {tur === 'pomodoro' ? (
+          <View style={styles.ikiGirdi}>
+            <Girdi ad="Çalışma (dk)" deger={calisma} onChange={setCalisma} tema={tema} />
+            <Girdi ad="Mola (dk)" deger={mola} onChange={setMola} tema={tema} />
+            <Girdi ad="Tur" deger={turlar} onChange={setTurlar} tema={tema} />
+          </View>
+        ) : (
+          <>
+            <Girdi ad="Dakika" deger={dakika} onChange={setDakika} tema={tema} />
+            <Girdi ad={tur === 'hatirlatma' ? 'Mesaj' : 'Etiket (isteğe bağlı)'} deger={etiket} onChange={setEtiket} tema={tema} metin />
+          </>
+        )}
+        <Tus ad={calisiyor ? 'Gönderiliyor…' : 'Sayacı kur'} tema={tema} onPress={sayacKur} disabled={calisiyor} />
+      </Kart>
+
+      <Kart tema={tema}>
+        <Text style={[styles.kartBaslik, { color: tema.metin }]}>Küçük oyunlar</Text>
+        <View style={styles.ikiTus}>
+          <View style={styles.esnek}><Tus ad="2 zar" tema={tema} ikincil onPress={() => oyun('zar')} /></View>
+          <View style={styles.esnek}><Tus ad="Yazı-tura" tema={tema} ikincil onPress={() => oyun('yazitura')} /></View>
+        </View>
+        <Tus ad="Taş-kâğıt-makas" tema={tema} ikincil onPress={() => oyun('tkm')} />
+      </Kart>
+
+      <Kart tema={tema}>
+        <Text style={[styles.kartBaslik, { color: tema.metin }]}>Yapılacaklar</Text>
+        <View style={styles.ekleme}>
+          <TextInput
+            value={yeniMadde}
+            onChangeText={setYeniMadde}
+            onSubmitEditing={() => {
+              const metin = yeniMadde.trim();
+              if (metin) islem(() => yapilacakEkle(metin), 'Madde eklendi.').then(() => setYeniMadde(''));
+            }}
+            placeholder="Yeni bir iş ekle…"
+            placeholderTextColor={tema.ikincilMetin}
+            maxLength={200}
+            style={[styles.girdi, styles.esnek, { color: tema.metin, borderColor: tema.kenar, backgroundColor: tema.zemin }]}
+            accessibilityLabel="Yeni yapılacak"
+          />
+          <Tus ad="Ekle" tema={tema} onPress={() => {
+            const metin = yeniMadde.trim();
+            if (metin) islem(() => yapilacakEkle(metin), 'Madde eklendi.').then(() => setYeniMadde(''));
+          }} disabled={!yeniMadde.trim() || calisiyor} />
+        </View>
+        {yapilacaklar.length === 0 ? <Text style={[styles.metin, { color: tema.ikincilMetin }]}>Listen boş. Bir iş ekleyelim.</Text> : null}
+        {yapilacaklar.map((madde) => (
+          <View style={styles.madde} key={madde.no}>
+            <Text style={[styles.maddeMetin, { color: tema.metin }]}>{madde.metin}</Text>
+            <Pressable onPress={() => {
+              if (ornekMod) yapilacakSil(madde.no);
+              else Alert.alert('Madde tamamlandı mı?', madde.metin, [
+                { text: 'Vazgeç', style: 'cancel' },
+                { text: 'Tamamla', onPress: () => islem(() => yapilacakSil(madde.no), 'Madde tamamlandı.') },
+              ]);
+            }} accessibilityRole="button" accessibilityLabel={`${madde.metin} tamamlandı`}>
+              <Text style={[styles.tamam, { color: tema.basari }]}>Tamamla</Text>
+            </Pressable>
+          </View>
+        ))}
+      </Kart>
+    </ScrollView>
+  );
+}
+
+function Girdi({ ad, deger, onChange, tema, metin = false }: {
+  ad: string; deger: string; onChange: (metin: string) => void;
+  tema: typeof renkler.koyu; metin?: boolean;
+}) {
+  return (
+    <View style={styles.girdiKart}>
+      <Text style={[styles.etiket, { color: tema.ikincilMetin }]}>{ad}</Text>
+      <TextInput
+        value={deger}
+        onChangeText={onChange}
+        keyboardType={metin ? 'default' : 'number-pad'}
+        maxLength={metin ? 170 : 3}
+        style={[styles.girdi, { color: tema.metin, borderColor: tema.kenar, backgroundColor: tema.zemin }]}
+        accessibilityLabel={ad}
+      />
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  ekran: { flex: 1 },
+  icerik: { padding: 20, paddingTop: 56, paddingBottom: 40, gap: 18 },
+  kucukBaslik: { fontSize: 13, fontWeight: '800', letterSpacing: 2 },
+  baslik: { fontSize: 30, fontWeight: '800', marginTop: -12 },
+  hata: { fontSize: 14, lineHeight: 20 },
+  bilgi: { fontSize: 14, lineHeight: 20 },
+  kartBaslik: { fontSize: 19, fontWeight: '700' },
+  metin: { fontSize: 15, lineHeight: 22 },
+  sayacSatir: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 },
+  sayacSure: { fontSize: 25, fontWeight: '700', fontVariant: ['tabular-nums'] },
+  secimler: { flexDirection: 'row', gap: 7 },
+  secim: { borderWidth: 1, borderRadius: 12, paddingHorizontal: 10, paddingVertical: 9 },
+  ikiGirdi: { gap: 10 },
+  girdiKart: { gap: 6 },
+  etiket: { fontSize: 13, fontWeight: '600' },
+  girdi: { minHeight: 46, borderWidth: 1, borderRadius: 12, paddingHorizontal: 12, fontSize: 16 },
+  ikiTus: { flexDirection: 'row', gap: 10 },
+  esnek: { flex: 1 },
+  ekleme: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  madde: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12, paddingVertical: 8, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: '#363640' },
+  maddeMetin: { flex: 1, fontSize: 16, lineHeight: 22 },
+  tamam: { fontSize: 14, fontWeight: '700', paddingVertical: 8 },
+});

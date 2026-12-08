@@ -3,7 +3,9 @@
   "version": "1.0.0",
   "main": "expo-router/entry",
   "dependencies": {
+    "@react-native-community/slider": "5.2.1",
     "@types/jest": "30.0.0",
+    "@types/node": "^26.6.11",
     "eslint": "^9.39.5",
     "eslint-config-expo": "~58.0.4",
     "expo": "~58.1.1",
@@ -47,7 +49,8 @@
     "web": "expo start --web",
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
-    "test": "jest --runInBand"
+    "test": "jest --runInBand",
+    "test:live": "jest --config jest.canli.config.js --runInBand"
   },
   "jest": {
     "preset": "jest-expo",

@@ -23,6 +23,33 @@ export default function TabLayout() {
         }}
       />
       <Tabs.Screen
+        name="sohbet"
+        options={{
+          title: 'Sohbet',
+          tabBarIcon: ({ color }) => (
+            <SymbolView name={{ ios: 'bubble.left.and.bubble.right', android: 'chat', web: 'chat' }} tintColor={color} size={25} />
+          ),
+        }}
+      />
+      <Tabs.Screen
+        name="asistan"
+        options={{
+          title: 'Asistan',
+          tabBarIcon: ({ color }) => (
+            <SymbolView name={{ ios: 'checklist', android: 'checklist', web: 'checklist' }} tintColor={color} size={25} />
+          ),
+        }}
+      />
+      <Tabs.Screen
+        name="ayarlar"
+        options={{
+          title: 'Ayarlar',
+          tabBarIcon: ({ color }) => (
+            <SymbolView name={{ ios: 'gearshape', android: 'settings', web: 'settings' }} tintColor={color} size={25} />
+          ),
+        }}
+      />
+      <Tabs.Screen
         name="baglanti"
         options={{
           title: 'Bağlantı',
