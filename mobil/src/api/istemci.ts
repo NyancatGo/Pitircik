@@ -1,0 +1,114 @@
+import { adresiNormalizeEt } from './istasyon';
+import type { BaglantiBilgisi, DurumCevabi } from '@/src/types/robot';
+
+export type ApiHataTuru = 'baglanti' | 'zaman_asimi' | 'anahtar' | 'mesgul' | 'cevrimdisi' | 'sunucu' | 'gecersiz';
+
+export class ApiHatasi extends Error {
+  constructor(
+    public readonly tur: ApiHataTuru,
+    mesaj: string,
+    public readonly kod?: number,
+  ) {
+    super(mesaj);
+    this.name = 'ApiHatasi';
+  }
+}
+
+interface IstekSecenekleri {
+  method?: 'GET' | 'POST' | 'DELETE';
+  govde?: unknown;
+  zamanAsimiMs?: number;
+  deneme?: number;
+  sinyal?: AbortSignal;
+}
+
+export class PitircikApi {
+  readonly adres: string;
+  private readonly anahtar: string;
+
+  constructor(baglanti: BaglantiBilgisi) {
+    this.adres = adresiNormalizeEt(baglanti.adres);
+    this.anahtar = baglanti.anahtar;
+  }
+
+  async istek<T>(yol: string, secenek: IstekSecenekleri = {}): Promise<T> {
+    const deneme = secenek.deneme ?? 1;
+    let sonHata: unknown;
+    for (let n = 0; n <= deneme; n++) {
+      const denetleyici = new AbortController();
+      const disSinyal = secenek.sinyal;
+      const iptal = () => denetleyici.abort();
+      disSinyal?.addEventListener('abort', iptal, { once: true });
+      const zaman = setTimeout(
+        () => denetleyici.abort(),
+        secenek.zamanAsimiMs ?? 4000,
+      );
+      try {
+        if (disSinyal?.aborted) throw new ApiHatasi('zaman_asimi', 'İstek iptal edildi.');
+        const yanit = await fetch(`${this.adres}${yol}`, {
+          method: secenek.method ?? 'GET',
+          headers: {
+            Accept: 'application/json',
+            'X-Uygulama-Anahtari': this.anahtar,
+            ...(secenek.govde === undefined ? {} : { 'Content-Type': 'application/json' }),
+          },
+          body: secenek.govde === undefined ? undefined : JSON.stringify(secenek.govde),
+          signal: denetleyici.signal,
+        });
+        const metin = await yanit.text();
+        let veri: Record<string, unknown> = {};
+        if (metin) {
+          try {
+            veri = JSON.parse(metin) as Record<string, unknown>;
+          } catch {
+            throw new ApiHatasi('gecersiz', 'Köprüden geçersiz cevap geldi.', yanit.status);
+          }
+        }
+        if (!yanit.ok) {
+          const mesaj = typeof veri.hata === 'string' ? veri.hata : `HTTP ${yanit.status}`;
+          const tur: ApiHataTuru = yanit.status === 401
+            ? 'anahtar'
+            : yanit.status === 409
+              ? 'mesgul'
+              : yanit.status === 503
+                ? 'cevrimdisi'
+                : yanit.status === 400
+                  ? 'gecersiz'
+                  : 'sunucu';
+          throw new ApiHatasi(tur, mesaj, yanit.status);
+        }
+        return veri as T;
+      } catch (hata) {
+        sonHata = hata;
+        if (hata instanceof ApiHatasi) {
+          if (hata.tur !== 'baglanti' && hata.tur !== 'zaman_asimi' && hata.tur !== 'sunucu') break;
+        } else if (denetleyici.signal.aborted) {
+          sonHata = new ApiHatasi('zaman_asimi', 'Köprü zamanında cevap vermedi.');
+        } else {
+          sonHata = new ApiHatasi('baglanti', 'Köprüye ulaşılamadı.');
+        }
+        if (n < deneme) await new Promise((resolve) => setTimeout(resolve, 250 * (n + 1)));
+      } finally {
+        clearTimeout(zaman);
+        disSinyal?.removeEventListener('abort', iptal);
+      }
+    }
+    throw sonHata;
+  }
+
+  durum(sinyal?: AbortSignal) {
+    return this.istek<DurumCevabi>('/uygulama/durum', { sinyal, deneme: 0 });
+  }
+}
+
+export function hataYazisi(hata: unknown): string {
+  if (hata instanceof ApiHatasi) {
+    if (hata.tur === 'anahtar') return 'Eşleştirme anahtarı geçersiz. Yeniden eşleştir.';
+    if (hata.tur === 'mesgul') return 'Pıtırcık şu an meşgul. Biraz bekle.';
+    if (hata.tur === 'cevrimdisi') return 'Pıtırcık çevrimdışı.';
+    if (hata.tur === 'zaman_asimi') return 'Köprü zamanında cevap vermedi.';
+    if (hata.tur === 'baglanti') return 'Köprüye ulaşılamadı.';
+    return hata.message;
+  }
+  return 'Beklenmeyen bir hata oluştu.';
+}

@@ -1,0 +1,61 @@
+import { PitircikApi, ApiHatasi, hataYazisi } from '@/src/api/istemci';
+import { adresiNormalizeEt, eslestirmeCoz } from '@/src/api/istasyon';
+
+const baglanti = { adres: 'http://192.168.137.1:5000', anahtar: 'test-anahtari-12345678901234567890' };
+const ornekDurum = { robot: { cevrimici: true, durum: 'IDLE' }, kopru: { surum: '1', openai: true, gunluk_istek: 0, gunluk_sinir: 300 }, sohbet_surum: 1 };
+
+beforeEach(() => {
+  jest.restoreAllMocks();
+});
+
+test('adres normalize edilir ve yanlış adres reddedilir', () => {
+  expect(adresiNormalizeEt(' 192.168.137.1:5000/ ')).toBe('http://192.168.137.1:5000');
+  expect(() => adresiNormalizeEt('')).toThrow();
+  expect(() => adresiNormalizeEt('ftp://ornek')).toThrow();
+});
+
+test('QR eşleştirmesi okunur, anahtar URL içinde saklanmaz', () => {
+  const veri = 'pitircik://eslestir?adres=192.168.137.1%3A5000&anahtar=test-anahtari-12345678901234567890';
+  expect(eslestirmeCoz(veri)).toEqual(baglanti);
+  expect(() => eslestirmeCoz('https://ornek.test')).toThrow();
+});
+
+test('durum isteği anahtar başlığıyla yapılır', async () => {
+  const al = jest.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(JSON.stringify(ornekDurum), { status: 200 }));
+  const sonuc = await new PitircikApi(baglanti).durum();
+  expect(sonuc.robot.durum).toBe('IDLE');
+  const [url, secenek] = al.mock.calls[0];
+  expect(url).toBe('http://192.168.137.1:5000/uygulama/durum');
+  expect((secenek?.headers as Record<string, string>)['X-Uygulama-Anahtari']).toBe(baglanti.anahtar);
+});
+
+test('401 anahtar hatasına çevrilir ve yeniden denenmez', async () => {
+  const al = jest.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(JSON.stringify({ hata: 'anahtar gecersiz' }), { status: 401 }));
+  await expect(new PitircikApi(baglanti).durum()).rejects.toMatchObject({ tur: 'anahtar', kod: 401 });
+  expect(al).toHaveBeenCalledTimes(1);
+  expect(hataYazisi(new ApiHatasi('anahtar', ''))).toContain('Yeniden eşleştir');
+});
+
+test('409 meşgul ve 503 çevrimdışı ayrılır', async () => {
+  jest.spyOn(globalThis, 'fetch').mockResolvedValueOnce(new Response(JSON.stringify({ hata: 'robot mesgul' }), { status: 409 }));
+  await expect(new PitircikApi(baglanti).durum()).rejects.toMatchObject({ tur: 'mesgul' });
+  jest.spyOn(globalThis, 'fetch').mockResolvedValueOnce(new Response(JSON.stringify({ hata: 'robot cevrimdisi' }), { status: 503 }));
+  await expect(new PitircikApi(baglanti).durum()).rejects.toMatchObject({ tur: 'cevrimdisi' });
+});
+
+test('ağ hatası bağlantı türüne çevrilir', async () => {
+  jest.spyOn(globalThis, 'fetch').mockRejectedValue(new TypeError('Network request failed'));
+  await expect(new PitircikApi(baglanti).durum()).rejects.toMatchObject({ tur: 'baglanti' });
+});
+
+test('zaman aşımı AbortController ile sınırlanır', async () => {
+  jest.useFakeTimers();
+  jest.spyOn(globalThis, 'fetch').mockImplementation((_url: RequestInfo | URL, secenek?: RequestInit) => new Promise<Response>((_resolve, reject) => {
+    secenek?.signal?.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')));
+  }));
+  const bekleme = new PitircikApi(baglanti).istek('/uygulama/durum', { zamanAsimiMs: 100, deneme: 0 });
+  const kontrol = expect(bekleme).rejects.toMatchObject({ tur: 'zaman_asimi' });
+  await jest.advanceTimersByTimeAsync(150);
+  await kontrol;
+  jest.useRealTimers();
+});
