@@ -3052,7 +3052,7 @@ static void uiTask(void *pv) {
     for (;;) {
       uint32_t gecen = millis() - w0;
       if (gOledOk) yuzAcilis(display, (float)gecen / 2400.0f);
-      if (gecen >= 2400u && gBootNetDone) break;
+      if ((!gOledOk || gecen >= 2400u) && gBootNetDone) break;   // ekran yoksa animasyon beklenmez
       if (gecen >= 14000u) break;
       vTaskDelay(pdMS_TO_TICKS(40));
     }

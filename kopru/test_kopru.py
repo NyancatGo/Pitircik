@@ -690,6 +690,13 @@ def offline_testler():
                 r.status_code == 200 and j.get("sessiz") is True and "cevap" not in j
                 and len([x for x in sahte_y.cagrilar if x[0] == "llm"]) == n_llm,
                 f"HTTP {r.status_code} {j}")
+        sahte_y.transcript = "5"
+        r = c.post("/ask", data=pcm_ses, content_type="application/octet-stream", headers={"X-Oto": "1"})
+        j = r.get_json() or {}
+        kontrol("sohbet modu (X-Oto): tek rakamlı cevap ('5') yutulmaz",
+                r.status_code == 200 and not j.get("sessiz") and j.get("duyulan") == "5"
+                and j.get("cevap") != ayarlar.SESSIZ_CEVAP,
+                f"HTTP {r.status_code} {j}")
         sahte_y.transcript = "Pıtırcık bugün hava nasıl"
         r = c.post("/ask", data=pcm_ses, content_type="application/octet-stream", headers={"X-Oto": "1"})
         j = r.get_json() or {}
