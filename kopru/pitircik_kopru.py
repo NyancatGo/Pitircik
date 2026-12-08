@@ -639,6 +639,8 @@ def _arac_ozet(ad, argumanlar):
             return f"{arg.get('deger')} {arg.get('kaynak')}->{arg.get('hedef')}"[:60]
         if ad in ("yapilacak_ekle", "yapilacak_tamamla"):
             return str(arg.get("madde") or "")[:40]
+        if ad in ("vikipedi_ara", "haber_ara"):
+            return str(arg.get("sorgu") or "")[:50]
     except Exception:  # noqa: BLE001
         return ""
     return ""
