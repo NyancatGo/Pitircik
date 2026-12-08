@@ -8,13 +8,14 @@
 #include <stdint.h>
 
 #define VAD_TABAN_MS       250u     // ilk 250 ms: ortam gurultusu tabani olculur
-#define VAD_ACIK_DB        12.0f    // konusma: tabanin bu kadar ustu...
-#define VAD_MUTLAK_DB      -48.0f   // ...ve bu seviyenin ustu
+#define VAD_ACIK_DB        14.0f    // konusma: tabanin bu kadar ustu...
+#define VAD_MUTLAK_DB      -44.0f   // ...ve bu seviyenin ustu
 #define VAD_KAPA_DB        6.0f     // sessizlik: tabanin bu kadar ustunun alti
-#define VAD_BASLA_MS       60u      // bu kadar surekli ses = konusma basladi
+#define VAD_BASLA_MS       150u     // bu kadar surekli ses = konusma basladi (tik/tak sayilmaz)
+#define VAD_EN_AZ_SES_MS   350u     // toplam sesli sure bundan azsa konusma sayilmaz
 #define VAD_SUS_MS         900u     // konusmadan sonra bu kadar sessizlik = bitti
 #define VAD_BEKLE_MS       4500u    // bu surede konusma baslamazsa vazgec
-#define VAD_EN_UZUN_MS     6000u    // kaydin en uzun suresi (6 sn siniri ile ayni)
+#define VAD_EN_UZUN_MS     6000u    // konusma basindan en uzun sure (6 sn siniri ile ayni)
 
 enum VadKarar : uint8_t {
   VAD_BEKLIYOR = 0,   // henuz konusma yok (dinlemeye devam)
@@ -30,6 +31,9 @@ struct Vad {
   bool konustu;        // konusma basladi mi
   uint32_t sesBas;     // surekli sesin basladigi an (0 = yok)
   uint32_t sonSes;     // son konusma parcasi
+  uint32_t konusBas;   // konusmanin basladigi an
+  uint32_t onceki;     // onceki parcanin ani
+  uint32_t sesliMs;    // konusma basindan beri sesli parcalarin toplami
 };
 
 static inline void vadBaslat(Vad &v, uint32_t now) {
@@ -39,6 +43,9 @@ static inline void vadBaslat(Vad &v, uint32_t now) {
   v.konustu = false;
   v.sesBas = 0;
   v.sonSes = now;
+  v.konusBas = now;
+  v.onceki = now;
+  v.sesliMs = 0;
 }
 
 // Her mikrofon parcasinda cagir (seviyeDb: parcanin RMS'i dBFS, ornegin -60..0)
@@ -54,6 +61,9 @@ static inline VadKarar vadGuncelle(Vad &v, float seviyeDb, uint32_t now) {
     }
     return VAD_BEKLIYOR;
   }
+  uint32_t dt = now - v.onceki;
+  v.onceki = now;
+  if (dt > 100u) dt = 100u;
   float acik = v.taban + VAD_ACIK_DB;
   if (acik < VAD_MUTLAK_DB) acik = VAD_MUTLAK_DB;
   float kapa = v.taban + VAD_KAPA_DB;
@@ -66,6 +76,8 @@ static inline VadKarar vadGuncelle(Vad &v, float seviyeDb, uint32_t now) {
       if (now - v.sesBas >= VAD_BASLA_MS) {
         v.konustu = true;
         v.sonSes = now;
+        v.konusBas = now;
+        v.sesliMs = now - v.sesBas;
         return VAD_KONUSUYOR;
       }
     } else {
@@ -74,7 +86,17 @@ static inline VadKarar vadGuncelle(Vad &v, float seviyeDb, uint32_t now) {
     return (gecen >= VAD_BEKLE_MS) ? VAD_VAZGEC : VAD_BEKLIYOR;
   }
   if (!sessiz) v.sonSes = now;
-  if (gecen >= VAD_EN_UZUN_MS) return VAD_BITTI;
-  if (now - v.sonSes >= VAD_SUS_MS) return VAD_BITTI;
+  if (ses) v.sesliMs += dt;
+  if (now - v.konusBas >= VAD_EN_UZUN_MS) return VAD_BITTI;
+  if (now - v.sonSes >= VAD_SUS_MS) {
+    // Kisa bir tik, kapi sesi vb.: konusma sayilma, beklemeye don (sure dolduysa vazgec)
+    if (v.sesliMs < VAD_EN_AZ_SES_MS) {
+      v.konustu = false;
+      v.sesBas = 0;
+      v.sesliMs = 0;
+      return (gecen >= VAD_BEKLE_MS) ? VAD_VAZGEC : VAD_BEKLIYOR;
+    }
+    return VAD_BITTI;
+  }
   return VAD_KONUSUYOR;
 }

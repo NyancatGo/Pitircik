@@ -1516,10 +1516,15 @@ def ask():
     m, e, sic, sevilme, sallanma, ilgisizlik = ruh_hali_oku()
     oturum = oturum_oku()
     sayaclar = zamanlayici_oku()
+    oto = (request.headers.get("X-Oto") or "").strip() == "1"
     try:
         t = time.time()
         duyulan, stt_model = stt_cagri(_client, pcm)
         stt_s = time.time() - t
+        if oto and len(duyulan.strip()) < 2:
+            # Sohbet modunda butonsuz kayit: konusma yoksa "duyamadım" deme, robot sessizce beklesin.
+            log(f"  [SOHBET] butonsuz kayitta konusma yok -> sessiz ({stt_s:.1f} sn)")
+            return jsonify({"sessiz": True, "duyulan": ""})
         return isle(duyulan, stt_s, stt_model, m, e, sic, t0, parcali=_parcali_mi(),
                     sevilme=sevilme, sallanma=sallanma, ilgisizlik=ilgisizlik, oturum=oturum,
                     sayaclar=sayaclar)
