@@ -21,8 +21,8 @@
 #include <time.h>
 #include <sys/time.h>
 #include "phrases.h"
-#include "hmm.h"
-#include "tatli_sesler.h"   // KIKIR_*, ESNEME_* (ek_sesler_uret.py)
+#include "adpcm.h"
+#include "ek_sesler.h"      // HMM_*, KIKIR_*, SALLA_* ... (ek_sesler_uret.py, IMA-ADPCM)
 #include "cizimler.h"       // yuzKalpGoz, yuzEsneme, yuzUyku, yuzNefes
 #include "hareket.h"        // egik bakis, yan yatma, ters cevirme
 #include "sozler.h"         // gununSozu
@@ -69,7 +69,13 @@
 #define EMOTION_HOLD_MS    3000
 #define DIZZY_MS           2500
 #define MOD_INFO_MS        4000
-#define THINKING_SAFETY_MS 25000UL
+#define MOD_TEK_GECIKME_MS 350UL        // tek tik MOD'u geciktir; cift tik paneli gostermesin
+#define THINKING_SAFETY_MS 40000UL      // son care: HTTP 25 sn + parca beklemesinin ustunde
+#define WIFI_KOTU_MS       20000UL      // bu kadar kopuksa reconnect (auto-reconnect yetmezse)
+#define SALLA_BEKLE_MS     8000UL
+#define SEVGI_BEKLE_MS     30000UL
+#define SPONT_ARA_MS       600000UL     // kendiliginden replik: en fazla 10 dk'da bir
+#define QCMD_LEN           16
 // Dusunurken dolgu sozleri: insan gibi, yalniz bekleme uzayinca
 #define HMM_K1_MS          4000UL          // kisa "hmm" (her seferinde degil)
 #define HMM_K2_MS          8500UL          // "Bir saniye, bakiyorum..."
@@ -123,8 +129,14 @@ enum SfxId : uint8_t {
   SFX_HOP, SFX_OZLEDIM, SFX_CIVIL, SFX_KUTLAMA, SFX_NOTA
 };
 
-// Ek ses klipleri (hmmTask kuyrugu): hmm dusunurken, kikir ve esneme UI'den
-enum SesKlipTur : uint8_t { KLIP_HMM = 0, KLIP_KIKIR, KLIP_ESNEME, KLIP_HMM_UZUN, KLIP_HMM_COK };
+// Ek ses klipleri (hmmTask kuyrugu). Dolgu: HMM / HMMUZUN / HMMCOK.
+// Digerleri tepki veya kendiliginden replik (ADPCM).
+enum SesKlipTur : uint8_t {
+  KLIP_HMM = 0, KLIP_KIKIR, KLIP_ESNEME, KLIP_HMM_UZUN, KLIP_HMM_COK,
+  KLIP_SALLA, KLIP_TERS, KLIP_UYAN, KLIP_OZLE, KLIP_SEVGI, KLIP_KUTLA,
+  KLIP_BOSTA, KLIP_GECE, KLIP_SABAH, KLIP_POMO, KLIP_NEFESBAS, KLIP_NEFESSON,
+  KLIP_TUR_ADET
+};
 static uint32_t gSonKonusmaBitis = 0;          // son cevabin bittigi an (UI): seri sohbet algisi
 struct SesIstek {
   uint8_t tur;
@@ -223,8 +235,9 @@ static volatile bool gHmmAcik = true;         // Preferences "hmm", /hmm ac|kapa
 static bool gKonusmaYazi = false;             // Preferences "yazi": ac = eski metin
 static int gUykuSn = 60;
 static int gMicShift = 14;              // /mik: azami kazanc (kayit otomatik seviyelendirilir)
-static bool gWifiBgOnly = true;
+static volatile bool gWifiBgOnly = true;
 static wifi_power_t gTxPower = WIFI_POWER_13dBm;
+static bool gWifiBasladi = false;                 // wifiBegin bir kez gercekten calisti
 
 static volatile bool gForceOffline = false;
 static volatile bool gWifiReconfig = false;
@@ -856,7 +869,7 @@ static void thinkingFaceTick(uint32_t now, uint32_t entered) {
 
 // ============================================================================
 //  SES: CALMA (Core 0) - amfi hep acik; bos kalinca amfiye veri yazilmaz
-//  xAmpMutex: playMonoRam, playPhrase, sfxPlay, playHmm. Her biri tum klip
+//  xAmpMutex: playMonoRam, playPhrase, sfxPlay, adpcmCal. Her biri tum klip
 //  ve kendi flush'i boyunca tutar. Ic ice alma yok (tone/flush/ampWrite kilit almaz).
 // ============================================================================
 static void ampLock() {
@@ -865,6 +878,21 @@ static void ampLock() {
 
 static void ampUnlock() {
   if (xAmpMutex) xSemaphoreGive(xAmpMutex);
+}
+
+// true: baska klip kilidi tutmuyor. Alip hemen birakir; ic ice kilit yok.
+static bool ampMusait() {
+  if (!xAmpMutex) return true;
+  if (xSemaphoreTake(xAmpMutex, 0) != pdTRUE) return false;
+  xSemaphoreGive(xAmpMutex);
+  return true;
+}
+
+// Dolgu (hmm) bitene kadar bekler, sonra birakir. Cagiran sonra kendi klibini kilitler.
+static bool ampSirasiGeldi(uint32_t reqId) {
+  ampLock();
+  ampUnlock();
+  return reqId == gActiveReqId;
 }
 
 static void ampWriteStereo(const int16_t *st, size_t frames) {
@@ -952,13 +980,15 @@ static int16_t flashS16(const uint8_t *p, size_t sampleIndex) {
   return (int16_t)((uint16_t)p[o] | ((uint16_t)p[o + 1] << 8));
 }
 
-// mono RAM verisi (kopru sesi); ses seviyesi uygulanir
-static void playMonoRam(const int16_t *pcm, size_t samples) {
+// mono RAM verisi (kopru sesi); ses seviyesi uygulanir.
+// reqId her 256 ornekte bir bakilir: gActiveReqId degisirse bir dilim icinde susar.
+static void playMonoRam(const int16_t *pcm, size_t samples, uint32_t reqId) {
   if (!gAmpOk) return;
+  if (reqId != gActiveReqId) return;
   ampLock();
   int16_t st[512];
   size_t i = 0;
-  while (i < samples) {
+  while (i < samples && reqId == gActiveReqId) {
     size_t n = samples - i;
     if (n > 256) n = 256;
     int64_t sq = 0;
@@ -974,7 +1004,7 @@ static void playMonoRam(const int16_t *pcm, size_t samples) {
     i += n;
   }
   lipPublish(0.0f, LIP_GECIKME_MS + 16);   // son dilim (16 ms) kapani 0 ezmesin
-  flushAmpSilence(80);
+  if (reqId == gActiveReqId) flushAmpSilence(80);
   ampUnlock();
 }
 
@@ -982,14 +1012,15 @@ static void playMonoRam(const int16_t *pcm, size_t samples) {
 // pitircik_cumleler.py bunlari /ses 85 yuksekliginde uretir; bu yuzden olcek gSes/85:
 // /ses 85'te aynen (onayli ses), daha dusukte kopru sesiyle ayni oranda kisilir.
 #define PHRASE_REF_SES 85
-static void playPhrase(int idx) {
+static void playPhrase(int idx, uint32_t reqId) {
   if (!gAmpOk || idx < 0 || idx >= PHRASE_COUNT) return;
+  if (reqId != gActiveReqId) return;
   const uint8_t *p = PHRASES[idx].data;
   size_t samples = PHRASES[idx].len / 2;
   ampLock();
   int16_t st[512];
   size_t i = 0;
-  while (i < samples) {
+  while (i < samples && reqId == gActiveReqId) {
     size_t n = samples - i;
     if (n > 256) n = 256;
     int64_t sq = 0;
@@ -1008,7 +1039,7 @@ static void playPhrase(int idx) {
     i += n;
   }
   lipPublish(0.0f, LIP_GECIKME_MS + 16);   // son dilim (16 ms) kapani 0 ezmesin
-  flushAmpSilence(80);
+  if (reqId == gActiveReqId) flushAmpSilence(80);
   ampUnlock();
 }
 
@@ -1098,13 +1129,18 @@ static void sfxPlay(uint8_t id) {
   ampUnlock();
 }
 
-// hmm.h: playPhrase ile ayni olcek (gSes/85, kirpma). Dudak yayinlamaz.
-// Kilit icinde durum bir daha bakilir; cevap bu sirada geldiyse klip calmaz.
-static int gHmmLast = -1;
-static int gKikirLast = -1;
-static int gEsnemeLast = -1;
+// ADPCM ek sesler: playPhrase ile ayni olcek (gSes/85, kirpma).
+// Ayni kategoride ayni klip ust uste gelmez. Log, kilitten ONCE (amfi kilitliyken yazdirma).
+static int gKlipSon[KLIP_TUR_ADET];
+static volatile uint8_t gTepkiCal = 0;          // UI: tepki dudagi ciz (hmm dolgusu degil)
+static volatile uint8_t gTepkiDuygu = DUYGU_NOTR;
+static volatile uint8_t gBostaYuz = 0;          // UI: gercekten bosta (kendiliginden replik kesilir)
 
-// Listeden rastgele (ayni klip ust uste gelmez) bir EkSes secer. Kilit DISARIDA alinir.
+static void klipSonSifirla() {
+  for (int i = 0; i < (int)KLIP_TUR_ADET; i++) gKlipSon[i] = -1;
+}
+
+// Listeden rastgele (ayni klip ust uste gelmez). Kilit DISARIDA alinir.
 static int ekSesSec(int adet, int *son) {
   int idx = 0;
   if (adet > 1) {
@@ -1116,17 +1152,55 @@ static int ekSesSec(int adet, int *son) {
   return idx;
 }
 
-// Tek klibi calar (gSes/85 olcegi, kirpma). Cagiran amp kilidini tutar.
-static void ekSesCal(const EkSes &k) {
-  const uint8_t *p = k.data;
-  size_t samples = k.len / 2;
-  static int16_t st[512];             // yalniz bu gorev; 4 KB yigina binmesin
-  size_t i = 0;
-  while (i < samples) {
-    size_t n = samples - i;
-    if (n > 256) n = 256;
+// true: bu tur bir liste. yuz: konusma agzi (dolgu sozu THINKING yuzunu bozmasin).
+static bool klipBilgi(uint8_t tur, const AdpcmSes **liste, int *adet, DuyguTipi *emo, bool *yuz) {
+  *emo = DUYGU_NOTR;
+  *yuz = false;
+  switch (tur) {
+    case KLIP_HMM:       *liste = HMM_SESLER; *adet = HMM_COUNT; return true;
+    case KLIP_HMM_UZUN:  *liste = HMMUZUN_SESLER; *adet = HMMUZUN_COUNT; return true;
+    case KLIP_HMM_COK:   *liste = HMMCOK_SESLER; *adet = HMMCOK_COUNT; return true;
+    case KLIP_KIKIR:     *liste = KIKIR_SESLER; *adet = KIKIR_COUNT; *emo = DUYGU_MUTLU; *yuz = true; return true;
+    case KLIP_ESNEME:    *liste = ESNEME_SESLER; *adet = ESNEME_COUNT; *emo = DUYGU_UZGUN; *yuz = true; return true;
+    case KLIP_SALLA:     *liste = SALLA_SESLER; *adet = SALLA_COUNT; *emo = DUYGU_SASKIN; *yuz = true; return true;
+    case KLIP_TERS:      *liste = TERS_SESLER; *adet = TERS_COUNT; *emo = DUYGU_SASKIN; *yuz = true; return true;
+    case KLIP_UYAN:      *liste = UYAN_SESLER; *adet = UYAN_COUNT; *emo = DUYGU_SASKIN; *yuz = true; return true;
+    case KLIP_OZLE:      *liste = OZLE_SESLER; *adet = OZLE_COUNT; *emo = DUYGU_MUTLU; *yuz = true; return true;
+    case KLIP_SEVGI:     *liste = SEVGI_SESLER; *adet = SEVGI_COUNT; *emo = DUYGU_MUTLU; *yuz = true; return true;
+    case KLIP_KUTLA:     *liste = KUTLA_SESLER; *adet = KUTLA_COUNT; *emo = DUYGU_MUTLU; *yuz = true; return true;
+    case KLIP_BOSTA:     *liste = BOSTA_SESLER; *adet = BOSTA_COUNT; *emo = DUYGU_NOTR; *yuz = true; return true;
+    case KLIP_GECE:      *liste = GECE_SESLER; *adet = GECE_COUNT; *emo = DUYGU_UZGUN; *yuz = true; return true;
+    case KLIP_SABAH:     *liste = SABAH_SESLER; *adet = SABAH_COUNT; *emo = DUYGU_MUTLU; *yuz = true; return true;
+    case KLIP_POMO:      *liste = POMO_SESLER; *adet = POMO_COUNT; *emo = DUYGU_MUTLU; *yuz = true; return true;
+    case KLIP_NEFESBAS:  *liste = NEFESBAS_SESLER; *adet = NEFESBAS_COUNT; *emo = DUYGU_NOTR; *yuz = true; return true;
+    case KLIP_NEFESSON:  *liste = NEFESSON_SESLER; *adet = NEFESSON_COUNT; *emo = DUYGU_MUTLU; *yuz = true; return true;
+    default: return false;
+  }
+}
+
+static bool klipDurumUygun(bool dolgu) {
+  if (dolgu) return gState == ST_THINKING;
+  return gState != ST_LISTENING && gState != ST_THINKING && gState != ST_TALKING;
+}
+
+// 256 ornek coz, olcekle, stereo yaz. Cagiran amp kilidini tutar. Dudak = playMonoRam RMS.
+// reqId degisirse ya da durum uymazsa bir dilim icinde susar.
+static void adpcmCal(const AdpcmSes &k, uint32_t reqId, bool dolgu, bool yuz, DuyguTipi emo, bool yalnizBosta) {
+  AdpcmCozucu coz;
+  adpcmBaslat(coz);
+  static int16_t mono[256];
+  static int16_t st[512];             // yalniz bu gorev; yigina binmesin
+  if (yuz) {
+    gTepkiDuygu = (uint8_t)emo;
+    gTepkiCal = 1;
+  }
+  while (reqId == gActiveReqId && klipDurumUygun(dolgu) && !(yalnizBosta && !gBostaYuz)) {
+    size_t n = adpcmCoz(coz, k, mono, 256);
+    if (n == 0) break;
+    int64_t sq = 0;
     for (size_t j = 0; j < n; j++) {
-      int32_t s = flashS16(p, i + j);
+      int32_t s = mono[j];
+      sq += (int64_t)s * (int64_t)s;
       s = s * gSes / PHRASE_REF_SES;
       if (s > 32767) s = 32767;
       if (s < -32768) s = -32768;
@@ -1135,50 +1209,57 @@ static void ekSesCal(const EkSes &k) {
       st[2 * j + 1] = v;
     }
     ampWriteStereo(st, n);
-    i += n;
+    lipPublishRms(sq, n);
   }
-  flushAmpSilence(80);
+  if (yuz) gTepkiCal = 0;
+  lipPublish(0.0f, LIP_GECIKME_MS + 16);
+  if (reqId == gActiveReqId) flushAmpSilence(80);
 }
 
-static int gHmmUzunLast = -1;
-static int gHmmCokLast = -1;
-
-// Dolgu sozu: kademeye gore liste (kisa / uzun / cok uzun bekleme). Cevap geldiyse calmaz.
+// Dolgu sozu. [Hmm] satiri kilitten once: buyuk log amfi mutex'ini tutmasin.
 static void playHmm(uint32_t reqId, uint8_t tur) {
-  const EkSes *liste = HMM_SESLER;
-  int adet = HMM_COUNT;
-  int *son = &gHmmLast;
+  const AdpcmSes *liste = NULL;
+  int adet = 0;
+  DuyguTipi emo = DUYGU_NOTR;
+  bool yuz = false;
+  if (!klipBilgi(tur, &liste, &adet, &emo, &yuz) || adet <= 0) return;
+  (void)emo;
+  (void)yuz;
   const char *ad = "kisa";
-  if (tur == KLIP_HMM_UZUN) { liste = HMMUZUN_SESLER; adet = HMMUZUN_COUNT; son = &gHmmUzunLast; ad = "uzun"; }
-  else if (tur == KLIP_HMM_COK) { liste = HMMCOK_SESLER; adet = HMMCOK_COUNT; son = &gHmmCokLast; ad = "cok uzun"; }
+  if (tur == KLIP_HMM_UZUN) ad = "uzun";
+  else if (tur == KLIP_HMM_COK) ad = "cok uzun";
+  if (!(gHmmAcik && gSes > 0 && gAmpOk && gState == ST_THINKING && gActiveReqId == reqId)) return;
+  int idx = ekSesSec(adet, &gKlipSon[tur]);
+  Serial.printf("[Hmm] %s bekleme, klip %d\r\n", ad, idx);
   ampLock();
-  bool ok = gHmmAcik && gSes > 0 && gAmpOk && gState == ST_THINKING
-            && gActiveReqId == reqId && adet > 0;
+  bool ok = gHmmAcik && gSes > 0 && gAmpOk && gState == ST_THINKING && gActiveReqId == reqId;
+  if (ok) adpcmCal(liste[idx], reqId, true, false, DUYGU_NOTR, false);
+  ampUnlock();
+}
+
+// Tepki / kendiliginden replik. Konusma, dinleme veya dusunme basladiysa calmaz.
+static void playTepki(uint8_t tur) {
+  const AdpcmSes *liste = NULL;
+  int adet = 0;
+  DuyguTipi emo = DUYGU_NOTR;
+  bool yuz = false;
+  if (!klipBilgi(tur, &liste, &adet, &emo, &yuz) || adet <= 0) return;
+  if (tur == KLIP_HMM || tur == KLIP_HMM_UZUN || tur == KLIP_HMM_COK) return;
+  bool kendili = (tur == KLIP_BOSTA || tur == KLIP_GECE || tur == KLIP_POMO);
+  ampLock();
+  bool ok = gSes > 0 && gAmpOk && klipDurumUygun(false) && !(kendili && !gBostaYuz);
   if (ok) {
-    int idx = ekSesSec(adet, son);
-    Serial.printf("[Hmm] %s bekleme, klip %d\r\n", ad, idx);
-    ekSesCal(liste[idx]);
+    int idx = ekSesSec(adet, &gKlipSon[tur]);
+    uint32_t benim = gActiveReqId;       // barge-in id'yi artirinca bir dilimde susar
+    adpcmCal(liste[idx], benim, false, yuz, emo, kendili);
   }
   ampUnlock();
 }
 
-// Kikirdama / esneme (UI istegi). Konusma ya da dinleme basladiysa calmaz.
-static void playTatli(uint8_t tur) {
-  ampLock();
-  bool ok = gSes > 0 && gAmpOk && gState != ST_LISTENING && gState != ST_THINKING && gState != ST_TALKING;
-  if (ok) {
-    if (tur == KLIP_KIKIR && KIKIR_COUNT > 0) {
-      ekSesCal(KIKIR_SESLER[ekSesSec(KIKIR_COUNT, &gKikirLast)]);
-    } else if (tur == KLIP_ESNEME && ESNEME_COUNT > 0) {
-      ekSesCal(ESNEME_SESLER[ekSesSec(ESNEME_COUNT, &gEsnemeLast)]);
-    }
-  }
-  ampUnlock();
-}
-
-// Ek ses gorevi (eski adi hmmTask). Net gorevi HTTP'de beklerken de calar. ~4 KB yigin, Core 0.
+// Ek ses gorevi (eski adi hmmTask). Net gorevi HTTP'de beklerken de calar. Core 0.
 static void hmmTask(void *pv) {
   (void)pv;
+  klipSonSifirla();
   for (;;) {
     SesIstek is;
     if (!qHmm || xQueueReceive(qHmm, &is, portMAX_DELAY) != pdTRUE) {
@@ -1186,11 +1267,11 @@ static void hmmTask(void *pv) {
       continue;
     }
     if (is.tur == KLIP_HMM || is.tur == KLIP_HMM_UZUN || is.tur == KLIP_HMM_COK) playHmm(is.reqId, is.tur);
-    else playTatli(is.tur);
+    else playTepki(is.tur);
   }
 }
 
-// UI: kikir/esneme iste (bloklamaz). Kuyruk doluysa sessizce gecer.
+// UI / kutlama: tepki iste (bloklamaz). Kuyruk doluysa false; cagiran SFX'e duser.
 static bool tatliSesIste(uint8_t tur) {
   if (!qHmm) return false;
   SesIstek is;
@@ -1202,7 +1283,7 @@ static bool tatliSesIste(uint8_t tur) {
 // Esneme klibinin suresi (ms); yuz animasyonu bununla esitlenir
 static uint32_t esnemeSureMs() {
   if (ESNEME_COUNT <= 0) return 2500;
-  return (uint32_t)((uint64_t)ESNEME_SESLER[0].len * 1000ULL / 2ULL / (uint64_t)PHRASE_SAMPLE_RATE);
+  return (uint32_t)((uint64_t)ESNEME_SESLER[0].ornek * 1000ULL / (uint64_t)PHRASE_SAMPLE_RATE);
 }
 
 // ============================================================================
@@ -1230,6 +1311,12 @@ static void bridgeUrl(const char *path, char *out, size_t n) {
   xSemaphoreGive(xTextMutex);
 }
 
+static bool wifiKotuDurum(wl_status_t st) {
+  return st == WL_DISCONNECTED || st == WL_CONNECTION_LOST
+      || st == WL_CONNECT_FAILED || st == WL_NO_SSID_AVAIL;
+}
+
+// Protokol, uyku ve TX gucu yalniz burada (gercek kurulum). Baglaninca tekrarlanmaz.
 static bool wifiBegin() {
   char ssid[64], pass[64];
   xSemaphoreTake(xTextMutex, portMAX_DELAY);
@@ -1242,10 +1329,12 @@ static bool wifiBegin() {
   esp_wifi_set_protocol(WIFI_IF_STA, gWifiBgOnly ? (WIFI_PROTOCOL_11B | WIFI_PROTOCOL_11G)
                                                  : (WIFI_PROTOCOL_11B | WIFI_PROTOCOL_11G | WIFI_PROTOCOL_11N));
   WiFi.setAutoReconnect(true);
+  if (gWifiBasladi) WiFi.disconnect(false);   // yalniz gercek yeniden kurulum
   WiFi.begin(ssid, pass);
   WiFi.setSleep(false);
   esp_wifi_set_ps(WIFI_PS_NONE);
   WiFi.setTxPower(gTxPower);
+  gWifiBasladi = true;
   memset(pass, 0, sizeof(pass));
   return true;
 }
@@ -1727,12 +1816,17 @@ static bool speakAnswer(Answer &a, uint32_t reqId, bool yedekCumle) {
       strncpy(gSharedEkran, a.ekran, sizeof(gSharedEkran) - 1);
       gSharedEkran[sizeof(gSharedEkran) - 1] = '\0';
       xSemaphoreGive(xTextMutex);
+      // Dolgu klip bitene kadar bekle; TALK yuzu hmm ustune binmesin.
+      if (!ampSirasiGeldi(reqId)) {
+        Serial.println("  [YZ] Gec gelen yanit yok sayildi (UI emniyet siniri asilmisti).");
+        return false;
+      }
       sendEvt(EVT_TALK_START, (uint8_t)a.duygu, reqId);
       int n = 0;
       for (;;) {
         Serial.printf("  [Kopru] parca %d: %u bayt (%lu ms)\r\n",
                       n, (unsigned)got, (unsigned long)segMs);
-        playMonoRam(gPlayBuf, got / 2);
+        playMonoRam(gPlayBuf, got / 2, reqId);
         if (!more) break;
         if (reqId != gActiveReqId) break;
         n++;
@@ -1754,17 +1848,22 @@ static bool speakAnswer(Answer &a, uint32_t reqId, bool yedekCumle) {
   strncpy(gSharedEkran, a.ekran, sizeof(gSharedEkran) - 1);
   gSharedEkran[sizeof(gSharedEkran) - 1] = '\0';
   xSemaphoreGive(xTextMutex);
+  // Dolgu klip bitene kadar bekle; TALK yuzu hmm ustune binmesin.
+  if (!ampSirasiGeldi(reqId)) {
+    Serial.println("  [YZ] Gec gelen yanit yok sayildi (UI emniyet siniri asilmisti).");
+    return false;
+  }
   sendEvt(EVT_TALK_START, (uint8_t)a.duygu, reqId);
 
   if (a.real) {
     if (a.pcmBytes >= 2) {
-      playMonoRam(gPlayBuf, a.pcmBytes / 2);
+      playMonoRam(gPlayBuf, a.pcmBytes / 2, reqId);
     } else {
       sfxPlay(SFX_SHORT_BEEP);
-      vTaskDelay(pdMS_TO_TICKS(3000));
+      for (int w = 0; w < 30 && reqId == gActiveReqId; w++) vTaskDelay(pdMS_TO_TICKS(100));
     }
   } else {
-    playPhrase(a.offlineIdx);
+    playPhrase(a.offlineIdx, reqId);
   }
   sendEvt(EVT_TALK_DONE, (uint8_t)a.duygu, reqId);
   return true;
@@ -1945,11 +2044,13 @@ static void kutlamaYap(const Answer &a, uint32_t reqId) {
   if (!a.real || !a.kutlama || reqId != gActiveReqId) return;
   Serial.println("[Kutlama] yapilacak tamamlandi");
   sfxPlay(SFX_KUTLAMA);
+  tatliSesIste(KLIP_KUTLA);             // kuyruk doluysa arpej yeter
   sendEvt(EVT_KUTLAMA, 0, reqId);
 }
 
 // bas-konus kaydi
 static void doRecord(const NetCmd &c) {
+  if (c.reqId != gActiveReqId) return;
   sfxPlay(SFX_REC_START);
   if (!gMicOk) {
     Serial.println("[Kayit] mikrofon yok");
@@ -1967,8 +2068,20 @@ static void doRecord(const NetCmd &c) {
   }
   if (count < REC_MIN_SAMPLES) {
     Serial.println("[Kayit] cok kisa (<0,5 sn) -> soru gonderilmedi");
-    sfxPlay(SFX_SHORT_BEEP);
-    sendEvt(EVT_REC_SHORT, 0, c.reqId);
+    if (c.reqId != gActiveReqId) return;
+    // Amfi bosta ise "duyamadim" cumlesi (konusma yuzu). Doluysa kisa bip.
+    if (gAmpOk && ampMusait()) {
+      xSemaphoreTake(xTextMutex, portMAX_DELAY);
+      strncpy(gSharedEkran, "Seni duyamadim, bir daha soyler misin?", sizeof(gSharedEkran) - 1);
+      gSharedEkran[sizeof(gSharedEkran) - 1] = '\0';
+      xSemaphoreGive(xTextMutex);
+      sendEvt(EVT_TALK_START, (uint8_t)DUYGU_NOTR, c.reqId);
+      playPhrase(PHRASE_IDX_DUYAMADIM, c.reqId);
+      if (c.reqId == gActiveReqId) sendEvt(EVT_TALK_DONE, (uint8_t)DUYGU_NOTR, c.reqId);
+    } else {
+      sfxPlay(SFX_SHORT_BEEP);
+      sendEvt(EVT_REC_SHORT, 0, c.reqId);
+    }
     return;
   }
   sendEvt(EVT_THINKING, 0, c.reqId);
@@ -2075,7 +2188,7 @@ static void doSelam(const NetCmd &c) {
   Serial.printf("[Selam] olmadi, acilis cumlesi\r\n");
   sendEvt(EVT_SELAM_OLMADI, 0, c.reqId);
   sfxPlay(SFX_BOOT);
-  playPhrase(PHRASE_IDX_ACILIS);
+  playPhrase(PHRASE_IDX_ACILIS, c.reqId);
 }
 
 static void netTask(void *pv) {
@@ -2084,14 +2197,11 @@ static void netTask(void *pv) {
   if (wifiBegin()) {
     bool ok = waitWifi(10000);
     if (ok) {
-      WiFi.setSleep(false);
-      esp_wifi_set_ps(WIFI_PS_NONE);
-      WiFi.setTxPower(gTxPower);
       Serial.printf("[Ag] Wi-Fi baglandi (IP %s, RSSI %d dBm)\r\n",
                     WiFi.localIP().toString().c_str(), WiFi.RSSI());
       bridgePing();
     } else {
-      Serial.println("[Ag] Wi-Fi baglanamadi -> cevrimdisi modda aciliyor (30 sn'de bir yeniden denenecek)");
+      Serial.println("[Ag] Wi-Fi baglanamadi -> cevrimdisi modda aciliyor (kopuk kalirsa reconnect)");
     }
   } else {
     Serial.println("[Ag] Wi-Fi bilgisi yok (/ssid ve /sifre ile girin) -> cevrimdisi mod");
@@ -2099,6 +2209,7 @@ static void netTask(void *pv) {
   gBootNetDone = true;
 
   uint32_t lastRetry = millis();
+  uint32_t wifiKotuBas = 0;
   bool wasConnected = (WiFi.status() == WL_CONNECTED);
   NetCmd cmd;
   for (;;) {
@@ -2106,9 +2217,6 @@ static void netTask(void *pv) {
     if (conn != wasConnected) {
       wasConnected = conn;
       if (conn) {
-        WiFi.setSleep(false);
-        esp_wifi_set_ps(WIFI_PS_NONE);
-        WiFi.setTxPower(gTxPower);
         Serial.printf("[Ag] Wi-Fi baglandi (IP %s, RSSI %d dBm)\r\n",
                       WiFi.localIP().toString().c_str(), WiFi.RSSI());
         bridgePing();
@@ -2116,12 +2224,25 @@ static void netTask(void *pv) {
     }
     if (gWifiReconfig) {
       gWifiReconfig = false;
-      wifiBegin();
+      if (wifiBegin()) Serial.println("[Ag] Wi-Fi yeniden kuruluyor...");
       lastRetry = millis();
+      wifiKotuBas = 0;
     }
-    if (!conn && (millis() - lastRetry) >= WIFI_RETRY_MS) {
-      lastRetry = millis();
-      if (wifiBegin()) Serial.println("[Ag] Wi-Fi yeniden deneniyor...");
+    // auto-reconnect acikken surucu hala deniyorsa begin() yok.
+    // Yalniz kalici kopuk durumlarda, 20 sn sonra, en fazla 30 sn'de bir reconnect.
+    {
+      wl_status_t wst = WiFi.status();
+      if (gWifiBasladi && wifiKotuDurum(wst)) {
+        if (wifiKotuBas == 0) wifiKotuBas = millis();
+        if ((uint32_t)(millis() - wifiKotuBas) > WIFI_KOTU_MS
+            && (uint32_t)(millis() - lastRetry) >= WIFI_RETRY_MS) {
+          lastRetry = millis();
+          WiFi.reconnect();
+          Serial.println("[Ag] Wi-Fi yeniden deneniyor...");
+        }
+      } else {
+        wifiKotuBas = 0;
+      }
     }
 
     if (xQueueReceive(qCmd, &cmd, pdMS_TO_TICKS(200)) == pdTRUE) {
@@ -2132,8 +2253,15 @@ static void netTask(void *pv) {
         case CMD_SOYLE:      doSoyle(cmd); break;
         case CMD_SELAM:      doSelam(cmd); break;
         case CMD_OPENING:
+          if (cmd.reqId != gActiveReqId) break;
+          xSemaphoreTake(xTextMutex, portMAX_DELAY);
+          strncpy(gSharedEkran, "Merhaba, ben Pitircik!", sizeof(gSharedEkran) - 1);
+          gSharedEkran[sizeof(gSharedEkran) - 1] = '\0';
+          xSemaphoreGive(xTextMutex);
+          sendEvt(EVT_TALK_START, (uint8_t)DUYGU_NOTR, cmd.reqId);
           sfxPlay(SFX_BOOT);
-          playPhrase(PHRASE_IDX_ACILIS);
+          if (cmd.reqId == gActiveReqId) playPhrase(PHRASE_IDX_ACILIS, cmd.reqId);
+          if (cmd.reqId == gActiveReqId) sendEvt(EVT_TALK_DONE, (uint8_t)DUYGU_NOTR, cmd.reqId);
           break;
         case CMD_PLAY_PHRASE: {
           Answer a;
@@ -2146,8 +2274,8 @@ static void netTask(void *pv) {
           a.ekran[0] = '\0';
           if (cmd.reqId == gActiveReqId) {
             sendEvt(EVT_TALK_START, 0, cmd.reqId);   // metin UI'de zaten gosteriliyor
-            playPhrase(cmd.arg);
-            sendEvt(EVT_TALK_DONE, 0, cmd.reqId);
+            playPhrase(cmd.arg, cmd.reqId);
+            if (cmd.reqId == gActiveReqId) sendEvt(EVT_TALK_DONE, 0, cmd.reqId);
           }
           break;
         }
@@ -2660,6 +2788,12 @@ static bool sendCmd(uint8_t type, uint8_t arg, uint32_t reqId, const char *text)
   c.tempC = isnan(t) ? -999 : (int16_t)lroundf(t);
   if (text) { strncpy(c.text, text, sizeof(c.text) - 1); c.text[sizeof(c.text) - 1] = '\0'; }
   if (!qCmd) return false;
+  // SFX, kuyruk yarisindan fazlaysa birakilir (REC/ASK/SOYLE/SELAM yer bulsun).
+  // SFX_ERROR bu kuralin disinda: kayit kuyruga giremezse bip duyulsun.
+  if (type == CMD_SFX && arg != SFX_ERROR
+      && uxQueueMessagesWaiting(qCmd) > (UBaseType_t)(QCMD_LEN / 2)) {
+    return false;
+  }
   return xQueueSend(qCmd, &c, 0) == pdTRUE;
 }
 
@@ -2719,10 +2853,7 @@ static void uiTask(void *pv) {
                 gMicOk ? "ok" : "yok", gAmpOk ? "ok" : "yok");
   drawSelfTest();
   bool selam = !gForceOffline && (WiFi.status() == WL_CONNECTED) && gBridgeOk;
-  if (!selam) {
-    sendCmd(CMD_OPENING, 0, 0, NULL);
-    vTaskDelay(pdMS_TO_TICKS(2000));
-  } else {
+  if (selam) {
     vTaskDelay(pdMS_TO_TICKS(1500));
   }
 
@@ -2741,16 +2872,26 @@ static void uiTask(void *pv) {
     if (!sendCmd(CMD_SELAM, 0, gActiveReqId, NULL)) {
       gSessizReq = 0;
       gSelamReq = 0;
-      sendCmd(CMD_OPENING, 0, 0, NULL);
-      Serial.println("Pitircik hazir");
-      logStateTransition(ST_IDLE, 50.0f, 50.0f);
+      if (!sendCmd(CMD_OPENING, 0, gActiveReqId, NULL)) {
+        Serial.println("Pitircik hazir");
+        logStateTransition(ST_IDLE, 50.0f, 50.0f);
+      } else {
+        Serial.println("Pitircik hazir");
+        logStateTransition(ST_THINKING, 50.0f, 50.0f);
+      }
     } else {
       Serial.println("Pitircik hazir");
       logStateTransition(ST_THINKING, 50.0f, 50.0f);
     }
   } else {
-    Serial.println("Pitircik hazir");
-    logStateTransition(ST_IDLE, 50.0f, 50.0f);
+    gActiveReqId = gActiveReqId + 1;
+    if (!sendCmd(CMD_OPENING, 0, gActiveReqId, NULL)) {
+      Serial.println("Pitircik hazir");
+      logStateTransition(ST_IDLE, 50.0f, 50.0f);
+    } else {
+      Serial.println("Pitircik hazir");
+      logStateTransition(ST_THINKING, 50.0f, 50.0f);   // TALK_START konusma yuzunu acar
+    }
   }
   printHelp();
 
@@ -2792,8 +2933,15 @@ static void uiTask(void *pv) {
   int dokunusIdx = 0;
   uint32_t kikirSon = 0;
   uint32_t esnemeIcin = 0xFFFFFFFFu;           // bu bosta donemde esnendi mi (lastInteractMs ile)
+  uint32_t spontSon = 0;                       // son kendiliginden replik
+  uint32_t pomoYariBitis = 0;                  // bu calisma fazinin bitis ani
+  bool pomoYariOldu = false;
+  uint32_t sallaSon = 0;
+  uint32_t sevgiSon = 0;
   uint32_t modSonBasis = 0;                    // Buton 2 cift tik
+  uint32_t modTekBas = 0;                      // tek tik: MOD bu andan 350 ms sonra
   uint32_t tersSon = 0;
+  bool tepkiCizildi = false;
   bool yanUyku = false;                        // yan yatinca uyudu (dogrulunca uyanir)
   float dinleSeviye = 0.0f;
   uint32_t canliSonraki = millis() + 25000u;   // bosta irkilip bakma
@@ -2806,6 +2954,7 @@ static void uiTask(void *pv) {
 
   for (;;) {
     uint32_t now = millis();
+    gBostaYuz = (gState == ST_IDLE && !modOverlay && !remindOn && ozel == OY_YOK) ? 1 : 0;
 
     // 1) Dokunma (HIGH = dokunuldu), IDLE/HAPPY/SLEEPY disinda yok sayilir
     bool tRaw = (digitalRead(PIN_TOUCH) == HIGH);
@@ -2830,6 +2979,7 @@ static void uiTask(void *pv) {
         stateEnterMs = now;
         happyHoldMs = HAPPY_TOUCH_MS;
         modOverlay = false;
+        modTekBas = 0;
         yanUyku = false;
         ozel = OY_YOK;
         logStateTransition(ST_HAPPY, gLastM, gLastE);
@@ -2837,7 +2987,7 @@ static void uiTask(void *pv) {
         int32_t gunKod = 0;
         int yilGunu = 0;
         if (yerelTarih(&gunKod, &yilGunu) && gunKod != gSozGun) {
-          // Gunun ilk dokunusu: gunun sozu (4 sn)
+          // Gunun ilk dokunusu: gunun sozu (4 sn). Sabah 5-11: SABAH klibi.
           gSozGun = gunKod;
           prefs.putInt("soz_gun", gSozGun);
           ozel = OY_SOZ;
@@ -2845,17 +2995,24 @@ static void uiTask(void *pv) {
           ozelSure = SOZ_MS;
           happyHoldMs = SOZ_MS;
           if (gOledOk) drawTalkScreen(gununSozu(yilGunu));
-          sendCmd(CMD_SFX, SFX_NOTA, 0, NULL);
+          int sa = 0;
+          bool sabah = yerelSaat(&sa, NULL) && sa >= 5 && sa <= 11;
+          if (!(sabah && tatliSesIste(KLIP_SABAH))) sendCmd(CMD_SFX, SFX_NOTA, 0, NULL);
           Serial.printf("[Soz] gunun sozu (%ld)\r\n", (long)gunKod);
         } else if (ozledim) {
-          // Uzun uykudan uyandi: iri sevincli gozler + iki nota
+          // Uzun uykudan uyandi: iri sevincli gozler + OZLE klibi
           happyHoldMs = 2500;
           if (gOledOk) {
             roboEyes.setWidth(40, 40);
             roboEyes.setHeight(44, 44);
           }
-          sendCmd(CMD_SFX, SFX_OZLEDIM, 0, NULL);
+          if (!tatliSesIste(KLIP_OZLE)) sendCmd(CMD_SFX, SFX_OZLEDIM, 0, NULL);
           Serial.println("[Ozledim] uzun uykudan uyandi");
+        } else if (uykudan) {
+          // Kisa uykudan dokunus: yarida UYAN klibi, yoksa dokunus sesi
+          if (!((esp_random() % 2U) == 0 && tatliSesIste(KLIP_UYAN))) {
+            sendCmd(CMD_SFX, SFX_TOUCH, 0, NULL);
+          }
         } else if (kikir) {
           // 1,5 sn'de 3 dokunus: gidiklandi
           kikirSon = now;
@@ -2864,12 +3021,15 @@ static void uiTask(void *pv) {
           if (!tatliSesIste(KLIP_KIKIR)) sendCmd(CMD_SFX, SFX_TOUCH, 0, NULL);
           Serial.println("[Kikir] gidiklandi");
         } else {
-          if (sNow >= 3 && gLastM >= 60.0f) {           // cok sevildi: kalp gozler
+          bool kalp = sNow >= 3 && gLastM >= 60.0f;
+          if (kalp) {                                   // cok sevildi: kalp gozler
             ozel = OY_KALP;
             ozelBas = now;
             ozelSure = happyHoldMs;
           }
-          sendCmd(CMD_SFX, SFX_TOUCH, 0, NULL);
+          bool sevgiCd = sevgiSon != 0 && (uint32_t)(now - sevgiSon) < SEVGI_BEKLE_MS;
+          if (kalp && !sevgiCd && tatliSesIste(KLIP_SEVGI)) sevgiSon = now;
+          else sendCmd(CMD_SFX, SFX_TOUCH, 0, NULL);
         }
       }
     }
@@ -2880,14 +3040,25 @@ static void uiTask(void *pv) {
     if ((now - pttChgMs) >= DEBOUNCE_MS && pRaw != stablePtt) {
       stablePtt = pRaw;
       if (!stablePtt) {                       // basildi (LOW)
-        if (gState == ST_IDLE || gState == ST_HAPPY || gState == ST_SLEEPY) {
-          lastInteractMs = now;
-          modOverlay = false;
-          stateEnterMs = now;
-          gActiveReqId = gActiveReqId + 1;
-          gPttHeld = true;
-          logStateTransition(ST_LISTENING, gLastM, gLastE);
-          sendCmd(CMD_REC, 0, gActiveReqId, NULL);
+        bool uygun = gState == ST_IDLE || gState == ST_HAPPY || gState == ST_SLEEPY
+                  || gState == ST_THINKING || gState == ST_TALKING;
+        if (uygun) {
+          uint32_t yeni = gActiveReqId + 1;
+          if (!sendCmd(CMD_REC, 0, yeni, NULL)) {
+            // Kuyruk dolu: LISTENING yok, id artmaz (konusma surer). Bosta ise IDLE + hata sesi.
+            sendCmd(CMD_SFX, SFX_ERROR, 0, NULL);
+            if (gState == ST_IDLE || gState == ST_HAPPY || gState == ST_SLEEPY) {
+              if (gState != ST_IDLE) logStateTransition(ST_IDLE, gLastM, gLastE);
+            }
+          } else {
+            gActiveReqId = yeni;             // suren konusma bir dilimde susar
+            gPttHeld = true;
+            lastInteractMs = now;
+            modOverlay = false;
+            modTekBas = 0;
+            stateEnterMs = now;
+            logStateTransition(ST_LISTENING, gLastM, gLastE);
+          }
         }
       } else {                                // birakildi
         gPttHeld = false;
@@ -2909,8 +3080,9 @@ static void uiTask(void *pv) {
           logStateTransition(ST_IDLE, gLastM, gLastE);
         }
         if (cift && (gState == ST_IDLE || gState == ST_HAPPY)) {
-          // Cift tik: birlikte nefes (3 tur x 4 sn al + 4 sn ver)
+          // Cift tik: birlikte nefes. MOD paneli hic acilmaz.
           modOverlay = false;
+          modTekBas = 0;
           modSonBasis = 0;
           if (gState != ST_IDLE) {
             stateEnterMs = now;
@@ -2919,12 +3091,10 @@ static void uiTask(void *pv) {
           ozel = OY_NEFES;
           ozelBas = now;
           ozelSure = NEFES_TUR * NEFES_FAZ_MS * 2u;
-          sendCmd(CMD_SFX, SFX_NOTA, 0, NULL);
+          if (!tatliSesIste(KLIP_NEFESBAS)) sendCmd(CMD_SFX, SFX_NOTA, 0, NULL);
           Serial.println("[Nefes] 3 tur basladi");
         } else {
-          modOverlay = true;
-          modStartMs = now;
-          drawModScreen(gLastM, gLastE, gLastS, gLastH, gLastI, gFiredMask);
+          modTekBas = now;                   // 350 ms dolunca MOD; cift tik iptal eder
         }
       }
     }
@@ -2952,10 +3122,13 @@ static void uiTask(void *pv) {
             lastInteractMs = now;
             stateEnterMs = now;
             modOverlay = false;
+            modTekBas = 0;
             ozel = OY_YOK;
             yanUyku = false;
             logStateTransition(ST_DIZZY, gLastM, gLastE);
-            sendCmd(CMD_SFX, SFX_DIZZY, 0, NULL);
+            bool sallaCd = sallaSon != 0 && (uint32_t)(now - sallaSon) < SALLA_BEKLE_MS;
+            if (!sallaCd && tatliSesIste(KLIP_SALLA)) sallaSon = now;
+            else sendCmd(CMD_SFX, SFX_DIZZY, 0, NULL);
           }
         }
 
@@ -2965,7 +3138,7 @@ static void uiTask(void *pv) {
           bool serbest = !modOverlay && ozel != OY_NEFES
                          && (gState == ST_IDLE || gState == ST_HAPPY || gState == ST_SLEEPY
                              || gState == ST_SURPRISED || gState == ST_DIZZY);
-          if (ho == HO_YAN_YATTI && serbest && gState != ST_SLEEPY) {
+          if (ho == HO_YAN_YATTI && serbest && gState != ST_SLEEPY && pomodoroFaz() != 0) {
             ozel = OY_YOK;
             yanUyku = true;
             stateEnterMs = now;
@@ -2981,7 +3154,7 @@ static void uiTask(void *pv) {
               happyHoldMs = 2500;
               logStateTransition(ST_HAPPY, gLastM, gLastE);
               if (gOledOk) { roboEyes.setWidth(40, 40); roboEyes.setHeight(44, 44); }
-              sendCmd(CMD_SFX, SFX_OZLEDIM, 0, NULL);
+              if (!tatliSesIste(KLIP_OZLE)) sendCmd(CMD_SFX, SFX_OZLEDIM, 0, NULL);
             } else {
               logStateTransition(ST_IDLE, gLastM, gLastE);
             }
@@ -2993,7 +3166,7 @@ static void uiTask(void *pv) {
             stateEnterMs = now;
             Serial.println("[Hareket] ters -> sasirdi");
             logStateTransition(ST_SURPRISED, gLastM, gLastE);
-            sendCmd(CMD_SFX, SFX_HOP, 0, NULL);
+            if (!tatliSesIste(KLIP_TERS)) sendCmd(CMD_SFX, SFX_HOP, 0, NULL);
           }
         }
       }
@@ -3054,6 +3227,7 @@ static void uiTask(void *pv) {
           } else if (gState == ST_IDLE || gState == ST_HAPPY || gState == ST_SLEEPY || gState == ST_LISTENING) {
             lastInteractMs = now;
             modOverlay = false;
+            modTekBas = 0;
             gPttHeld = false;
             gActiveReqId = gActiveReqId + 1;
             sendCmd(CMD_ASK_TEXT, 0, gActiveReqId, arg);
@@ -3098,9 +3272,8 @@ static void uiTask(void *pv) {
           else if (strcmp(arg, "bgn") == 0) gWifiBgOnly = false;
           else { Serial.println("Kullanim: /proto <bg|bgn>"); arg = NULL; }
           if (arg) {
-            WiFi.disconnect(false);
-            gWifiReconfig = true;
-            Serial.printf("Wi-Fi protokolu: %s (yeniden baglaniliyor)\r\n", gWifiBgOnly ? "802.11b/g" : "802.11b/g/n");
+            gWifiReconfig = true;          // Wi-Fi yalniz ag gorevinde
+            Serial.printf("Wi-Fi protokolu: %s (ag gorevi yeniden baglanacak)\r\n", gWifiBgOnly ? "802.11b/g" : "802.11b/g/n");
           }
         } else if (strncmp(line, "/sicaklik", 9) == 0) {
           const char *arg = line + 9;
@@ -3148,6 +3321,7 @@ static void uiTask(void *pv) {
           else valid = false;
           if (valid) {
             modOverlay = false;
+            modTekBas = 0;
             gPttHeld = false;
             if (target == ST_IDLE || target == ST_HAPPY || target == ST_SAD || target == ST_SURPRISED ||
                 target == ST_DIZZY || target == ST_SLEEPY) {
@@ -3273,6 +3447,7 @@ static void uiTask(void *pv) {
         lastInteractMs = now;
         stateEnterMs = now;
         modOverlay = false;
+        modTekBas = 0;
         remindOn = false;
         logStateTransition(ST_THINKING, gLastM, gLastE);
       }
@@ -3289,7 +3464,9 @@ static void uiTask(void *pv) {
       } else if (ev.type == EVT_REC_SHORT && gState == ST_LISTENING) {
         stateEnterMs = now;
         logStateTransition(ST_IDLE, gLastM, gLastE);
-      } else if (ev.type == EVT_TALK_START && (gState == ST_THINKING || gState == ST_TALKING)) {
+      } else if (ev.type == EVT_TALK_START &&
+                 (gState == ST_THINKING || gState == ST_TALKING ||
+                  gState == ST_LISTENING || gState == ST_IDLE)) {
         xSemaphoreTake(xTextMutex, portMAX_DELAY);
         if (gSharedEkran[0]) {
           strncpy(talkScreenCopy, gSharedEkran, sizeof(talkScreenCopy) - 1);
@@ -3300,6 +3477,7 @@ static void uiTask(void *pv) {
         lastInteractMs = now;
         stateEnterMs = now;
         modOverlay = false;
+        modTekBas = 0;
         remindOn = false;
         if (ev.reqId == gAnonsReq) gAnonsReq = 0;
         if (ev.reqId == gSelamReq) gSelamReq = 0;
@@ -3312,6 +3490,7 @@ static void uiTask(void *pv) {
         stateEnterMs = now;
         lastInteractMs = now;
         modOverlay = false;
+        modTekBas = 0;
         gAnonsReq = 0;
         logStateTransition(ST_IDLE, gLastM, gLastE);
         if (gOledOk) drawTalkScreen(talkScreenCopy);
@@ -3354,24 +3533,67 @@ static void uiTask(void *pv) {
       if (gOledOk && !modOverlay) applyFaceForState(gState, gLastM, gLastE);
     }
 
+    if (modTekBas != 0 && (uint32_t)(now - modTekBas) >= MOD_TEK_GECIKME_MS) {
+      modTekBas = 0;
+      modOverlay = true;
+      modStartMs = now;
+      drawModScreen(gLastM, gLastE, gLastS, gLastH, gLastI, gFiredMask);
+    }
+
     if (modOverlay && (now - modStartMs >= MOD_INFO_MS)) {
       modOverlay = false;
+      modTekBas = 0;
       if (remindOn) {
         if (gOledOk) drawTalkScreen(talkScreenCopy);
       } else if (gState == ST_TALKING) showTalk(talkScreenCopy, pendingEmotion, now, false);
       else if (gOledOk) applyFaceForState(gState, gLastM, gLastE);
     }
 
-    // Esneme: uykudan ~4 sn once, bu bosta donemde bir kez (Pomodoro calismasinda degil)
+    // Pomodoro calisma fazinin yarisi, robot bosta ise bir POMO repligi (faz basina bir).
+    for (int pi = 0; pi < SAYAC_MAX; pi++) {
+      SayacKaydi *ps = &gSayac[pi];
+      if (ps->tur != EYLEM_POMO || ps->faz != 0 || ps->bekliyor || ps->calismaSn <= 0) continue;
+      if (ps->bitisMs != pomoYariBitis) {
+        pomoYariBitis = ps->bitisMs;
+        pomoYariOldu = false;
+      }
+      if (pomoYariOldu) break;
+      uint32_t toplamMs = (uint32_t)ps->calismaSn * 1000UL;
+      uint32_t bas = ps->bitisMs - toplamMs;
+      if ((int32_t)(now - bas) < 0) break;
+      if ((uint32_t)(now - bas) < toplamMs / 2u) break;
+      bool bosta = gState == ST_IDLE && !remindOn && !modOverlay && ozel == OY_YOK && !gTepkiCal;
+      if (!bosta) break;
+      bool aralik = spontSon != 0 && (uint32_t)(now - spontSon) < SPONT_ARA_MS;
+      if (aralik) pomoYariOldu = true;
+      else if (tatliSesIste(KLIP_POMO)) {
+        pomoYariOldu = true;
+        spontSon = now;
+      }
+      break;
+    }
+
+    // Uykudan ~4 sn once, bu bosta donemde bir kez. Yarisinda replik (esnemek yerine).
+    // Pomodoro calismasinda ne esneme ne uyku.
     if (gState == ST_IDLE && !remindOn && !modOverlay && ozel == OY_YOK && esnemeIcin != lastInteractMs
         && gUykuSn >= 10 && pomodoroFaz() != 0
         && (uint32_t)(now - lastInteractMs) + ESNEME_ONCE_MS >= (uint32_t)gUykuSn * 1000UL) {
       esnemeIcin = lastInteractMs;
-      ozel = OY_ESNEME;
-      ozelBas = now;
-      ozelSure = esnemeSureMs();
-      tatliSesIste(KLIP_ESNEME);
-      Serial.println("[Esneme] uykum geldi");
+      bool aralik = spontSon != 0 && (uint32_t)(now - spontSon) < SPONT_ARA_MS;
+      bool soyle = !aralik && (esp_random() % 2U) == 0;
+      int sa = 0;
+      uint8_t tur = KLIP_BOSTA;
+      if (yerelSaat(&sa, NULL) && (sa >= 22 || sa < 5)) tur = KLIP_GECE;
+      if (soyle && tatliSesIste(tur)) {
+        spontSon = now;
+        Serial.println(tur == KLIP_GECE ? "[Gece] kendiliginden" : "[Bosta] kendiliginden");
+      } else {
+        ozel = OY_ESNEME;
+        ozelBas = now;
+        ozelSure = esnemeSureMs();
+        tatliSesIste(KLIP_ESNEME);
+        Serial.println("[Esneme] uykum geldi");
+      }
     }
 
     if (gState == ST_LISTENING && (now - stateEnterMs >= LISTEN_SAFETY_MS)) {
@@ -3381,45 +3603,46 @@ static void uiTask(void *pv) {
       Serial.println("  [UI] LISTENING emniyet siniri -> IDLE");
       logStateTransition(ST_IDLE, gLastM, gLastE);
     } else if (gState == ST_THINKING && (now - stateEnterMs >= THINKING_SAFETY_MS)) {
-      // 25 sn emniyet siniri: gec gelen yaniti yok say
+      // 40 sn son care. Cevrimdisi cumle karari ag gorevinde (bridgeAsk -> makeOffline).
+      // Burada ikinci bir klip/indirme baslatilmaz.
       if (gSelamReq != 0 && gActiveReqId == gSelamReq) {
         gActiveReqId = gActiveReqId + 1;
         gSelamReq = 0;
         gSessizReq = 0;
         stateEnterMs = now;
         lastInteractMs = now;
-        Serial.printf("[Selam] 25 sn, acilis cumlesi\r\n");
-        logStateTransition(ST_IDLE, gLastM, gLastE);
-        sendCmd(CMD_OPENING, 0, 0, NULL);
+        Serial.printf("[Selam] 40 sn, acilis cumlesi\r\n");
+        if (!sendCmd(CMD_OPENING, 0, gActiveReqId, NULL)) {
+          logStateTransition(ST_IDLE, gLastM, gLastE);
+        } else {
+          logStateTransition(ST_THINKING, gLastM, gLastE);
+        }
       } else if (gAnonsReq != 0 && gActiveReqId == gAnonsReq) {
         gActiveReqId = gActiveReqId + 1;
         gAnonsReq = 0;
         gSessizReq = 0;
-        Serial.printf("[Sayac] anons 25 sn, ekranda goster\r\n");
+        Serial.printf("[Sayac] anons 40 sn, ekranda goster\r\n");
         anonsMetinAscii(talkScreenCopy, sizeof(talkScreenCopy));
         remindOn = true;
         remindStartMs = now;
         stateEnterMs = now;
         lastInteractMs = now;
         modOverlay = false;
+        modTekBas = 0;
         logStateTransition(ST_IDLE, gLastM, gLastE);
         if (gOledOk) drawTalkScreen(talkScreenCopy);
       } else {
         gActiveReqId = gActiveReqId + 1;
-        int idx = gOfflineIdx % OFFLINE_COUNT;
-        gOfflineIdx = gOfflineIdx + 1;
-        strncpy(talkScreenCopy, OFFLINE_EKRAN[idx], sizeof(talkScreenCopy) - 1);
-        talkScreenCopy[sizeof(talkScreenCopy) - 1] = '\0';
-        pendingEmotion = DUYGU_NOTR;
         lastInteractMs = now;
         stateEnterMs = now;
         modOverlay = false;
-        Serial.println("  [UI] THINKING 25 sn emniyet siniri -> cevrimdisi cumle.");
-        logStateTransition(ST_TALKING, gLastM, gLastE);
-        showTalk(talkScreenCopy, pendingEmotion, now, true);
-        sendCmd(CMD_PLAY_PHRASE, (uint8_t)idx, gActiveReqId, NULL);
+        modTekBas = 0;
+        Serial.println("  [UI] THINKING 40 sn emniyet siniri -> IDLE");
+        logStateTransition(ST_IDLE, gLastM, gLastE);
       }
     } else if (gState == ST_TALKING && (now - stateEnterMs >= TALK_SAFETY_MS)) {
+      gActiveReqId = gActiveReqId + 1;       // eski ses bir dilimde susar
+      gPttHeld = false;
       stateEnterMs = now;
       Serial.println("  [UI] TALKING emniyet siniri -> IDLE");
       logStateTransition(ST_IDLE, gLastM, gLastE);
@@ -3432,7 +3655,8 @@ static void uiTask(void *pv) {
     } else if ((gState == ST_SAD || gState == ST_SURPRISED) && (now - stateEnterMs >= EMOTION_HOLD_MS)) {
       stateEnterMs = now;
       logStateTransition(ST_IDLE, gLastM, gLastE);
-    } else if (gState == ST_IDLE && !remindOn && ((now - lastInteractMs) >= ((uint32_t)gUykuSn * 1000UL))) {
+    } else if (gState == ST_IDLE && !remindOn && pomodoroFaz() != 0
+               && ((now - lastInteractMs) >= ((uint32_t)gUykuSn * 1000UL))) {
       stateEnterMs = now;
       logStateTransition(ST_SLEEPY, gLastM, gLastE);
     }
@@ -3482,7 +3706,7 @@ static void uiTask(void *pv) {
         bool nefesTamam = (ozel == OY_NEFES) && uygun && bitti;
         ozel = OY_YOK;
         if (nefesTamam) {
-          sendCmd(CMD_SFX, SFX_NOTA, 0, NULL);
+          if (!tatliSesIste(KLIP_NEFESSON)) sendCmd(CMD_SFX, SFX_NOTA, 0, NULL);
           lastInteractMs = now;
           stateEnterMs = now;
           happyHoldMs = 2500;
@@ -3496,9 +3720,16 @@ static void uiTask(void *pv) {
     if (gState != ST_IDLE) gEgikAktif = false;
 
     // 9) Ekran (~25 FPS). Ozel yuzler ve uyku RoboEyes yerine kendi cizilir.
+    if (ozel == OY_NEFES) lastInteractMs = now;     // replik yuzu nefes sayacini durdurmasin
     if (gOledOk && !modOverlay && !remindOn && (now - lastFrameMs) >= 40) {
       lastFrameMs = now;
-      if (gState == ST_TALKING) {
+      // Tepki klibi: konusma agzi. Gunun sozu yazisi (OY_SOZ) ekranda kalir.
+      bool tepkiYuz = gTepkiCal && ozel != OY_SOZ
+          && gState != ST_LISTENING && gState != ST_THINKING && gState != ST_TALKING;
+      if (tepkiYuz) {
+        if (!tepkiCizildi) talkFaceReset();
+        drawTalkFace((DuyguTipi)gTepkiDuygu, now);
+      } else if (gState == ST_TALKING) {
         if (!gKonusmaYazi) drawTalkFace(pendingEmotion, now);
       } else if (ozel == OY_KALP) {
         yuzKalpGoz(display, now);
@@ -3563,8 +3794,10 @@ static void uiTask(void *pv) {
         }
         roboEyes.update();
       }
+      tepkiCizildi = tepkiYuz;
     }
     if (gState != ST_THINKING) thinkingAnimClear();
+    gBostaYuz = (gState == ST_IDLE && !modOverlay && !remindOn && ozel == OY_YOK) ? 1 : 0;
 
     vTaskDelay(pdMS_TO_TICKS(20));
   }
@@ -3591,7 +3824,9 @@ void setup() {
   pinMode(PIN_BTN_MOD, INPUT_PULLUP);
   pinMode(PIN_TOUCH, INPUT);                 // TTP223B: HIGH = dokunuldu (ek direnc yok)
 
+  Serial.setRxBufferSize(1024);
   Serial.begin(115200);
+  Serial.setTxTimeoutMs(0);             // host okumuyorsa log bloklamasin
   uint32_t t0 = millis();
   while (!Serial && (millis() - t0) < 2000) delay(10);
   Serial.println();
@@ -3606,7 +3841,7 @@ void setup() {
   xTextMutex = xSemaphoreCreateMutex();
   xFuzzyMutex = xSemaphoreCreateMutex();
   xAmpMutex = xSemaphoreCreateMutex();
-  qCmd = xQueueCreate(6, sizeof(NetCmd));
+  qCmd = xQueueCreate(QCMD_LEN, sizeof(NetCmd));
   qEvt = xQueueCreate(8, sizeof(NetEvt));
   qHmm = xQueueCreate(3, sizeof(SesIstek));
   qEylem = xQueueCreate(6, sizeof(EylemMsg));
