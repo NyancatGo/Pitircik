@@ -3,3 +3,9 @@ kayitlar/
 __pycache__/
 *.pyc
 .venv/
+node_modules/
+.expo/
+dist/
+coverage/
+*.apk
+*.aab
