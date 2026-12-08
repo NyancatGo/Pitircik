@@ -1,4 +1,4 @@
-# Pıtırcık — Claude Devir Bağlamı (7 Aralık 2026)
+# Pıtırcık — Claude Devir Bağlamı (8 Aralık 2026, Pıtırcık 2.0)
 
 Bu belge, Bartın Üniversitesi **BTS421** dersi için geliştirilen **Pıtırcık** sesli yapay zekâ masa robotu projesinde şu ana kadar yapılan tüm işleri, çözülen teknik sorunları, güncel sistem durumunu ve kalan adımları özetler. Devralan ajan olarak doğrudan buradan devam edebilirsin.
 
@@ -16,7 +16,8 @@ Bu belge, Bartın Üniversitesi **BTS421** dersi için geliştirilen **Pıtırc�
   - Ses onaylı (7 Aralık, "net ve hoş"): **`sage`**, `tanh` yok, 240 Hz yüksek geçiren + 2,8 kHz netlik + zarf dengeleyici, `/ses 85`.
   - Gecikme işi bitti: cevap cümle cümle çalar. Buton bırakılınca ilk ses OpenAI normalken ~3 sn, yavaşken 5–7 sn (bölüm 7, madde 3).
 - **Git:** Yerel dal `gecikme-iyilestirme` (`main` = gecikme işinden önceki taban). Commit'ler yalnızca yerel; uzak depoya hiç gönderilmedi.
-- **Köprü testi:** `python kopru\test_kopru.py --offline` → **101/101 PASS**. Konsol `≤` basamazsa `PYTHONIOENCODING=utf-8`.
+- **Köprü testi:** `.venv\Scripts\python.exe kopru\test_kopru.py` (anahtarsız ortamda çevrimdışı) → **320/320 PASS** (8 Aralık). Anahtar varsa canlı testler de koşar (para harcar; yalnız gerekince). Konsol `≤` basamazsa `PYTHONIOENCODING=utf-8`.
+- **Köprüyü daima `.venv` Python'uyla aç** (`kopru_baslat.bat`). Sistem Python'unda `openai` paketi yok → `ModuleNotFoundError`, `/ping` `openai=false`.
 
 ---
 
@@ -144,6 +145,12 @@ Bu belge, Bartın Üniversitesi **BTS421** dersi için geliştirilen **Pıtırc�
 - **Ses:** kullanıcı gece için `/ses 10` yaptı (kartta kayıtlı). Hazır cümleler artık `gSes/85` ile ölçeklenir (85'te değişmez). Sunumdan önce `/ses 85`.
 - **Ağ kararsızlığı (8 Aralık):** laptop yurt Wi-Fi'sine 5 GHz bağlıyken etkin nokta 2,4 GHz → tek radyo iki bant arasında gidip geliyor; robot↔köprü arada 3–5 sn gecikme / `connection refused`. Sunum için laptopa kablo ya da telefondan USB ile internet önerildi.
 - **Ağ notu (8 Aralık):** laptop yurt Wi-Fi'sine 5 GHz'de bağlıyken Mobil Etkin Nokta "Auto" bantta 5 GHz yayın yaptı → robot göremedi. Çözüm: etkin nokta **Bant = 2,4 GHz** (kart aynı anda 5 GHz istemci + 2,4 GHz yayın yapabiliyor). Etkin noktada **Güç tasarrufu** açıksa robot kopunca etkin nokta kapanır → kapatılması önerildi. Bu ağ ping'i engelliyor; internet testi için `curl https://api.openai.com/v1/models` (401 ve süre) kullan.
+- **Pıtırcık 2.0 (8 Aralık, kullanıcı "marka ürünü gibi, canlı olsun; bana sorma, kaptan sensin" dedi):**
+  - Grok Build ile tarama (g1 firmware, g2 köprü) → plan. Grok kodladı: G3 beyin 2.0 (jest/devam_dinle alanları, ton ipucu, zar/yazı-tura/TKM araçları), G4 `ifadeler.h`, G5a çekirdek sağlamlık (40 sn emniyet, seri tampon, Wi-Fi yeniden bağlanma, sözünü kesme, ADPCM ek sesler + sesli tepkiler + kendiliğinden cümleler), G6 köprü sağlamlık (araç süre bütçesi, arama sonucu talimat koruması, `IZINLI_AGLAR`, parçalı seste 504/TTL/Edge tamamlama, sessiz kayıtta STT atlanır). **Grok bakiyesi bitti (HTTP 402)**; G5b ve son düzeltmeleri Claude yazdı, göz bebeklerini kaldırma işini bir Claude alt ajanı yaptı.
+  - G5b (firmware): oyun eylemi (`EYLEM_OYUN`, `veri[4]`) → UI `OY_OYUN` animasyonu (2,2 sn), konuşma animasyondan sonra başlar (`oyunAnimBekle`), oyunda "hmm" yok; `TALK_DONE` olayı jest + devam taşır → `OY_JEST` (2,2 sn); sohbet modu `CMD_REC_OTO` + `vad.h` (taban 250 ms, açık +14 dB ve ≥ −44 dBFS, başla 150 ms, sus 900 ms, bekle 4,5 sn, en az 350 ms sesli, konuşma başından en fazla 6 sn; beklerken yalnız son 300 ms tutulur), `SFX_DINLE` iki nota, üst üste en fazla 3, Buton 1 devralır, dokunma/Buton 2 iptal; `X-Oto: 1` başlığıyla köprü boş STT'de `{"sessiz": true}` döner → robot "duyamadım" demeden `EVT_SESSIZ` ile IDLE; açılışta `yuzAcilis`; meşgulken kaçan yan yatma/ters dönme sonradan bir kez uygulanır; `/sohbet <ac|kapa>` (Preferences `sohbet`).
+  - Talimat: oyun araçları yalnız açıkça istenince (canlı testte model "canım sıkkın" deyince kendiliğinden zar atmıştı).
+  - Canlı doğrulandı (8 Aralık): "İki zar at" → animasyon + "5 ve 4" + yıldız göz; TKM → animasyon + yıldız göz; "Bugün ne yapsam bilemedim" → soru + butonsuz dinleme, sessizlikte 4,6 sn sonra sessizce IDLE; köprü `X-Oto` sessiz yanıtı. Flash %82, heap min ~197 KB, yığın min UI 4,7 KB / Ağ 12,7 KB / Hmm 3,3 KB.
+  - Yüzlerin görünümü PC emülatöründe (oturuma özel scratchpad'deki `yuz_paftasi.png`) kontrol edildi; gerçek OLED'e henüz gözle bakılmadı. Gerçek sesle sohbet modu (butonsuz cevap) ve T8/T15 kullanıcıyla yapılacak.
 - T2 notu: 1 dk içinde 2+ dokunuşta M=65,7 (>65) olur; IDLE yüzü de HAPPY görünür (tasarım). Tek dokunuşta 2 sn sonra normal göze döner — kullanıcı doğruladı. Kullanıcı ilk başta "mutlu yüz geçmiyor" sandı; istenirse dokunma tepkisi IDLE-mutlu yüzden farklı yapılabilir (sormadan değiştirme).
 
 ---

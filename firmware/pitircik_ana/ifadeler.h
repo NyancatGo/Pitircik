@@ -3,7 +3,8 @@
 // saskin ziplama, dusunme, zar, yazi-tura, tas-kagit-makas, acilis.
 // YALNIZ UI gorevinden cagrilir. Her yuz* fonksiyonu ekrani temizler, cizer ve display() yapar.
 // Bu dosya cizimler.h hemen ardindan dahil edilir (CIZ_SOL_X/SAG_X/GOZ_Y, cizYumusat).
-// Gozler ~30x30, merkezler cizimler.h ile ayni. Agiz bolgesi y 40..60.
+// Gozler ~30x30, gozbebeksiz duz yuvarlak kose (marka yuzu); merkezler cizimler.h ile ayni.
+// Agiz bolgesi y 40..60.
 // ===========================================================
 #pragma once
 #include <Arduino.h>
@@ -39,30 +40,21 @@ static void ifadeYay(Adafruit_SSD1306 &d, int cx, int cy, int r, uint8_t parca, 
   }
 }
 
-// Yuvarlak kose goz. w/h ~30, rad en fazla 10. bx/by gozbebegi kaymasi.
-static void ifadeGoz(Adafruit_SSD1306 &d, int cx, int cy, int w, int h,
-                     int bx, int by, int pr) {
+// Marka gozu: duz beyaz yuvarlak kose dikdortgen, gozbebegi YOK (RoboEyes ve konusma yuzuyle
+// ayni aile). Duygu gozun bicimi, boyu, yeri ve kapagiyla anlatilir.
+static const int IFD_GOZ_W = 30;
+static const int IFD_GOZ_H = 30;
+static const int IFD_GOZ_R = 9;
+
+// Duz goz, (cx, cy) merkez. Kose yaricapi en fazla rMax (ince goz icin h/2'ye iner).
+static void ifadeGoz(Adafruit_SSD1306 &d, int cx, int cy, int w, int h, int rMax) {
   if (w < 4) w = 4;
   if (h < 2) h = 2;
   int rad = h / 2;
   if (rad > w / 2) rad = w / 2;
-  if (rad > 10) rad = 10;
+  if (rad > rMax) rad = rMax;
+  if (rad < 0) rad = 0;
   d.fillRoundRect(cx - w / 2, cy - h / 2, w, h, rad, SSD1306_WHITE);
-  if (pr > 0 && h >= 10 && w >= 10) {
-    int limx = w / 2 - pr - 2;
-    int limy = h / 2 - pr - 2;
-    if (limx < 0) limx = 0;
-    if (limy < 0) limy = 0;
-    if (bx > limx) bx = limx;
-    if (bx < -limx) bx = -limx;
-    if (by > limy) by = limy;
-    if (by < -limy) by = -limy;
-    d.fillCircle(cx + bx, cy + by, pr, SSD1306_BLACK);
-    int hx = cx + bx - pr / 2;
-    int hy = cy + by - pr / 2;
-    d.drawPixel(hx, hy, SSD1306_WHITE);
-    if (pr >= 4) d.drawPixel(hx + 1, hy, SSD1306_WHITE);
-  }
 }
 
 // Dolu elips (zar atisi ve saskin ezilme). rx==ry iken de ayni yol, sicrama olmasin.
@@ -289,32 +281,32 @@ static void ifadeTkm(Adafruit_SSD1306 &d, uint8_t tur, int cx, int cy) {
   else ifadeTas(d, cx, cy);
 }
 
-// Sag goz asagi yaya kapanip acilir; sol goz acik daire (kapak alt yay birakir), kucuk gulus.
+// Sol goz duz acik; sag gozde ustten kapak iner (siyah dikdortgen + elips alt kenari),
+// goz kalin asagi yaya (U) donup acilir. Kucuk gulus.
 static void yuzGozKirp(Adafruit_SSD1306 &d, float t01) {
   float t = ifadeSinir(t01);
   float kap;
   if (t < 0.34f) kap = cizYumusat(t / 0.34f);
   else if (t < 0.58f) kap = 1.0f;
   else kap = 1.0f - cizYumusat((t - 0.58f) / 0.42f);
+  float k = cizYumusat(kap);
 
   d.clearDisplay();
-  const int r = 15;
-  d.fillCircle(CIZ_SOL_X, CIZ_GOZ_Y, r, SSD1306_WHITE);
-  d.fillCircle(CIZ_SOL_X, CIZ_GOZ_Y, 5, SSD1306_BLACK);
-  d.drawPixel(CIZ_SOL_X - 2, CIZ_GOZ_Y - 2, SSD1306_WHITE);
-  d.drawPixel(CIZ_SOL_X - 1, CIZ_GOZ_Y - 2, SSD1306_WHITE);
+  ifadeGoz(d, CIZ_SOL_X, CIZ_GOZ_Y, IFD_GOZ_W, IFD_GOZ_H, IFD_GOZ_R);
+  ifadeGoz(d, CIZ_SAG_X, CIZ_GOZ_Y, IFD_GOZ_W, IFD_GOZ_H, IFD_GOZ_R);
 
-  d.fillCircle(CIZ_SAG_X, CIZ_GOZ_Y, r, SSD1306_WHITE);
-  d.fillCircle(CIZ_SAG_X, CIZ_GOZ_Y, 5, SSD1306_BLACK);
-  d.drawPixel(CIZ_SAG_X - 2, CIZ_GOZ_Y - 2, SSD1306_WHITE);
-  d.drawPixel(CIZ_SAG_X - 1, CIZ_GOZ_Y - 2, SSD1306_WHITE);
-
-  int gor = 30 - (int)lroundf(cizYumusat(kap) * 24.0f); // 30 acik .. 6 yay
-  if (gor < 6) gor = 6;
-  int silBas = CIZ_GOZ_Y - r - 1;
-  int silBit = (CIZ_GOZ_Y + r) - gor;
-  if (silBit > silBas)
-    d.fillRect(CIZ_SAG_X - r - 1, silBas, r * 2 + 3, silBit - silBas, SSD1306_BLACK);
+  // Kapak elipsinin merkezi: once gozun hemen ustunde, kapaninca dibi goz altinin 4 px ustunde.
+  const int kx = 19, ky = 14;
+  const int ust = CIZ_GOZ_Y - IFD_GOZ_H / 2;
+  const int alt = ust + IFD_GOZ_H - 1;
+  const int basY = ust - 1 - ky;
+  const int sonY = alt - 4 - ky;
+  int my = basY + (int)lroundf(k * (float)(sonY - basY));
+  if (my > basY) {
+    if (my >= ust)
+      d.fillRect(CIZ_SAG_X - IFD_GOZ_W / 2 - 1, ust, IFD_GOZ_W + 2, my - ust + 1, SSD1306_BLACK);
+    ifadeElipsDolu(d, CIZ_SAG_X, my, kx, ky, SSD1306_BLACK);
+  }
 
   ifadeYay(d, 64, 46, 9, 0x4 | 0x8, 2);             // kucuk mutlu agiz
   d.display();
@@ -334,15 +326,16 @@ static void yuzYildizGoz(Adafruit_SSD1306 &d, uint32_t now) {
   d.display();
 }
 
-// Utangac: biraz kucuk goz, asagi-yan bakis, capraz allik, dalgali agiz, 1 px sallanma.
+// Utangac: biraz kucuk duz gozler asagi-yana kaymis, capraz allik, dalgali agiz, 1 px sallanma.
 static void yuzUtanma(Adafruit_SSD1306 &d, uint32_t now) {
   float faz = (float)(now % 1600u) / 1600.0f * 6.2832f;
   int sal = (int)lroundf(sinf(faz));               // -1, 0, 1
+  const int bx = -4, by = 3;                       // asagi-yana bakis
   d.clearDisplay();
-  ifadeGoz(d, CIZ_SOL_X + sal, CIZ_GOZ_Y, 24, 22, 5, 4, 4);
-  ifadeGoz(d, CIZ_SAG_X + sal, CIZ_GOZ_Y, 24, 22, 5, 4, 4);
-  ifadeAllik(d, CIZ_SOL_X + sal, 37);
-  ifadeAllik(d, CIZ_SAG_X + sal, 37);
+  ifadeGoz(d, CIZ_SOL_X + bx + sal, CIZ_GOZ_Y + by, 26, 22, IFD_GOZ_R);
+  ifadeGoz(d, CIZ_SAG_X + bx + sal, CIZ_GOZ_Y + by, 26, 22, IFD_GOZ_R);
+  ifadeAllik(d, CIZ_SOL_X + sal, 41);
+  ifadeAllik(d, CIZ_SAG_X + sal, 41);
   ifadeDalga(d, 64 + sal, 53);
   d.display();
 }
@@ -359,55 +352,53 @@ static void yuzGulme(Adafruit_SSD1306 &d, uint32_t now) {
   d.display();
 }
 
-// Merak: gozlerden biri buyuk, ikisi sag-uste bakar, sag ustte ziplayan "?".
+// Merak: duz gozler sag-uste kaymis, biri uzun (kas kalkik gibi) biri kucuk; sag ustte ziplayan "?".
 static void yuzMerak(Adafruit_SSD1306 &d, uint32_t now) {
   float faz = (float)(now % 700u) / 700.0f * 6.2832f;
   int bob = (int)lroundf(3.0f * sinf(faz));
   int gy = 1 + bob;
   if (gy < 0) gy = 0;
+  const int bx = 3, by = -2;                       // sag-uste bakis
   d.clearDisplay();
-  ifadeGoz(d, CIZ_SOL_X, CIZ_GOZ_Y, 34, 34, 5, -5, 6);   // buyuk
-  ifadeGoz(d, CIZ_SAG_X, CIZ_GOZ_Y, 22, 22, 4, -4, 4);   // kucuk, ? icin yer
-  ifadeYay(d, 68, 50, 7, 0x4 | 0x8, 2);
-  ifadeGlif(d, '?', 106, gy);
+  ifadeGoz(d, CIZ_SOL_X + bx, CIZ_GOZ_Y + by, 32, 36, 10);   // uzun
+  ifadeGoz(d, CIZ_SAG_X + bx, CIZ_GOZ_Y + by + 1, 24, 22, IFD_GOZ_R);  // kucuk, ? icin yer
+  ifadeYay(d, 67, 50, 7, 0x4 | 0x8, 2);
+  ifadeGlif(d, '?', 108, gy);
   d.setTextSize(1);
   d.display();
 }
 
-// Saskin ziplama: iri yuvarlak goz, kucuk bebeker, parabola, "!", kucuk "o".
+// Saskin ziplama: uzun yuvarlak duz gozler, parabola, iniste ezilme (alt kenar sabit), "!", kucuk "o".
 static void yuzSaskinZipla(Adafruit_SSD1306 &d, float t01) {
   float t = ifadeSinir(t01);
   float p = 4.0f * t * (1.0f - t);                // 0..1..0
-  int dy = -(int)lroundf(8.0f * p);
-  int rx = 15, ry = 15;
+  int dy = -(int)lroundf(6.0f * p);
+  const int gw = 30, gh = 36;
+  int w = gw, h = gh;
   if (t > 0.90f) {
     float q = sinf((t - 0.90f) / 0.10f * 3.1416f);
-    rx = 15 + (int)lroundf(2.0f * q);
-    ry = 15 - (int)lroundf(3.0f * q);
-    if (ry < 11) ry = 11;
+    w = gw + (int)lroundf(4.0f * q);
+    h = gh - (int)lroundf(6.0f * q);
   }
-  int cy = CIZ_GOZ_Y + dy;
+  int cy = CIZ_GOZ_Y + 1 + dy + (gh - h) / 2;
   d.clearDisplay();
-  ifadeElipsDolu(d, CIZ_SOL_X, cy, rx, ry, SSD1306_WHITE);
-  ifadeElipsDolu(d, CIZ_SAG_X, cy, rx, ry, SSD1306_WHITE);
-  d.fillCircle(CIZ_SOL_X, cy, 3, SSD1306_BLACK);
-  d.fillCircle(CIZ_SAG_X, cy, 3, SSD1306_BLACK);
-  d.drawPixel(CIZ_SOL_X - 1, cy - 1, SSD1306_WHITE);
-  d.drawPixel(CIZ_SAG_X - 1, cy - 1, SSD1306_WHITE);
-  int my = 51 + dy;
+  ifadeGoz(d, CIZ_SOL_X, cy, w, h, 14);
+  ifadeGoz(d, CIZ_SAG_X, cy, w, h, 14);
+  int my = 52 + dy;
   d.drawCircle(64, my, 4, SSD1306_WHITE);
   d.drawCircle(64, my, 3, SSD1306_WHITE);
-  ifadeGlif(d, '!', 112, 2 + dy);
+  ifadeGlif(d, '!', 112, 2 + dy / 3);
   d.setTextSize(1);
   d.display();
 }
 
-// Dusunme: gozler sol-uste, hafif dar; sag ustte "..." sirayla.
+// Dusunme: duz gozler kisik (h 18) ve sol-uste kaymis; sag ustte "..." sirayla.
 static void yuzDusunme(Adafruit_SSD1306 &d, uint32_t now) {
   int kac = (int)((now / 450u) % 3u) + 1;          // 1, 2, 3, tekrar
+  const int bx = -4, by = -4;                      // sol-uste bakis
   d.clearDisplay();
-  ifadeGoz(d, CIZ_SOL_X, CIZ_GOZ_Y, 30, 20, -5, -4, 4);
-  ifadeGoz(d, CIZ_SAG_X, CIZ_GOZ_Y, 30, 20, -5, -4, 4);
+  ifadeGoz(d, CIZ_SOL_X + bx, CIZ_GOZ_Y + by, IFD_GOZ_W, 18, 8);
+  ifadeGoz(d, CIZ_SAG_X + bx, CIZ_GOZ_Y + by, IFD_GOZ_W, 18, 8);
   for (int i = 0; i < kac; i++)
     d.fillCircle(104 + i * 8, 6, 2, SSD1306_WHITE);
   d.fillRoundRect(56, 52, 16, 3, 1, SSD1306_WHITE);
@@ -526,7 +517,8 @@ static void yuzTasKagitMakas(Adafruit_SSD1306 &d, uint8_t robot, uint8_t oyuncu,
   d.display();
 }
 
-// Acilis ~ t01 0..1 (cagiran ~2 sn yayar): ince cizgi, asimli acilis, bir kirpma, "Pitircik" belirir.
+// Acilis ~ t01 0..1 (cagiran ~2 sn yayar): duz gozler ince cizgiden asimli acilir, bir kirpma,
+// "Pitircik" belirir.
 static void yuzAcilis(Adafruit_SSD1306 &d, float t01) {
   float t = ifadeSinir(t01);
   float ac = 1.0f;
@@ -537,13 +529,12 @@ static void yuzAcilis(Adafruit_SSD1306 &d, float t01) {
                             : cizYumusat((1.0f - b) / 0.55f);
     ac *= (1.0f - kap);
   }
-  int h = 2 + (int)lroundf(28.0f * ac);
+  int h = 2 + (int)lroundf((float)(IFD_GOZ_H - 2) * ac);
   if (h < 2) h = 2;
   if (h > 36) h = 36;
-  int pr = (h >= 12) ? 5 : 0;
   d.clearDisplay();
-  ifadeGoz(d, CIZ_SOL_X, CIZ_GOZ_Y, 30, h, 0, 0, pr);
-  ifadeGoz(d, CIZ_SAG_X, CIZ_GOZ_Y, 30, h, 0, 0, pr);
+  ifadeGoz(d, CIZ_SOL_X, CIZ_GOZ_Y, IFD_GOZ_W, h, IFD_GOZ_R);
+  ifadeGoz(d, CIZ_SAG_X, CIZ_GOZ_Y, IFD_GOZ_W, h, IFD_GOZ_R);
   if (t > 0.72f) {
     float g = cizYumusat((t - 0.72f) / 0.28f);
     if (g > 0.02f) {

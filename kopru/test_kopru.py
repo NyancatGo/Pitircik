@@ -683,7 +683,19 @@ def offline_testler():
                 and j.get("ekran") == ayarlar.SESSIZ_EKRAN and j.get("cevap") == ayarlar.SESSIZ_CEVAP
                 and len([x for x in sahte_y.cagrilar if x[0] == "llm"]) == n_llm,
                 f"HTTP {r.status_code} duyulan={j.get('duyulan')!r}")
+        n_llm = len([x for x in sahte_y.cagrilar if x[0] == "llm"])
+        r = c.post("/ask", data=pcm_ses, content_type="application/octet-stream", headers={"X-Oto": "1"})
+        j = r.get_json() or {}
+        kontrol("sohbet modu (X-Oto): boş duyulan -> sessiz, 'duyamadım' yok, LLM yok",
+                r.status_code == 200 and j.get("sessiz") is True and "cevap" not in j
+                and len([x for x in sahte_y.cagrilar if x[0] == "llm"]) == n_llm,
+                f"HTTP {r.status_code} {j}")
         sahte_y.transcript = "Pıtırcık bugün hava nasıl"
+        r = c.post("/ask", data=pcm_ses, content_type="application/octet-stream", headers={"X-Oto": "1"})
+        j = r.get_json() or {}
+        kontrol("sohbet modu (X-Oto): gerçek konuşma normal cevap alır",
+                r.status_code == 200 and not j.get("sessiz") and j.get("duyulan") == "Pıtırcık bugün hava nasıl",
+                f"HTTP {r.status_code} duyulan={j.get('duyulan')!r}")
         r = c.post("/ask", data=pcm_ses, content_type="application/octet-stream")
         j = r.get_json() or {}
         kontrol("Pıtırcık artı başka sözler durur",

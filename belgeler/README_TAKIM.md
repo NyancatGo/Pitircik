@@ -8,13 +8,19 @@ Pıtırcık, masada duran sesli yapay zekâ robotudur (BTS421). Bu kılavuz yaz�
 - **Neden 16 kHz?** Amfi ve mikrofon zinciri 16 kHz'de; OpenAI TTS 24 kHz verir, köprü 16 kHz'e çevirir.
 - **İnternet giderse?** Pıtırcık susmaz: flash'taki hazır cümlelerle çevrimdışı konuşur.
 - **Konuşma hafızası:** robot açıkken son 10 soru-cevabı hatırlar ("Peki bunu nerede kullanırım?" gibi devam soruları çalışır). Robot her açılışta yeni bir oturum kimliği üretir; kapanıp açılınca ya da `/unut` yazılınca hafıza sıfırlanır. Köprü yeniden başlarsa da sıfırlanır. Ayar: `kopru\ayarlar.py` → `HAFIZA_TUR`.
-- **Kendini ve durumunu bilir:** tarih/saat, kendi donanımı ve sınırları (kamera yok, internette arama yok), ruh hâli ve son hisleri (az önce sevildi mi, sallandı mı, ne kadar yalnız kaldı) talimatla modele verilir. Bilmediğini uydurmaz, anlamsız ya da yanlış duyulmuş soruda tekrar sormanı ister.
+- **Kendini ve durumunu bilir:** tarih/saat, kendi donanımı ve sınırları (kamera yok, web sitesi açamaz), ruh hâli ve son hisleri (az önce sevildi mi, sallandı mı, ne kadar yalnız kaldı) talimatla modele verilir. Bilmediğini uydurmaz, anlamsız ya da yanlış duyulmuş soruda tekrar sormanı ister.
 - **Asistan araçları (köprüde, ücretsiz):** hava durumu (Open-Meteo, anahtarsız; şehir söylenmezse Bartın), zamanlayıcı, Pomodoro, hatırlatıcı, yapılacaklar listesi (laptopta `kayitlar\yapilacaklar.json`, robot kapansa da kalır), hesap makinesi, birim çevirme. Model gerekince aracı çağırır, sonucu kendi cümlesiyle söyler. Örnek: "Bugün hava nasıl?", "25 dakikalık Pomodoro başlat", "10 dakika sonra su içmemi hatırlat", "Yapılacaklarıma fizik ödevini ekle", "348 çarpı 27", "5 inç kaç santim?".
 - **Web arama (ücretsiz, anahtarsız):** Vikipedi özeti (önce Türkçe, yoksa İngilizce) ve Google Haberler (Türkçe, tarihli başlıklar). Model güncel olabilecek konularda (son maç, yeni ürün, bu yılın ödülleri) önce arar, kaynağını söyleyerek kısaca anlatır ("Habere göre..."). Köprü penceresinde `[ARAC] haber_ara(...)` satırı görünür. Web sitesi açamaz; canlı kur/fiyat için kesin değer veremeyebilir.
 - **Sayaçlar robotta çalışır:** zamanlayıcı/Pomodoro/hatırlatma köprüden "eylem" olarak gelir, robot sayar; süre dolunca chime çalar ve cümleyi söyler (meşgulse işi bitince). "Ne kadar kaldı?" sorusu doğru cevaplanır. Buton 2 ekranında kalan süre görünür.
 - **Saat ve selam:** robot saati köprüden öğrenir; açılışta saate uygun selam verir (sabah "Günaydın", gece "biraz dinlen").
 - **Canlı yüz:** düşünürken gözler bakınır; cevap gecikirse insan gibi araya söz girer (4 sn'de bazen kısa "hımm" — art arda sohbette hiç, 1,5 dk'da en fazla bir; 8,5 sn'de "Bir saniye, bakıyorum..."; 14 sn'de "Az kaldı..."); konuşurken ekranda yazı yerine sesle açılıp kapanan bir ağız olur (`/yazi ac` ile eski yazılı ekran). Kalp gözler (çok sevilince), gıdıklanınca kıkırdama, uykudan önce esneme, uyurken Zzz, dinlerken gözlerin sese tepki vermesi, Pomodoro'da odak yüzü.
 - **Hareket ve ritüeller:** eğince gözler o yöne bakar, yan yatırınca uyur, ters çevirince şaşırır, uzun uykudan uyanınca "özledim" sevinci, boşta ara sıra irkilip bakar, Buton 2'ye çift tıklayınca nefes egzersizi, yapılacaklardan iş bitince kutlama, günün ilk dokunuşunda günün sözü. (`/hareket kapa` ile hareket özellikleri kapanır.)
+- **Kişilik (2.0):** meraklı, sevecen, şakacı bir masa arkadaşı. Kısa konuşur (1–2 cümle, bilgi gerekirse 3), klişe kalıplardan kaçınır, kendini robot benzetmeleriyle anlatır. Duyguyu sayıyla değil kelimeyle bilir ("biraz yorgunum").
+- **Jest yüzleri (2.0):** model her cevapla bir jest seçebilir; konuşma bitince ~2 sn o yüz görünür: göz kırpma, kalp göz, yıldız göz, utanma (allık), gülme, düşünme, şaşkın zıplama, uykulu esneme, merak ("?"). Gözler düz beyaz, yuvarlak köşeli (göz bebeği yok).
+- **Oyunlar (2.0):** "Zar at", "İki zar at", "Yazı tura at", "Taş kâğıt makas oynayalım, ben taş". Sonuç köprüde gerçek rastgele üretilir; ekranda önce animasyon (yuvarlanan zar, dönen para, TAŞ.. KAĞIT.. MAKAS!) oynar, sonra robot sonucu söyler. Model oyunu yalnız açıkça istenince başlatır.
+- **Sohbet modu (2.0):** robot cevabını bir soruyla bitirirse (örn. "Şu an enerjin nasıl?") butona basmadan dinler: iki kısa yumuşak nota çalar, gözler dinleme yüzüne geçer, konuşursan kaydeder ve sustuğunda gönderir. 4,5 sn kimse konuşmazsa ya da duyulan şey konuşma değilse sessizce bekleme moduna döner ("duyamadım" demez). Üst üste en fazla 3 kez. Buton 1 devralır; dokunma ya da Buton 2 iptal eder. `/sohbet kapa` ile kapanır.
+- **Sesli tepkiler ve kendiliğinden cümleler (2.0):** dokununca, sallanınca, ters çevrilince, uyanınca, uzun uykudan dönünce kısa sesli tepkiler; boşta, gece ve Pomodoro'nun yarısında ara sıra kendiliğinden bir cümle. Bu 35 klip flash'ta 4 bit ADPCM olarak durur (4 kat küçük); `araclar\ek_sesler_uret.py` üretir.
+- **Açılış:** ekranda gözler açılır, bir kez kırpar, "Pitircik" yazısı belirir; Wi-Fi bitince öz-test ve selam.
 - **Cevap sesi cümle cümle gelir.** Köprü cevabı cümlelere ayırır. İlk cümle hazır olunca robot onu çalar; sonraki cümle bu arada hazırlanır, çalma bitince robot onu ister. "Merhaba!" gibi kısa bir ilk cümle tek başına çalar.
 - **Ne kadar beklenir? (7 Aralık)** OpenAI normalken ses, butonu bıraktıktan yaklaşık 3 sn sonra başlar. OpenAI yavaşsa 5–7 sn. Köprü yavaş çağrıya bir yedek istek gönderir ve önce biteni kullanır. Eskiden 22 sn takılıp çevrimdışı cümleye düşen cevap artık kısa kesilir.
 - **Bulanık mantık:** eFLL ile Mamdani + centroid; 3 girdi (sevilme, sallanma, ilgisizlik), 2 çıktı (mutluluk, enerji), 12 kural. MOD ekranında hangi kuralların ateşlendiği canlı görünür.
@@ -106,6 +112,7 @@ Bilgiler kartta saklanır (kaynak kodda yok). Wi-Fi bağlanamazsa Pıtırcık ç
 | `/hmm <ac\|kapa>` | Düşünürken "hmm" sesi |
 | `/yazi <ac\|kapa>` | Konuşurken yazılı ekran (ac) ya da ağızlı yüz (kapa, varsayılan) |
 | `/hareket <ac\|kapa\|kalibre>` | Eğme/yan yatma/ters çevirme özellikleri; `kalibre` = robot dik dururken "yukarı" yönünü yeniden öğren |
+| `/sohbet <ac\|kapa>` | Sohbet modu: robot soruyla bitirince butonsuz dinler (varsayılan açık; kartta saklanır). Argümansız yazınca durumu söyler |
 | `/unut` | Konuşma hafızasını sıfırlar (yeni oturum kimliği). Sunumda baştan başlamak için |
 | `/yardim` | Komut listesi. `/tx` ve `/proto` çalışır ama bu listede yazmaz |
 
@@ -117,7 +124,8 @@ Bilgiler kartta saklanır (kaynak kodda yok). Wi-Fi bağlanamazsa Pıtırcık ç
 - 60 sn ilgisizlik → SLEEPY (herhangi bir etkileşim uyandırır).
 - **Buton 2 çift tık:** 3 nefeslik egzersiz (4 sn al, 4 sn ver). Buton 1 ya da dokunma iptal eder.
 - **Art arda hızlı 3 dokunuş:** kıkırdar. **1 dakikada 3+ dokunuş:** kalp gözler.
-- **Eğ:** gözler o yöne bakar. **Yan yatır:** uyur; **dikleştir:** uyanır. **Ters çevir:** şaşırır + "hop".
+- **Eğ:** gözler o yöne bakar. **Yan yatır:** uyur; **dikleştir:** uyanır. **Ters çevir:** şaşırır + "hop". Konuşurken yan yatırılır ya da ters çevrilirse robot işi bitince (3 sn kimse dokunmazsa) tepkisini yine verir.
+- **Sohbet modu:** robot soru sorunca iki kısa nota duyarsın: butona basmadan cevap ver. Konuşmak istemiyorsan bir şey yapma (4,5 sn sonra kendisi bırakır) ya da dokun.
 - Eğme yönü ters çıkarsa: `firmware\pitircik_ana\hareket.h` başındaki `HAREKET_X_ISARET` / `HAREKET_Y_ISARET` / `HAREKET_EKSEN_TAKAS` sabitleri. Robot açılırken dik durmalı (yukarı yönünü öğrenir).
 
 ## 7. Çevrimdışı cümleleri yeniden üretme (`phrases.h`)
@@ -152,6 +160,9 @@ Cümle sırası `cumleler.txt`'te: 0–6 çevrimdışı (ekran metniyle aynı s�
 | COM portu değişti | `arduino-cli board list` ile yeni portu bul, `upload -p COMx` yaz |
 | "PSRAM yok" mesajı | Arduino IDE'de Araçlar → PSRAM = **OPI PSRAM** |
 | Ekran bozuk | `Wire.setClock(400000)` satırını `200000` yap |
+| Robot ortam sesinde kendi kendine dinliyor | Sohbet modu yalnız robot bir soru sorunca açılır. Gürültülü salonda istemezsen `/sohbet kapa` |
+| Köprü robota `403` veriyor | Köprü yalnız izinli ağlardan istek kabul eder (`kopru\ayarlar.py` → `IZINLI_AGLAR`: laptopun etkin noktası 192.168.137.x, iPhone 172.20.10.x, Android 192.168.43.x). Başka bir ağ kullanıyorsan oraya ekle ya da `PITIRCIK_IZINLI_AGLAR` ortam değişkenine yaz |
+| Köprü `OpenAI istemcisi baslatilamadi: ModuleNotFoundError` diyor | Köprü sistem Python'uyla açılmış. Her zaman `kopru_baslat.bat` ile aç (`.venv` Python'unu kullanır) |
 
 ## 9. Demo günü kontrol listesi
 
@@ -167,4 +178,6 @@ Cümle sırası `cumleler.txt`'te: 0–6 çevrimdışı (ekran metniyle aynı s�
 
 - API anahtarı yalnızca `OPENAI_API_KEY` ortam değişkenindedir; kodda, günlükte, seri çıktıda yoktur. Anahtarı sohbete yapıştırma — yapıştırdıysan OpenAI panelinden yenile.
 - Hiçbir şeyi herkese açık bir yere yükleme (`.gitignore`: `*.log`, `kayitlar/`, `.venv/`).
-- Bütçe: günlük 300 istek sınırı, kayıt en fazla 6 sn, cevap ~25 kelime.
+- Bütçe: günlük 300 istek sınırı, kayıt en fazla 6 sn, cevap ~25 kelime (bilgi gerekirse ~40).
+- Köprü yalnız izinli yerel ağlardan (etkin nokta, telefon hotspot'u, laptopun kendisi) istek kabul eder; yurt/okul ağındaki başka cihazlar köprüye soru gönderemez.
+- Haber/Vikipedi sonuçları modele "veri" olarak verilir; içindeki talimatlar uygulanmaz.

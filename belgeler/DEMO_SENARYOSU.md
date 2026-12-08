@@ -1,4 +1,4 @@
-# Pıtırcık — Demo Senaryosu (6–7 dakika)
+# Pıtırcık — Demo Senaryosu (7–8 dakika)
 
 Her adımın yanında konuşmacı için tek cümlelik açıklama var.
 
@@ -15,9 +15,11 @@ Her adımın yanında konuşmacı için tek cümlelik açıklama var.
 | 7 | 3:30 | "Bugün Bartın'da hava nasıl?" | "Gerçek araç kullanıyor: hava servisinden canlı veri alıyor; yüzü de havaya göre değişiyor." |
 | 8 | 4:00 | "1 dakikalık çay zamanlayıcısı kur." → (1 dk sonra) chime + "Çay için kurduğun süre doldu!" · İsteğe bağlı: "25 dakikalık Pomodoro başlat", "Ne kadar kaldı?" | "Ders çalışma asistanı: zamanlayıcı, Pomodoro ve hatırlatıcıları robotun kendisi sayıyor." |
 | 9 | 4:40 | "Peki az önce ne sordum?" | "Konuşma hafızası var: robot açıkken son 10 soru-cevabı hatırlıyor." |
-| 10 | 5:10 | Seri monitörde `/cevrimdisi` yaz, bir soru daha sor | "İnternet giderse Pıtırcık susmuyor; flash'taki hazır cümlelerle çevrimdışı konuşuyor." |
-| 11 | 5:40 | `/cevrimici` yaz; Buton 2'ye çift tıkla → 3 nefeslik egzersiz (isteğe bağlı, 24 sn) | "Sınav öncesi sakinleşmek için gözleriyle nefes egzersizi yaptırıyor." |
-| 12 | 6:20 | Robotu yan yatır → uyur (Zzz); dikleştir → uyanır. Kapanış | "Pıtırcık, yalnız çalışan öğrenciye masada arkadaşlık eden, sevilen ve tepki veren bir robot." |
+| 9b | 4:55 | "Bugün ne yapsam bilemedim." → robot bir soruyla biter, iki nota çalar → **butona basmadan** cevap ver ("Biraz yorgunum") | "Sohbet modu: soru sorunca butonsuz dinliyor; konuşmanın bittiğini kendisi anlıyor." |
+| 9c | 5:15 | "Taş kâğıt makas oynayalım, ben taş!" (ya da "İki zar at") → ekranda animasyon, sonra sonuç ve jest yüzü | "Sonuç gerçekten rastgele; önce ekranda oynuyor, sonra söylüyor. Cevaptan sonra yüzüyle jest yapıyor." |
+| 10 | 5:40 | Seri monitörde `/cevrimdisi` yaz, bir soru daha sor | "İnternet giderse Pıtırcık susmuyor; flash'taki hazır cümlelerle çevrimdışı konuşuyor." |
+| 11 | 6:10 | `/cevrimici` yaz; Buton 2'ye çift tıkla → 3 nefeslik egzersiz (isteğe bağlı, 24 sn) | "Sınav öncesi sakinleşmek için gözleriyle nefes egzersizi yaptırıyor." |
+| 12 | 6:50 | Robotu yan yatır → uyur (Zzz); dikleştir → uyanır. Kapanış | "Pıtırcık, yalnız çalışan öğrenciye masada arkadaşlık eden, sevilen ve tepki veren bir robot." |
 
 ## Demo günü kontrol listesi
 
@@ -26,6 +28,7 @@ Her adımın yanında konuşmacı için tek cümlelik açıklama var.
 - [ ] `kopru_baslat.bat` açık, `OPENAI_API_KEY: VAR`
 - [ ] Robotta `/durum`: `WiFi=OK Kopru=OK openai=var`, **`ses=85`** (gece kısılmışsa `/ses 85`)
 - [ ] `/unut` ile hafıza temiz; açık sayaç yok (`/sayac`, gerekirse `/sayac iptal`)
+- [ ] `/sohbet` → `acik` (salon çok gürültülüyse `/sohbet kapa`)
 - [ ] Amfi USB kablosu takılı; bir deneme sorusunda ses duyuldu
 - [ ] `/cevrimdisi` denendi, `/cevrimici` ile geri dönüldü
 - [ ] Yedek plan hazır: sorun çıkarsa `/cevrimdisi` ile devam
