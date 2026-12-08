@@ -1,4 +1,4 @@
-import type { DurumCevabi, Robot, RobotDurumu } from '@/src/types/robot';
+import type { DurumCevabi, Istatistik, Robot, RobotDurumu, SohbetCevabi, YapilacakMadde } from '@/src/types/robot';
 import { ROBOT_DURUMLARI } from '@/src/types/robot';
 
 export const ORNEK_DURUM: DurumCevabi = {
@@ -36,6 +36,35 @@ export function ornekDurum(adim: number): DurumCevabi {
   };
   return { ...ORNEK_DURUM, robot };
 }
+
+export const ORNEK_SOHBET: SohbetCevabi = {
+  sohbet_surum: 3,
+  turlar: [
+    {
+      zaman: new Date(Date.now() - 180000).toISOString(),
+      duyulan: 'Bugün nasılsın?',
+      cevap: 'Harikayım! Seninle çalışmaya hazırım.',
+      duygu: 'mutlu', jest: 'goz_kirp', sureler: {},
+    },
+  ],
+};
+
+export const ORNEK_YAPILACAKLAR: YapilacakMadde[] = [
+  { no: 1, metin: 'Ders notlarını gözden geçir', tarih: new Date().toISOString().slice(0, 10) },
+  { no: 2, metin: 'Bir bardak su iç', tarih: new Date().toISOString().slice(0, 10) },
+];
+
+export const ORNEK_ISTATISTIK: Istatistik = {
+  bugun_soru: 7,
+  gunluk_sinir: 300,
+  ortalama_ilk_ses_sn: 3.4,
+  ortalama_toplam_sn: 7.1,
+  duygular: { mutlu: 5, notr: 1, saskin: 1 },
+  ruh_gecmisi: Array.from({ length: 12 }, (_, n) => ({
+    sn: (11 - n) * 300, m: 45 + n * 3, e: 70 + (n % 4) * 5,
+    durum: (n % 3 === 0 ? 'HAPPY' : 'IDLE') as RobotDurumu,
+  })),
+};
 
 export function sayacKalanSaniye(kalanSn: number, gecenMs: number): number {
   return Math.max(0, Math.ceil(kalanSn - gecenMs / 1000));

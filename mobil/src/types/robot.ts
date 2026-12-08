@@ -65,6 +65,44 @@ export interface BaglantiBilgisi {
   anahtar: string;
 }
 
+export interface SohbetTuru {
+  zaman: string;
+  duyulan: string;
+  cevap: string;
+  duygu: string;
+  jest: string;
+  sureler: Record<string, number>;
+}
+
+export interface SohbetCevabi {
+  turlar: SohbetTuru[];
+  sohbet_surum: number;
+}
+
+export interface YapilacakMadde {
+  no: number;
+  metin: string;
+  tarih: string;
+}
+
+export interface RuhNoktasi {
+  sn: number;
+  m: number;
+  e: number;
+  durum: RobotDurumu;
+}
+
+export interface Istatistik {
+  bugun_soru: number;
+  gunluk_sinir: number;
+  ortalama_ilk_ses_sn: number | null;
+  ortalama_toplam_sn: number | null;
+  duygular: Record<string, number>;
+  ruh_gecmisi: RuhNoktasi[];
+}
+
+export type KomutVerisi = Record<string, unknown>;
+
 export type YuzStili =
   | 'idle'
   | 'listening'
