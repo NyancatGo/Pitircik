@@ -1,0 +1,668 @@
+# -*- coding: utf-8 -*-
+"""
+Pıtırcık mobil uygulaması API'si (Flask Blueprint).
+
+Robot bu modüle nabız atar (POST /robot/nabiz, anahtarsız, yalnız izinli ağ).
+Uygulama X-Uygulama-Anahtari başlığıyla konuşur; anahtar kayitlar/uygulama_anahtari.txt'de
+durur ve yalnızca 127.0.0.1'den açılan /uygulama/eslestir sayfasında QR ile gösterilir.
+
+Bu modül OpenAI'ye HİÇ gitmez; /uygulama/sor yalnızca robotun mevcut /sor -> /ask_text
+yolunu tetikleyen bir seri komut kuyruğa ekler. Komut ve eylem kuyrukları kilitlidir.
+"""
+import hmac
+import io
+import ipaddress
+import json
+import os
+import re
+import secrets
+import tempfile
+import threading
+import time
+from collections import deque
+from datetime import datetime, timedelta
+from pathlib import Path
+from urllib.parse import quote
+
+from flask import Blueprint, Response, jsonify, request
+
+import ayarlar
+import asistan_araclari as A
+
+bp = Blueprint("uygulama", __name__)
+
+# --------------------------------------------------------------------------
+# Ayarlar ve durum
+# --------------------------------------------------------------------------
+KUYRUK_MAX = 16                 # robot başına bekleyen komut+eylem tavanı
+OGE_OMUR_SN = 30.0              # eski komut robot geri gelince çalıştırılmasın
+NABIZ_KOMUT_MAX = 4
+NABIZ_EYLEM_MAX = 4
+CEVRIMICI_SN = 6.0              # son nabız bu kadar yeniyse robot çevrimiçi
+SORU_MAX = 200
+SOYLE_MAX = 200                 # seri satır 255 bayt tavanına sığmalı
+GECMIS_SAAT = 1                 # ruh hâli grafiği: son 1 saat, dakikada bir örnek
+SOHBET_SURUM_ARTAN = 1.0        # saniye; sohbet listesi en fazla bu sıklıkta "değişti" sayılır
+
+_DURUMLAR = ("IDLE", "LISTENING", "THINKING", "TALKING", "HAPPY", "SAD", "SURPRISED", "DIZZY", "SLEEPY")
+_YUZLER = ("happy", "sad", "surprised", "dizzy", "listening", "thinking", "sleepy", "idle")
+_IPTAL_HEDEFLERI = ("hepsi", "pomodoro", "zamanlayici", "hatirlatma")
+
+_kilit = threading.RLock()
+_son_durum = None               # son nabız gövdesi (doğrulanmış)
+_son_gorulme = 0.0              # time.monotonic()
+_gecmis = deque()               # (monotonic, m, e, durum) — dakikada bir örnek
+_komutlar = deque()             # (monotonic, satır)
+_eylemler = deque()             # (monotonic, eylem dict)
+_sohbet_surum = 0
+_sohbet_zaman = 0.0
+
+_kopru = None                   # pitircik_kopru modülü (dairesel import olmasın diye kayıt sırasında verilir)
+
+
+def kaydet(kopru_modulu):
+    """pitircik_kopru app.register_blueprint öncesi bir kez çağırır."""
+    global _kopru
+    _kopru = kopru_modulu
+
+
+def _simdi():
+    return time.monotonic()
+
+
+def _hata(metin, kod=400):
+    return jsonify({"hata": metin}), kod
+
+
+# --------------------------------------------------------------------------
+# Eşleştirme anahtarı
+# --------------------------------------------------------------------------
+def _anahtar_yolu():
+    return Path(ayarlar.KAYIT_KLASORU) / "uygulama_anahtari.txt"
+
+
+def _anahtar_yaz(anahtar):
+    yol = _anahtar_yolu()
+    yol.parent.mkdir(parents=True, exist_ok=True)
+    fd, gecici = tempfile.mkstemp(dir=str(yol.parent), suffix=".tmp")
+    try:
+        with os.fdopen(fd, "w", encoding="ascii") as f:
+            f.write(anahtar + "\n")
+        os.replace(gecici, yol)
+        try:
+            os.chmod(yol, 0o600)
+        except OSError:
+            pass
+    except Exception:
+        try:
+            os.remove(gecici)
+        except OSError:
+            pass
+        raise
+
+
+def anahtar_al():
+    """Var olan anahtarı okur; yoksa/bozuksa yeni üretir. Değer loglanmaz."""
+    yol = _anahtar_yolu()
+    try:
+        anahtar = yol.read_text(encoding="ascii").strip()
+    except (OSError, UnicodeDecodeError):
+        anahtar = ""
+    if not re.fullmatch(r"[A-Za-z0-9_-]{20,128}", anahtar):
+        anahtar = secrets.token_urlsafe(24)
+        try:
+            _anahtar_yaz(anahtar)
+        except OSError:
+            pass            # dosya yazılamazsa bu oturumda bellekteki anahtar kullanılır
+    return anahtar
+
+
+def _yerel_mi():
+    try:
+        return ipaddress.ip_address(request.remote_addr or "").is_loopback
+    except ValueError:
+        return False
+
+
+@bp.before_request
+def _anahtar_kapisi():
+    """Uygulama uçları anahtar ister; /robot/* ve yalnız-yerel sayfalar ayrık."""
+    if request.path.startswith("/robot/"):
+        return None
+    if request.path in ("/uygulama/eslestir", "/uygulama/anahtar_yenile"):
+        return None         # bu ikisi kendi içinde 127.0.0.1 şartı uygular
+    gelen = request.headers.get("X-Uygulama-Anahtari", "")
+    if not gelen or not hmac.compare_digest(gelen, anahtar_al()):
+        return _hata("anahtar gecersiz", 401)
+    return None
+
+
+# --------------------------------------------------------------------------
+# Girdi temizliği
+# --------------------------------------------------------------------------
+_DENETIM_RE = re.compile(r"[\x00-\x1f\x7f-\x9f]")
+
+
+def metin_temizle(deger, tavan):
+    """Tek satır, denetim karakterisiz, kırpılmış metin. Boşsa ''."""
+    if not isinstance(deger, str):
+        return ""
+    metin = " ".join(_DENETIM_RE.sub(" ", deger).split())
+    return metin[:tavan].rstrip() if len(metin) > tavan else metin
+
+
+def _sayi(deger, alt, ust, ondalik=False):
+    if isinstance(deger, bool) or not isinstance(deger, (int, float)):
+        return None
+    deger = float(deger)
+    if deger != deger or deger in (float("inf"), float("-inf")):
+        return None
+    return round(max(alt, min(ust, deger)), 2) if ondalik else int(max(alt, min(ust, deger)))
+
+
+def _bool(deger):
+    return deger if isinstance(deger, bool) else None
+
+
+# --------------------------------------------------------------------------
+# Robot nabız doğrulama
+# --------------------------------------------------------------------------
+def _nabiz_dogrula(ham):
+    if not isinstance(ham, dict):
+        return None
+    durum = ham.get("durum")
+    if durum not in _DURUMLAR:
+        return None
+    m = _sayi(ham.get("m"), 0, 100, True)
+    e = _sayi(ham.get("e"), 0, 100, True)
+    if m is None or e is None:
+        return None
+    d = {
+        "durum": durum, "m": m, "e": e,
+        "s": _sayi(ham.get("s"), 0, 10),
+        "h": _sayi(ham.get("h"), 0.0, 2.0, True),
+        "i": _sayi(ham.get("i"), 0, 120),
+        "kurallar": _sayi(ham.get("kurallar"), 0, 4095),
+        "sicaklik": _sayi(ham.get("sicaklik"), -40, 125, True),
+        "ses": _sayi(ham.get("ses"), 0, 100),
+        "uyku_sn": _sayi(ham.get("uyku_sn"), 1, 3600),
+        "rssi": _sayi(ham.get("rssi"), -127, 127),
+        "uptime_sn": _sayi(ham.get("uptime_sn"), 0, 10 ** 9),
+        "heap": _sayi(ham.get("heap"), 0, 10 ** 9),
+    }
+    for ad in ("sohbet", "hmm", "yazi", "hareket", "cevrimdisi"):
+        d[ad] = bool(ham.get(ad))
+    ip = ham.get("ip")
+    try:
+        d["ip"] = str(ipaddress.ip_address(str(ip))) if ip else ""
+    except ValueError:
+        d["ip"] = ""
+    surum = metin_temizle(ham.get("surum"), 16)
+    d["surum"] = surum
+    d["sayaclar"] = _sayaclar_ayristir(ham.get("sayaclar"))
+    d["sayaclar_ham"] = metin_temizle(ham.get("sayaclar"), 160)
+    return d
+
+
+def _sayaclar_ayristir(ham):
+    """Nabızdaki X-Zamanlayici biçimi: P=calisma,kalan,tur,toplam;Z=kalan;H=kalan."""
+    metin = metin_temizle(ham, 160)
+    if not metin:
+        return []
+    sonuc = []
+    for parca in metin.split(";")[:6]:
+        parca = parca.strip()
+        if not parca or "=" not in parca:
+            continue
+        tur, _, geri = parca.partition("=")
+        tur = tur.strip().upper()
+        alan = [a.strip() for a in geri.split(",")]
+        try:
+            if tur == "P" and len(alan) == 4 and alan[0].lower() in ("calisma", "mola"):
+                kalan, tur_no, toplam = int(alan[1]), int(alan[2]), int(alan[3])
+                if 0 <= kalan <= 7 * 86400 and 1 <= tur_no <= 99 and 1 <= toplam <= 99:
+                    sonuc.append({"tur": "pomodoro", "evre": alan[0].lower(), "kalan_sn": kalan,
+                                  "tur_no": tur_no, "tur_sayisi": toplam})
+            elif tur in ("Z", "H") and len(alan) == 1:
+                kalan = int(alan[0])
+                if 0 <= kalan <= 7 * 86400:
+                    sonuc.append({"tur": "zamanlayici" if tur == "Z" else "hatirlatma", "kalan_sn": kalan})
+        except ValueError:
+            continue
+    return sonuc
+
+
+# --------------------------------------------------------------------------
+# Komut / eylem kuyruğu (kilitli)
+# --------------------------------------------------------------------------
+def _temizle_kilitli(simdi):
+    while _komutlar and simdi - _komutlar[0][0] > OGE_OMUR_SN:
+        _komutlar.popleft()
+    while _eylemler and simdi - _eylemler[0][0] > OGE_OMUR_SN:
+        _eylemler.popleft()
+
+
+def _kuyruga_komut(satir):
+    """(ok, hata_metni, http_kod). Kuyruk doluysa 429."""
+    simdi = _simdi()
+    with _kilit:
+        _temizle_kilitli(simdi)
+        if len(_komutlar) + len(_eylemler) >= KUYRUK_MAX:
+            return False, "kuyruk dolu", 429
+        _komutlar.append((simdi, satir))
+    return True, None, 200
+
+
+def _kuyruga_eylem(eylem):
+    simdi = _simdi()
+    with _kilit:
+        _temizle_kilitli(simdi)
+        if len(_komutlar) + len(_eylemler) >= KUYRUK_MAX:
+            return False, "kuyruk dolu", 429
+        _eylemler.append((simdi, eylem))
+    return True, None, 200
+
+
+def _robot_bos_mu():
+    with _kilit:
+        return (_son_durum or {}).get("durum") in ("IDLE", "HAPPY", "SLEEPY", "LISTENING")
+
+
+def _cevrimici_mi():
+    with _kilit:
+        return _son_durum is not None and (_simdi() - _son_gorulme) < CEVRIMICI_SN
+
+
+def _mesgul_kontrol():
+    """Soru/söyletme öncesi ortak kontrol. Sorun yoksa None."""
+    if not _cevrimici_mi():
+        return _hata("robot cevrimdisi", 503)
+    if not _robot_bos_mu():
+        return _hata("robot mesgul", 409)
+    return None
+
+
+@bp.route("/robot/nabiz", methods=["POST"])
+def robot_nabiz():
+    global _son_durum, _son_gorulme
+    d = _nabiz_dogrula(request.get_json(silent=True))
+    if d is None:
+        return _hata("nabiz gecersiz")
+    simdi = _simdi()
+    with _kilit:
+        _son_durum = d
+        _son_gorulme = simdi
+        if not _gecmis or simdi - _gecmis[-1][0] >= 60.0:
+            _gecmis.append((simdi, d["m"], d["e"], d["durum"]))
+            while _gecmis and simdi - _gecmis[0][0] > GECMIS_SAAT * 3600:
+                _gecmis.popleft()
+        _temizle_kilitli(simdi)
+        komutlar = [s for _, s in list(_komutlar)[:NABIZ_KOMUT_MAX]]
+        for _ in range(len(komutlar)):
+            _komutlar.popleft()
+        eylemler = [e for _, e in list(_eylemler)[:NABIZ_EYLEM_MAX]]
+        for _ in range(len(eylemler)):
+            _eylemler.popleft()
+    return jsonify({"komutlar": komutlar, "eylemler": eylemler})
+
+
+# --------------------------------------------------------------------------
+# Durum ve sohbet
+# --------------------------------------------------------------------------
+@bp.route("/uygulama/durum", methods=["GET"])
+def uygulama_durum():
+    with _kilit:
+        simdi = _simdi()
+        robot = dict(_son_durum) if _son_durum else None
+        gecen = round(simdi - _son_gorulme, 1) if _son_durum else None
+        cevrimici = robot is not None and gecen is not None and gecen < CEVRIMICI_SN
+        surum = _sohbet_surum
+    return jsonify({
+        "robot": (dict(robot, cevrimici=cevrimici, son_gorulme_sn=gecen) if robot else
+                  {"cevrimici": False, "son_gorulme_sn": None}),
+        "kopru": {
+            "surum": ayarlar.SURUM,
+            "openai": _kopru is not None and _kopru._client is not None,
+            "gunluk_istek": _kopru.gunluk_sohbet_oku() if _kopru else 0,
+            "gunluk_sinir": _kopru.gunluk_sinir() if _kopru else ayarlar.GUNLUK_SINIR,
+        },
+        "sohbet_surum": surum,
+    })
+
+
+def _sohbet_dosyalari():
+    bugun = datetime.now().date()
+    return [Path(ayarlar.KAYIT_KLASORU) / f"sorular_{(bugun - timedelta(days=1)):%Y-%m-%d}.jsonl",
+            Path(ayarlar.KAYIT_KLASORU) / f"sorular_{bugun:%Y-%m-%d}.jsonl"]
+
+
+def sohbet_oku(limit=50):
+    """Bugün + dün, eskiden yeniye son `limit` tur. Oturum kimliği dışarı çıkmaz."""
+    satirlar = deque(maxlen=max(1, min(int(limit), 200)))
+    for yol in _sohbet_dosyalari():
+        try:
+            with open(yol, "r", encoding="utf-8") as f:
+                for satir in f:
+                    satir = satir.strip()
+                    if not satir:
+                        continue
+                    try:
+                        k = json.loads(satir)
+                    except ValueError:
+                        continue
+                    if not isinstance(k, dict) or not k.get("cevap"):
+                        continue
+                    satirlar.append({
+                        "zaman": str(k.get("zaman") or ""),
+                        "duyulan": str(k.get("duyulan") or ""),
+                        "cevap": str(k.get("cevap") or ""),
+                        "duygu": str(k.get("duygu") or "notr"),
+                        "jest": str(k.get("jest") or "yok"),
+                        "sureler": k.get("sureler") if isinstance(k.get("sureler"), dict) else {},
+                    })
+        except OSError:
+            continue
+    return list(satirlar)
+
+
+@bp.route("/uygulama/sohbet", methods=["GET"])
+def uygulama_sohbet():
+    try:
+        limit = int(request.args.get("limit", 50))
+    except ValueError:
+        limit = 50
+    return jsonify({"turlar": sohbet_oku(limit), "sohbet_surum": _sohbet_surum})
+
+
+def _sohbet_dokun():
+    """Yeni konuşma kaydı düştüğünde sürümü artır (en fazla saniyede bir)."""
+    global _sohbet_surum, _sohbet_zaman
+    simdi = _simdi()
+    with _kilit:
+        if simdi - _sohbet_zaman >= SOHBET_SURUM_ARTAN:
+            _sohbet_surum += 1
+            _sohbet_zaman = simdi
+
+
+# --------------------------------------------------------------------------
+# Soru / söyletme / komut
+# --------------------------------------------------------------------------
+@bp.route("/uygulama/sor", methods=["POST"])
+def uygulama_sor():
+    metin = metin_temizle((request.get_json(silent=True) or {}).get("metin"), SORU_MAX)
+    if not metin:
+        return _hata("metin bos")
+    hata = _mesgul_kontrol()
+    if hata:
+        return hata
+    ok, mesaj, kod = _kuyruga_komut("/sor " + metin)
+    if not ok:
+        return _hata(mesaj, kod)
+    return jsonify({"ok": True})
+
+
+@bp.route("/uygulama/soyle", methods=["POST"])
+def uygulama_soyle():
+    metin = metin_temizle((request.get_json(silent=True) or {}).get("metin"), SOYLE_MAX)
+    if not metin:
+        return _hata("metin bos")
+    hata = _mesgul_kontrol()
+    if hata:
+        return hata
+    if len(("/soyle " + metin).encode("utf-8")) > 255:
+        return _hata("metin cok uzun")
+    ok, mesaj, kod = _kuyruga_komut("/soyle " + metin)
+    if not ok:
+        return _hata(mesaj, kod)
+    return jsonify({"ok": True})
+
+
+def _komut_cevir(ad, veri):
+    """İzin listesi: (satır, eylem, hata). Yalnız biri dolu döner."""
+    if ad == "ses":
+        n = _sayi(veri.get("deger"), 0, 100)
+        return (f"/ses {n}", None, None) if n is not None else (None, None, "ses 0-100 olmali")
+    if ad in ("sohbet", "hmm", "yazi", "hareket"):
+        b = _bool(veri.get("deger"))
+        return (f"/{ad} {'ac' if b else 'kapa'}", None, None) if b is not None else (None, None, "deger true/false olmali")
+    if ad == "uyku":
+        n = _sayi(veri.get("deger"), 10, 3600)
+        return (f"/uyku {n}", None, None) if n is not None else (None, None, "uyku 10-3600 sn olmali")
+    if ad == "yuz":
+        yuz = str(veri.get("deger") or "").strip().lower()
+        return (f"/yuz {yuz}", None, None) if yuz in _YUZLER else (None, None, "bilinmeyen yuz")
+    if ad == "unut":
+        return "/unut", None, None
+    if ad == "baglan":
+        return "/baglan", None, None
+    if ad == "nefes":
+        return "/nefes", None, None
+    if ad == "cevrimdisi":
+        b = _bool(veri.get("deger"))
+        return ("/cevrimdisi" if b else "/cevrimici", None, None) if b is not None else (None, None, "deger true/false olmali")
+    if ad == "bulanik":
+        s = _sayi(veri.get("s"), 0, 10)
+        h = _sayi(veri.get("h"), 0.0, 2.0, True)
+        i = _sayi(veri.get("i"), 0, 120)
+        if s is None or h is None or i is None:
+            return None, None, "bulanik icin S(0-10), H(0-2), I(0-120) gerekli"
+        return f"/bulanik {s} {h} {i}", None, None
+    if ad == "sayac_iptal":
+        hedef = str(veri.get("deger") or "hepsi").strip().lower()
+        if hedef not in _IPTAL_HEDEFLERI:
+            return None, None, "hedef gecersiz"
+        return None, {"tur": "iptal", "hedef": hedef}, None
+    return None, None, "bilinmeyen komut"
+
+
+@bp.route("/uygulama/komut", methods=["POST"])
+def uygulama_komut():
+    veri = request.get_json(silent=True) or {}
+    ad = str(veri.get("ad") or "").strip().lower()
+    satir, eylem, hata = _komut_cevir(ad, veri)
+    if hata:
+        return _hata(hata)
+    if eylem is not None:
+        ok, mesaj, kod = _kuyruga_eylem(eylem)
+    else:
+        ok, mesaj, kod = _kuyruga_komut(satir)
+    if not ok:
+        return _hata(mesaj, kod)
+    return jsonify({"ok": True})
+
+
+# --------------------------------------------------------------------------
+# Sayaç / oyun (mevcut asistan araçlarının doğrulaması kullanılır)
+# --------------------------------------------------------------------------
+@bp.route("/uygulama/sayac", methods=["POST"])
+def uygulama_sayac():
+    veri = request.get_json(silent=True) or {}
+    tur = str(veri.get("tur") or "").strip().lower()
+    if tur not in ("zamanlayici", "hatirlatma", "pomodoro"):
+        return _hata("tur gecersiz")
+    if not _cevrimici_mi():
+        return _hata("robot cevrimdisi", 503)
+    with _kilit:
+        sayaclar = (_son_durum or {}).get("sayaclar") or []
+    if tur == "zamanlayici":
+        arg = {"dakika": veri.get("dakika"), "etiket": metin_temizle(veri.get("etiket"), 80)}
+        sonuc, eylemler = A._zamanlayici_kur(arg, {"sayaclar": sayaclar})
+    elif tur == "hatirlatma":
+        arg = {"dakika": veri.get("dakika"), "mesaj": metin_temizle(veri.get("mesaj"), 170)}
+        sonuc, eylemler = A._hatirlatici_kur(arg, {"sayaclar": sayaclar})
+    else:
+        arg = {"calisma_dk": veri.get("calisma_dk"), "mola_dk": veri.get("mola_dk"),
+               "tur_sayisi": veri.get("tur_sayisi")}
+        sonuc, eylemler = A._pomodoro_baslat(arg, {"sayaclar": sayaclar})
+    if "hata" in sonuc:
+        return _hata(sonuc["hata"])
+    ok, mesaj, kod = _kuyruga_eylem(eylemler[0])
+    if not ok:
+        return _hata(mesaj, kod)
+    return jsonify({"ok": True, "eylem": eylemler[0]})
+
+
+@bp.route("/uygulama/oyun", methods=["POST"])
+def uygulama_oyun():
+    veri = request.get_json(silent=True) or {}
+    tur = str(veri.get("tur") or "").strip().lower()
+    if not _cevrimici_mi():
+        return _hata("robot cevrimdisi", 503)
+    if tur == "zar":
+        sonuc, eylemler = A._zar_at({"adet": veri.get("adet", 1)}, {})
+    elif tur == "yazitura":
+        sonuc, eylemler = A._yazi_tura({}, {})
+    elif tur == "tkm":
+        sonuc, eylemler = A._tas_kagit_makas({"oyuncu": veri.get("oyuncu")}, {})
+    else:
+        return _hata("tur gecersiz")
+    if "hata" in sonuc:
+        return _hata(sonuc["hata"])
+    ok, mesaj, kod = _kuyruga_eylem(eylemler[0])
+    if not ok:
+        return _hata(mesaj, kod)
+    return jsonify({"ok": True, "sonuc": sonuc})
+
+
+# --------------------------------------------------------------------------
+# Yapılacaklar (asistan_araclari ile aynı dosya, aynı kilit)
+# --------------------------------------------------------------------------
+@bp.route("/uygulama/yapilacaklar", methods=["GET"])
+def yapilacaklar_liste():
+    with A._yapilacak_kilit:
+        return jsonify(A._liste_sonuc(A._yapilacak_oku()))
+
+
+@bp.route("/uygulama/yapilacaklar", methods=["POST"])
+def yapilacaklar_ekle():
+    metin = metin_temizle((request.get_json(silent=True) or {}).get("metin"), 200)
+    if not metin:
+        return _hata("metin bos")
+    sonuc, _ = A._yapilacak_ekle({"madde": metin}, {})
+    if "hata" in sonuc:
+        return _hata(sonuc["hata"])
+    return jsonify({"ok": True, "sayi": sonuc.get("sayi")})
+
+
+@bp.route("/uygulama/yapilacaklar", methods=["DELETE"])
+def yapilacaklar_sil():
+    try:
+        no = int(request.args.get("no", ""))
+    except ValueError:
+        return _hata("no gecersiz")
+    sonuc, _ = A._yapilacak_tamamla({"madde": str(no)}, {})
+    if "hata" in sonuc:
+        return _hata(sonuc["hata"], 404)
+    return jsonify({"ok": True, "kalan": sonuc.get("kalan")})
+
+
+# --------------------------------------------------------------------------
+# İstatistik
+# --------------------------------------------------------------------------
+@bp.route("/uygulama/istatistik", methods=["GET"])
+def uygulama_istatistik():
+    turlar = [t for t in sohbet_oku(200)
+              if t["zaman"].startswith(datetime.now().strftime("%Y-%m-%d"))]
+    duygular = {}
+    ilk_ses, toplam = [], []
+    for t in turlar:
+        d = t["duygu"] if t["duygu"] in ("mutlu", "uzgun", "saskin", "notr") else "notr"
+        duygular[d] = duygular.get(d, 0) + 1
+        s = t["sureler"]
+        try:
+            if s.get("ilk_ses") is not None:
+                ilk_ses.append(float(s["ilk_ses"]))
+            if s.get("toplam") is not None:
+                toplam.append(float(s["toplam"]))
+        except (TypeError, ValueError):
+            continue
+    with _kilit:
+        simdi = _simdi()
+        gecmis = [{"sn": round(simdi - an), "m": m, "e": e, "durum": durum}
+                  for an, m, e, durum in _gecmis]
+    return jsonify({
+        "bugun_soru": len(turlar),
+        "gunluk_sinir": _kopru.gunluk_sinir() if _kopru else ayarlar.GUNLUK_SINIR,
+        "ortalama_ilk_ses_sn": round(sum(ilk_ses) / len(ilk_ses), 2) if ilk_ses else None,
+        "ortalama_toplam_sn": round(sum(toplam) / len(toplam), 2) if toplam else None,
+        "duygular": duygular,
+        "ruh_gecmisi": gecmis,
+    })
+
+
+# --------------------------------------------------------------------------
+# Eşleştirme (yalnız 127.0.0.1)
+# --------------------------------------------------------------------------
+def _eslestirme_adresi():
+    istenen = request.args.get("adres", "").strip()
+    if re.fullmatch(r"\d{1,3}(?:\.\d{1,3}){3}", istenen):
+        return f"{istenen}:{ayarlar.PORT}"
+    if _kopru is not None:
+        try:
+            ipler, varsayilan = _kopru.yerel_ipler()
+            if varsayilan:
+                return f"{varsayilan}:{ayarlar.PORT}"
+            if ipler:
+                return f"{ipler[0]}:{ayarlar.PORT}"
+        except Exception:
+            pass
+    return f"127.0.0.1:{ayarlar.PORT}"
+
+
+def _qr_svg(metin):
+    import qrcode
+    import qrcode.image.svg
+    img = qrcode.make(metin, image_factory=qrcode.image.svg.SvgPathImage,
+                      box_size=12, border=2)
+    buf = io.BytesIO()
+    img.save(buf)
+    return buf.getvalue().decode("utf-8")
+
+
+_ESLESIR_HTML = """<!doctype html>
+<html lang="tr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Pıtırcık — Telefon eşleştirme</title>
+<style>
+body{{background:#0B0B0F;color:#F5F5F7;font-family:system-ui,sans-serif;display:flex;justify-content:center;padding:24px}}
+.kart{{max-width:420px;background:#16161D;border:1px solid #26262F;border-radius:20px;padding:28px;text-align:center}}
+h1{{color:#FFC94D;font-size:24px}} p{{color:#A1A1AA;line-height:1.5}}
+.qr{{background:#fff;border-radius:16px;padding:12px;display:inline-block;margin:12px 0}}
+code{{background:#26262F;padding:2px 6px;border-radius:6px;font-size:13px}}
+.uyari{{font-size:12px;color:#71717A;margin-top:16px}}
+</style></head><body><div class="kart">
+<h1>Pıtırcık'ı eşleştir</h1>
+<p>Telefonun laptopun etkin noktasına bağlı olsun. Uygulamada <b>QR ile eşleştir</b>'i açıp bu kodu okut.</p>
+<div class="qr">{qr}</div>
+<p>Kod çalışmazsa uygulamada elle gir:<br>Adres: <code>{adres}</code></p>
+<p class="uyari">Bu sayfa yalnızca bu bilgisayardan açılabilir. Anahtarı kimseyle paylaşma.</p>
+</div></body></html>"""
+
+
+@bp.route("/uygulama/eslestir", methods=["GET"])
+def uygulama_eslestir():
+    if not _yerel_mi():
+        return _hata("yalniz yerel erisim", 403)
+    adres = _eslestirme_adresi()
+    anahtar = anahtar_al()
+    icerik = f"pitircik://eslestir?adres={quote(adres, safe='')}&anahtar={quote(anahtar, safe='')}"
+    try:
+        qr = _qr_svg(icerik)
+    except Exception:
+        qr = "<p>QR üretilemedi; adresi elle gir.</p>"
+    html = _ESLESIR_HTML.format(qr=qr, adres=adres)
+    resp = Response(html, mimetype="text/html; charset=utf-8")
+    resp.headers["Cache-Control"] = "no-store"
+    resp.headers["X-Robots-Tag"] = "noindex"
+    return resp
+
+
+@bp.route("/uygulama/anahtar_yenile", methods=["POST"])
+def uygulama_anahtar_yenile():
+    if not _yerel_mi():
+        return _hata("yalniz yerel erisim", 403)
+    yeni = secrets.token_urlsafe(24)
+    try:
+        _anahtar_yaz(yeni)
+    except OSError:
+        return _hata("anahtar yazilamadi", 500)
+    return jsonify({"ok": True})

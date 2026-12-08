@@ -33,9 +33,12 @@ from scipy.signal import butter, resample_poly, sosfilt, sosfiltfilt
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import ayarlar  # noqa: E402
 import asistan_araclari  # noqa: E402
+import uygulama_api  # noqa: E402
 
 app = Flask(__name__)
 app.config["MAX_CONTENT_LENGTH"] = ayarlar.MAX_CONTENT_LENGTH
+uygulama_api.kaydet(sys.modules[__name__])
+app.register_blueprint(uygulama_api.bp)
 
 # --------------------------------------------------------------------------
 # Durum
@@ -1099,6 +1102,7 @@ def jsonl_yaz(kayit: dict):
         with _log_lock:
             with open(yol, "a", encoding="utf-8") as f:
                 f.write(json.dumps(kayit, ensure_ascii=False) + "\n")
+        uygulama_api._sohbet_dokun()
     except OSError as e:
         log(f"  [LOG] yazilamadi: {e}")
 

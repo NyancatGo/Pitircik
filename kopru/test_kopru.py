@@ -2625,6 +2625,248 @@ def sertlestirme_testleri(c, gecici):
             os.environ["PITIRCIK_IZINLI_AGLAR"] = eski_env
 
 
+# ---------------------------------------------------------------------------
+# Mobil uygulama API'si (kopru/uygulama_api.py)
+# ---------------------------------------------------------------------------
+def uygulama_testleri():
+    import uygulama_api as U
+    print("\n== uygulama API'si ==")
+    c = K.app.test_client()
+    gecici = Path(tempfile.mkdtemp(prefix="pitircik_uygulama_"))
+    eski_kayit = ayarlar.KAYIT_KLASORU
+    eski_yap = ayarlar.YAPILACAKLAR_DOSYASI
+    ayarlar.KAYIT_KLASORU = gecici
+    ayarlar.YAPILACAKLAR_DOSYASI = gecici / "yapilacaklar.json"
+    U._komutlar.clear()
+    U._eylemler.clear()
+    U._gecmis.clear()
+    U._son_durum = None
+    U._son_gorulme = 0.0
+    try:
+        anahtar = U.anahtar_al()
+        baslik = {"X-Uygulama-Anahtari": anahtar}
+
+        def get(yol, **kw):
+            return c.get(yol, headers=baslik, **kw)
+
+        def post(yol, govde=None, **kw):
+            return c.post(yol, json=govde or {}, headers=baslik, **kw)
+
+        kontrol("anahtar dosyada, biçimli ve kalıcı",
+                (gecici / "uygulama_anahtari.txt").exists()
+                and len(anahtar) >= 20 and U.anahtar_al() == anahtar)
+        kontrol("anahtarsız 401", c.get("/uygulama/durum").status_code == 401)
+        kontrol("yanlış anahtar 401",
+                c.get("/uygulama/durum", headers={"X-Uygulama-Anahtari": "x" * 40}).status_code == 401)
+        kontrol("nabız anahtar istemez, geçersiz gövde 400",
+                c.post("/robot/nabiz", json={"durum": "SACMA"}).status_code == 400)
+        r = get("/uygulama/durum")
+        kontrol("robot yokken durum 200 + çevrimdışı",
+                r.status_code == 200 and r.get_json()["robot"]["cevrimici"] is False
+                and r.get_json()["kopru"]["surum"] == ayarlar.SURUM)
+
+        nabiz = {"durum": "IDLE", "m": 62.5, "e": 80.1, "s": 2, "h": 0.06, "i": 14,
+                 "kurallar": 1234, "sicaklik": 26, "ses": 85, "sohbet": True, "hmm": True,
+                 "yazi": False, "hareket": True, "uyku_sn": 60, "cevrimdisi": False,
+                 "sayaclar": "P=calisma,1200,1,4;Z=300", "rssi": -33, "ip": "192.168.137.86",
+                 "uptime_sn": 85, "heap": 201256, "surum": "2.0"}
+        r = c.post("/robot/nabiz", json=nabiz)
+        j = r.get_json()
+        kontrol("nabız 200, boş kuyruk", r.status_code == 200 and j == {"komutlar": [], "eylemler": []})
+        r = get("/uygulama/durum")
+        robot = r.get_json()["robot"]
+        kontrol("durum son nabızı taşır",
+                robot["cevrimici"] is True and robot["durum"] == "IDLE" and robot["m"] == 62.5
+                and robot["ses"] == 85 and robot["sohbet"] is True and robot["son_gorulme_sn"] < 2)
+        kontrol("sayaç ayrıştırma (pomodoro + zamanlayıcı)",
+                robot["sayaclar"] == [{"tur": "pomodoro", "evre": "calisma", "kalan_sn": 1200,
+                                       "tur_no": 1, "tur_sayisi": 4},
+                                      {"tur": "zamanlayici", "kalan_sn": 300}], str(robot["sayaclar"]))
+        kontrol("bozuk sayaç parçaları atılır",
+                U._sayaclar_ayristir("cop;Z=abc;H=-5;P=mola,10,1,4;Z=90")
+                == [{"tur": "pomodoro", "evre": "mola", "kalan_sn": 10, "tur_no": 1, "tur_sayisi": 4},
+                    {"tur": "zamanlayici", "kalan_sn": 90}])
+        kontrol("sayı aralıkları kırpılır", (lambda d: d["m"] == 100 and d["ses"] == 0)(
+            U._nabiz_dogrula(dict(nabiz, m=500, ses=-4))) is True)
+        kontrol("oturum kimliği durumda yok", "oturum" not in json.dumps(robot))
+
+        print("\n-- komut izin listesi --")
+        for ad, govde, beklenen in [
+            ("ses", {"deger": 70}, "/ses 70"), ("ses", {"deger": 500}, "/ses 100"),
+            ("sohbet", {"deger": True}, "/sohbet ac"), ("hmm", {"deger": False}, "/hmm kapa"),
+            ("yazi", {"deger": True}, "/yazi ac"), ("hareket", {"deger": False}, "/hareket kapa"),
+            ("uyku", {"deger": 90}, "/uyku 90"), ("yuz", {"deger": "happy"}, "/yuz happy"),
+            ("unut", {}, "/unut"), ("baglan", {}, "/baglan"), ("nefes", {}, "/nefes"),
+            ("cevrimdisi", {"deger": True}, "/cevrimdisi"), ("cevrimdisi", {"deger": False}, "/cevrimici"),
+            ("bulanik", {"s": 8, "h": 0.5, "i": 5}, "/bulanik 8 0.5 5"),
+        ]:
+            r = post("/uygulama/komut", dict(govde, ad=ad))
+            kontrol(f"komut {ad} {govde} -> {beklenen}",
+                    r.status_code == 200 and U._komutlar[-1][1] == beklenen, str(r.get_json()))
+        for ad, govde in [("ssid", {"deger": "x"}), ("sifre", {"deger": "x"}), ("kopru", {"deger": "1.2.3.4"}),
+                          ("tx", {"deger": 19}), ("proto", {"deger": "bgn"}), ("mik", {"deger": 14}),
+                          ("mikolc", {"deger": 2}), ("ses", {"deger": "abc"}), ("yuz", {"deger": "kizgin"}),
+                          ("sohbet", {"deger": "evet"}), ("uyku", {"deger": "cok"}), ("", {})]:
+            r = post("/uygulama/komut", dict(govde, ad=ad))
+            kontrol(f"reddedilen komut {ad!r} 400", r.status_code == 400)
+        r = post("/uygulama/komut", {"ad": "sayac_iptal", "deger": "pomodoro"})
+        kontrol("sayac_iptal eyleme çevrilir",
+                r.status_code == 200 and U._eylemler[-1][1] == {"tur": "iptal", "hedef": "pomodoro"})
+
+        print("\n-- nabız kuyruğu --")
+        U._komutlar.clear()
+        U._eylemler.clear()
+        for n in range(6):
+            post("/uygulama/komut", {"ad": "ses", "deger": n})
+        r = c.post("/robot/nabiz", json=nabiz).get_json()
+        kontrol("nabız başına en fazla 4 komut", r["komutlar"] == ["/ses 0", "/ses 1", "/ses 2", "/ses 3"])
+        r = c.post("/robot/nabiz", json=nabiz).get_json()
+        kontrol("kalan komutlar sonraki nabızda", r["komutlar"] == ["/ses 4", "/ses 5"])
+        U._komutlar.clear()
+        U._eylemler.clear()
+        for n in range(20):
+            post("/uygulama/komut", {"ad": "ses", "deger": n})
+        kontrol("kuyruk 16 öğeyle sınırlı, dolunca 429",
+                len(U._komutlar) == U.KUYRUK_MAX
+                and post("/uygulama/komut", {"ad": "unut"}).status_code == 429)
+        with U._kilit:
+            for i, (an, satir) in enumerate(U._komutlar):
+                U._komutlar[i] = (an - U.OGE_OMUR_SN - 1, satir)
+        r = c.post("/robot/nabiz", json=nabiz).get_json()
+        kontrol("ömrü dolan komut teslim edilmez", r["komutlar"] == [] and len(U._komutlar) == 0)
+        U._komutlar.clear()
+        U._eylemler.clear()
+        post("/uygulama/oyun", {"tur": "zar", "adet": 2})
+        post("/uygulama/komut", {"ad": "unut"})
+        r = c.post("/robot/nabiz", json=nabiz).get_json()
+        kontrol("komut ve eylem aynı nabızda",
+                r["komutlar"] == ["/unut"] and len(r["eylemler"]) == 1
+                and r["eylemler"][0]["tur"] == "zar" and len(r["eylemler"][0]["sonuclar"]) == 2)
+
+        print("\n-- sor / söyle --")
+        r = post("/uygulama/sor", {"metin": "  Bugün hava nasıl?\n/kopru 1.2.3.4  "})
+        kontrol("sor kuyruğa tek satır gider",
+                r.status_code == 200 and U._komutlar[-1][1] == "/sor Bugün hava nasıl? /kopru 1.2.3.4")
+        r = c.post("/robot/nabiz", json=dict(nabiz, durum="THINKING"))
+        kontrol("robot meşgulken sor 409", post("/uygulama/sor", {"metin": "merhaba"}).status_code == 409)
+        kontrol("robot meşgulken söyle 409", post("/uygulama/soyle", {"metin": "merhaba"}).status_code == 409)
+        kontrol("meşgulken ayar komutu kabul", post("/uygulama/komut", {"ad": "ses", "deger": 80}).status_code == 200)
+        U._son_gorulme = U._simdi() - 20
+        kontrol("robot çevrimdışıyken sor 503", post("/uygulama/sor", {"metin": "merhaba"}).status_code == 503)
+        c.post("/robot/nabiz", json=nabiz)
+        kontrol("boş soru 400", post("/uygulama/sor", {"metin": "  \n "}).status_code == 400)
+        uzun = "ç" * 400
+        post("/uygulama/sor", {"metin": uzun})
+        kontrol("soru 200 karaktere kırpılır", U._komutlar[-1][1] == "/sor " + "ç" * 200)
+        post("/uygulama/soyle", {"metin": "Merhaba dünya"})
+        kontrol("söyle kuyruğa gider", U._komutlar[-1][1] == "/soyle Merhaba dünya")
+        U._komutlar.clear()
+
+        print("\n-- sayaç / oyun --")
+        r = post("/uygulama/sayac", {"tur": "zamanlayici", "dakika": 5, "etiket": "çay"})
+        j = r.get_json()
+        kontrol("zamanlayıcı eylemi 300 sn",
+                r.status_code == 200 and j["eylem"]["tur"] == "zamanlayici" and j["eylem"]["sn"] == 300
+                and "çay" in j["eylem"]["metin"].lower() or "Çay" in j["eylem"]["metin"])
+        kontrol("sayaç 181 dk 400", post("/uygulama/sayac", {"tur": "zamanlayici", "dakika": 181}).status_code == 400)
+        kontrol("sayaç 0 dk 400", post("/uygulama/sayac", {"tur": "zamanlayici", "dakika": 0}).status_code == 400)
+        kontrol("hatırlatma mesajı şart", post("/uygulama/sayac", {"tur": "hatirlatma", "dakika": 5}).status_code == 400)
+        r = post("/uygulama/sayac", {"tur": "hatirlatma", "dakika": 10, "mesaj": "su iç"})
+        kontrol("hatırlatma eylemi", r.status_code == 200 and r.get_json()["eylem"]["metin"] == "Hatırlatma: su iç")
+        r = post("/uygulama/sayac", {"tur": "pomodoro"})
+        j = r.get_json()
+        kontrol("pomodoro varsayılanları",
+                r.status_code == 200 and j["eylem"]["calisma_sn"] == ayarlar.POMODORO_CALISMA_DK * 60
+                and j["eylem"]["mola_sn"] == ayarlar.POMODORO_MOLA_DK * 60
+                and j["eylem"]["tur_sayisi"] == ayarlar.POMODORO_TUR
+                and set(j["eylem"]["metinler"]) == {"calisma", "mola", "bitti"})
+        kontrol("pomodoro tur 13 400", post("/uygulama/sayac", {"tur": "pomodoro", "tur_sayisi": 13}).status_code == 400)
+        c.post("/robot/nabiz", json=dict(nabiz, sayaclar="Z=100;Z=200;Z=300;Z=400"))
+        kontrol("SAYAC_MAX dolunca 400", post("/uygulama/sayac", {"tur": "zamanlayici", "dakika": 1}).status_code == 400)
+        c.post("/robot/nabiz", json=nabiz)
+        r = post("/uygulama/oyun", {"tur": "yazitura"})
+        kontrol("yazı tura sonucu", r.status_code == 200 and r.get_json()["sonuc"]["sonuc"] in ("yazi", "tura"))
+        r = post("/uygulama/oyun", {"tur": "tkm", "oyuncu": "tas"})
+        j = r.get_json()
+        kontrol("taş kâğıt makas", r.status_code == 200 and j["sonuc"]["oyuncu"] == "tas"
+                and j["sonuc"]["robot"] in ("tas", "kagit", "makas")
+                and j["sonuc"]["sonuc"] in ("kazandin", "kaybettin", "berabere"))
+        kontrol("tkm geçersiz seçim 400", post("/uygulama/oyun", {"tur": "tkm", "oyuncu": "kayak"}).status_code == 400)
+        kontrol("zar 4 adet 400", post("/uygulama/oyun", {"tur": "zar", "adet": 4}).status_code == 400)
+        kontrol("oyun türü geçersiz 400", post("/uygulama/oyun", {"tur": "bingo"}).status_code == 400)
+        U._komutlar.clear()
+        U._eylemler.clear()
+
+        print("\n-- yapılacaklar --")
+        kontrol("liste başta boş", get("/uygulama/yapilacaklar").get_json()["sayi"] == 0)
+        kontrol("madde eklenir", post("/uygulama/yapilacaklar", {"metin": "Fizik ödevi"}).status_code == 200)
+        post("/uygulama/yapilacaklar", {"metin": "Süt al\nve ekmek"})
+        j = get("/uygulama/yapilacaklar").get_json()
+        kontrol("liste robotla aynı dosya",
+                j["sayi"] == 2 and j["maddeler"][0]["metin"] == "Fizik ödevi"
+                and j["maddeler"][1]["metin"] == "Süt al ve ekmek"
+                and A._yapilacak_oku()[0]["metin"] == "Fizik ödevi")
+        kontrol("boş madde 400", post("/uygulama/yapilacaklar", {"metin": " "}).status_code == 400)
+        r = c.delete("/uygulama/yapilacaklar?no=1", headers=baslik)
+        kontrol("numarayla silme", r.status_code == 200 and get("/uygulama/yapilacaklar").get_json()["sayi"] == 1)
+        kontrol("olmayan numara 404", c.delete("/uygulama/yapilacaklar?no=9", headers=baslik).status_code == 404)
+        kontrol("bozuk numara 400", c.delete("/uygulama/yapilacaklar?no=abc", headers=baslik).status_code == 400)
+        hatalar = []
+
+        def ekle(i):
+            r = post("/uygulama/yapilacaklar", {"metin": f"Madde {i}"})
+            if r.status_code != 200:
+                hatalar.append(r.status_code)
+
+        isler = [threading.Thread(target=ekle, args=(i,)) for i in range(12)]
+        for t in isler:
+            t.start()
+        for t in isler:
+            t.join()
+        kontrol("eşzamanlı 12 ekleme kayıpsız", not hatalar and get("/uygulama/yapilacaklar").get_json()["sayi"] == 13)
+
+        print("\n-- sohbet / istatistik --")
+        bugun = datetime.now().strftime("%Y-%m-%d")
+        kayit = {"zaman": f"{bugun} 12:00:00", "duyulan": "merhaba", "cevap": "Merhaba!",
+                 "duygu": "mutlu", "jest": "kalp", "sureler": {"ilk_ses": 2.0, "toplam": 4.0}}
+        with open(gecici / f"sorular_{bugun}.jsonl", "w", encoding="utf-8") as f:
+            f.write(json.dumps(kayit, ensure_ascii=False) + "\n")
+            f.write(json.dumps(dict(kayit, zaman=f"{bugun} 12:05:00", duygu="saskin"), ensure_ascii=False) + "\n")
+        j = get("/uygulama/sohbet?limit=10").get_json()
+        kontrol("sohbet 2 tur, alanlar tam, oturum yok",
+                len(j["turlar"]) == 2 and j["turlar"][0]["duygu"] == "mutlu"
+                and j["turlar"][0]["sureler"]["ilk_ses"] == 2.0 and "oturum" not in json.dumps(j))
+        j = get("/uygulama/istatistik").get_json()
+        kontrol("istatistik sayı/ortalama/duygu",
+                j["bugun_soru"] == 2 and j["ortalama_ilk_ses_sn"] == 2.0 and j["ortalama_toplam_sn"] == 4.0
+                and j["duygular"] == {"mutlu": 1, "saskin": 1})
+        kontrol("ruh geçmişi grafikte", len(j["ruh_gecmisi"]) >= 1 and j["ruh_gecmisi"][-1]["m"] == 62.5)
+
+        print("\n-- eşleştirme (yalnız yerel) --")
+        dis = {"environ_base": {"REMOTE_ADDR": "192.168.137.50"}}
+        kontrol("eşleştirme dışarıdan 403", c.get("/uygulama/eslestir", **dis).status_code == 403)
+        kontrol("anahtar yenileme dışarıdan 403", c.post("/uygulama/anahtar_yenile", **dis).status_code == 403)
+        r = c.get("/uygulama/eslestir?adres=192.168.137.1")
+        govde = r.get_data(as_text=True)
+        kontrol("eşleştirme sayfası QR + adres içerir",
+                r.status_code == 200 and "svg" in govde and "Pıtırcık" in govde and "192.168.137.1" in govde)
+        eski = U.anahtar_al()
+        kontrol("anahtar yenileme yerelden çalışır", c.post("/uygulama/anahtar_yenile").status_code == 200)
+        yeni = U.anahtar_al()
+        kontrol("yeni anahtar farklı, eskisi reddedilir",
+                yeni != eski and c.get("/uygulama/durum", headers={"X-Uygulama-Anahtari": eski}).status_code == 401
+                and c.get("/uygulama/durum", headers={"X-Uygulama-Anahtari": yeni}).status_code == 200)
+        kontrol("eski nabız kuyruğu etkilenmez", c.post("/robot/nabiz", json=nabiz).status_code == 200)
+    finally:
+        ayarlar.KAYIT_KLASORU = eski_kayit
+        ayarlar.YAPILACAKLAR_DOSYASI = eski_yap
+        U._komutlar.clear()
+        U._eylemler.clear()
+        U._gecmis.clear()
+        U._son_durum = None
+        U._son_gorulme = 0.0
+
+
 def canli_testler():
     print("\n== CANLI test (OPENAI_API_KEY var) ==")
     K.baslat()
@@ -2682,6 +2924,7 @@ if __name__ == "__main__":
     else:
         print("OPENAI_API_KEY yok -> yalnızca çevrimdışı (sahte) testler çalışıyor.")
         offline_testler()
+    uygulama_testleri()
     gecen = sum(1 for _, ok in SONUCLAR if ok)
     print(f"\nSONUC: {gecen}/{len(SONUCLAR)} PASS")
     for ad, ok in SONUCLAR:
