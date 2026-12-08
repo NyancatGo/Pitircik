@@ -25,6 +25,11 @@ GRUPLAR = {
         ("HMM", "Hımm...", "Düşünceli, yumuşak ve kısa bir 'hımm' sesi çıkar."),
         ("HMM", "Hmm, bakalım...", "Düşünceli ve meraklı söyle."),
         ("HMM", "Bir düşüneyim...", "Düşünceli ve sakin söyle."),
+        # uzun bekleme (~8,5 sn) ve cok uzun bekleme (~14 sn) dolgu sozleri
+        ("HMMUZUN", "Bir saniye, bakıyorum...", "Sakin, meşgul ve sevimli bir sesle söyle."),
+        ("HMMUZUN", "Hmm, bu biraz uzun sürdü...", "Düşünceli ve hafif mahcup söyle."),
+        ("HMMCOK", "Az kaldı, neredeyse hazır!", "Neşeli ve sabırlı bir sesle söyle."),
+        ("HMMCOK", "İnternet biraz yavaş galiba, az kaldı.", "Sevimli ve hafif mahcup bir sesle söyle."),
     ]),
     "tatli": ("tatli_sesler.h", [
         ("KIKIR", "Hihihi!", "Gıdıklanmış gibi tatlı tatlı kıkırdayarak gül; kelime okur gibi değil, gerçek bir kıkırdama olsun."),
