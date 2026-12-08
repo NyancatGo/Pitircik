@@ -1420,6 +1420,15 @@ def _ses_cevabi(duyulan, cevap, duygu, ekran, stt_s, llm_s, stt_model, llm_model
     return jsonify(govde)
 
 
+def _bos_duyulan(metin: str) -> bool:
+    """Konuşma sayılmayan STT sonucu: boş, yalnız noktalama ya da tek harf (gürültüde sık).
+    Tek rakam ("5") gerçek cevaptır."""
+    t = (metin or "").strip()
+    if not any(ch.isalnum() for ch in t):
+        return True
+    return len(t) < 2 and not t.isdigit()
+
+
 def isle(duyulan: str, stt_s: float, stt_model, m, e, sic, t0: float, parcali: bool = False,
          sevilme=None, sallanma=None, ilgisizlik=None, oturum=None, sayaclar=None):
     """STT sonrası ortak hat: LLM -> temizle -> TTS -> önbellek -> JSON.
@@ -1433,7 +1442,7 @@ def isle(duyulan: str, stt_s: float, stt_model, m, e, sic, t0: float, parcali: b
     kutlama = False
     jest = "yok"
     devam_dinle = False
-    if len(duyulan.strip()) < 2:
+    if _bos_duyulan(duyulan):
         cevap, duygu, ekran = ayarlar.SESSIZ_CEVAP, "saskin", ayarlar.SESSIZ_EKRAN
     else:
         gecmis = hafiza_getir(oturum)
@@ -1521,7 +1530,7 @@ def ask():
         t = time.time()
         duyulan, stt_model = stt_cagri(_client, pcm)
         stt_s = time.time() - t
-        if oto and len(duyulan.strip()) < 2:
+        if oto and _bos_duyulan(duyulan):
             # Sohbet modunda butonsuz kayit: konusma yoksa "duyamadım" deme, robot sessizce beklesin.
             log(f"  [SOHBET] butonsuz kayitta konusma yok -> sessiz ({stt_s:.1f} sn)")
             return jsonify({"sessiz": True, "duyulan": ""})
