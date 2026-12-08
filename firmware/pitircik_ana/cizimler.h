@@ -83,15 +83,18 @@ static void yuzUyku(Adafruit_SSD1306 &d, uint32_t now) {
   }
   d.drawCircle(64, 47 + dy, 3, SSD1306_WHITE);   // kucuk "o" agiz
   d.setTextColor(SSD1306_WHITE);
-  for (int i = 0; i < 3; i++) {                  // her harf 3 sn'lik dongu, 1 sn arayla
-    uint32_t p = (now + (uint32_t)i * 1000u) % 3000u;
-    float f = (float)p / 3000.0f;                // 0 = dogar, 1 = tepede
-    if (f > 0.9f) continue;                      // tepede kaybolur
-    int x = 104 + (int)(f * 10.0f);
-    int y = 18 - (int)(f * 18.0f);
-    d.setTextSize(f < 0.7f ? 1 : 2);
-    d.setCursor(x, y);
-    d.print(f < 0.45f ? 'z' : 'Z');
+  // z Z Z: sabit uc konumda sirayla belirir (cizgi roman gibi), sonra kisa ara; harfler cakismaz
+  static const int8_t zx[3] = { 100, 107, 114 };
+  static const int8_t zy[3] = { 17, 9, 0 };
+  static const uint8_t zb[3] = { 1, 1, 2 };     // kucuk z, Z, buyuk Z
+  uint32_t faz = now % 3200u;                     // 0.8 sn'de bir harf, 0.8 sn ara
+  int adet = (int)(faz / 800u) + 1;
+  if (adet > 3) adet = 0;
+  int sallan = (int)lroundf(sinf((float)(now % 1600u) / 1600.0f * 6.2832f));   // +-1 px yuzer
+  for (int i = 0; i < adet; i++) {
+    d.setTextSize(zb[i]);
+    d.setCursor(zx[i], zy[i] + (i == 2 ? 0 : sallan));
+    d.print(i == 0 ? 'z' : 'Z');
   }
   d.setTextSize(1);
   d.display();
