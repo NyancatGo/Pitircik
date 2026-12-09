@@ -122,3 +122,84 @@ static void yuzNefes(Adafruit_SSD1306 &d, int faz, float t, int tur, int turSayi
   d.print(turSayisi);
   d.display();
 }
+
+// Uykuya dalis (~1 sn): gozler yavasca kapanip uyku yayina doner (Zzz henuz yok).
+static void yuzUykuGecis(Adafruit_SSD1306 &d, float t01) {
+  float s = cizYumusat(t01);
+  d.clearDisplay();
+  if (s < 0.75f) {
+    float u = cizYumusat(s / 0.75f);
+    int h = 36 - (int)lroundf(32.0f * u);
+    if (h < 4) h = 4;
+    int r = (h / 2 < 8) ? (h / 2) : 8;
+    int cy = CIZ_GOZ_Y + (int)lroundf(4.0f * u);
+    d.fillRoundRect(CIZ_SOL_X - 18, cy - h / 2, 36, h, r, SSD1306_WHITE);
+    d.fillRoundRect(CIZ_SAG_X - 18, cy - h / 2, 36, h, r, SSD1306_WHITE);
+  } else {
+    for (int k = 0; k < 2; k++) {
+      d.drawCircleHelper(CIZ_SOL_X, CIZ_GOZ_Y + 2 + k, 10, 0x4 | 0x8, SSD1306_WHITE);
+      d.drawCircleHelper(CIZ_SAG_X, CIZ_GOZ_Y + 2 + k, 10, 0x4 | 0x8, SSD1306_WHITE);
+    }
+    d.drawCircle(64, 48, 3, SSD1306_WHITE);
+  }
+  d.display();
+}
+
+// Soguk (< 18 C) titreme animasyonu (~2,8 sn, ses yok).
+static void yuzTitreme(Adafruit_SSD1306 &d, float t01) {
+  float t = t01 < 0.0f ? 0.0f : (t01 > 1.0f ? 1.0f : t01);
+  float env = sinf(t * 3.14159f);
+  int dx = (int)lroundf(3.0f * env * sinf(t * 34.0f * 6.2832f));
+  int dy = (int)lroundf(1.0f * env * cosf(t * 28.0f * 6.2832f));
+  d.clearDisplay();
+  d.fillRoundRect(CIZ_SOL_X + 3 - 14 + dx, CIZ_GOZ_Y - 13, 28, 26, 7, SSD1306_WHITE);
+  d.fillRoundRect(CIZ_SAG_X - 3 - 14 + dx, CIZ_GOZ_Y - 13, 28, 26, 7, SSD1306_WHITE);
+  // Titreyen kucuk zikzak agiz
+  for (int i = 0; i < 4; i++) {
+    int x0 = 52 + i * 6 + dx;
+    int y0 = 48 + dy + ((i & 1) ? -2 : 2);
+    int x1 = 52 + (i + 1) * 6 + dx;
+    int y1 = 48 + dy + (((i + 1) & 1) ? -2 : 2);
+    d.drawLine(x0, y0, x1, y1, SSD1306_WHITE);
+    d.drawLine(x0, y0 + 1, x1, y1 + 1, SSD1306_WHITE);
+  }
+  if (env > 0.35f) {
+    d.drawFastHLine(10, 8, 5, SSD1306_WHITE);
+    d.drawFastVLine(12, 6, 5, SSD1306_WHITE);
+    d.drawFastHLine(112, 8, 5, SSD1306_WHITE);
+    d.drawFastVLine(114, 6, 5, SSD1306_WHITE);
+  }
+  d.display();
+}
+
+// Sicak (> 30 C) eriyen goz animasyonu (~3,5 sn, ses yok).
+static void yuzErime(Adafruit_SSD1306 &d, float t01) {
+  float t = t01 < 0.0f ? 0.0f : (t01 > 1.0f ? 1.0f : t01);
+  float erime = 0.0f;
+  if (t < 0.22f) erime = cizYumusat(t / 0.22f) * 0.4f;
+  else if (t < 0.80f) erime = 0.4f + 0.6f * sinf(((t - 0.22f) / 0.58f) * 3.14159f * 0.5f);
+  else erime = 1.0f - cizYumusat((t - 0.80f) / 0.20f);
+
+  int w = 34 + (int)lroundf(6.0f * erime);
+  int h = 32 - (int)lroundf(14.0f * erime);
+  if (h < 16) h = 16;
+  int r = (h / 2 < 8) ? (h / 2) : 8;
+  int gy = CIZ_GOZ_Y + (int)lroundf(6.0f * erime);
+
+  d.clearDisplay();
+  d.fillRoundRect(CIZ_SOL_X - w / 2, gy - h / 2, w, h, r, SSD1306_WHITE);
+  d.fillRoundRect(CIZ_SAG_X - w / 2, gy - h / 2, w, h, r, SSD1306_WHITE);
+
+  if (erime > 0.25f) {
+    int damla = (int)lroundf(11.0f * ((erime - 0.25f) / 0.75f));
+    int altY = gy + h / 2 - 2;
+    d.fillTriangle(CIZ_SOL_X - 7, altY, CIZ_SOL_X - 1, altY, CIZ_SOL_X - 4, altY + damla, SSD1306_WHITE);
+    d.fillCircle(CIZ_SOL_X - 4, altY + damla, 2, SSD1306_WHITE);
+    d.fillTriangle(CIZ_SAG_X + 1, altY, CIZ_SAG_X + 7, altY, CIZ_SAG_X + 4, altY + damla, SSD1306_WHITE);
+    d.fillCircle(CIZ_SAG_X + 4, altY + damla, 2, SSD1306_WHITE);
+    // Alinda minik ter damlasi
+    d.fillCircle(104, 8 + (damla / 3), 2, SSD1306_WHITE);
+  }
+  d.drawCircleHelper(64, 52, 7, 0x1 | 0x2, SSD1306_WHITE);   // bunalmis agiz
+  d.display();
+}

@@ -38,7 +38,7 @@ KUYRUK_MAX = 16                 # robot başına bekleyen komut+eylem tavanı
 OGE_OMUR_SN = 30.0              # eski komut robot geri gelince çalıştırılmasın
 NABIZ_KOMUT_MAX = 4
 NABIZ_EYLEM_MAX = 4
-CEVRIMICI_SN = 6.0              # son nabız bu kadar yeniyse robot çevrimiçi
+CEVRIMICI_SN = 12.0             # son nabız bu kadar yeniyse robot çevrimiçi (birkaç kaçan nabız ekranı düşürmesin)
 SORU_MAX = 200
 SOYLE_MAX = 200                 # seri satır 255 bayt tavanına sığmalı
 GECMIS_SAAT = 1                 # ruh hâli grafiği: son 1 saat, dakikada bir örnek
@@ -264,8 +264,22 @@ def _kuyruga_eylem(eylem):
 
 
 def _robot_bos_mu():
+    """Konuşma ve düşünme dışında komut kabul. Üzgün, şaşkın, uykulu ve dinleme de boş sayılır."""
     with _kilit:
-        return (_son_durum or {}).get("durum") in ("IDLE", "HAPPY", "SLEEPY", "LISTENING")
+        durum = (_son_durum or {}).get("durum")
+        return durum not in (None, "THINKING", "TALKING")
+
+
+def robot_goruldu():
+    """Robot /ask, /soyle veya /audio ile buradaysa nabız susmuş sayılmasın.
+
+    Uzun soru sırasında nabız durur. Saat yenilenmezse telefon 12 sn sonra
+    robotu düşmüş gösterir, oysa robot köprüyle konuşuyordur.
+    """
+    global _son_gorulme
+    with _kilit:
+        if _son_durum is not None:
+            _son_gorulme = _simdi()
 
 
 def _cevrimici_mi():

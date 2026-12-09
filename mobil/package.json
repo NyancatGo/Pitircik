@@ -55,8 +55,9 @@
   },
   "jest": {
     "preset": "jest-expo",
+    "passWithNoTests": false,
     "testMatch": [
-      "<rootDir>/__tests__/**/*-test.[jt]s?(x)"
+      "**/__tests__/**/*-test.[jt]s?(x)"
     ]
   },
   "private": true,

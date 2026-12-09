@@ -115,6 +115,8 @@ Bilgiler kartta saklanır (kaynak kodda yok). Wi-Fi bağlanamazsa Pıtırcık ç
 | `/yazi <ac\|kapa>` | Konuşurken yazılı ekran (ac) ya da ağızlı yüz (kapa, varsayılan) |
 | `/hareket <ac\|kapa\|kalibre>` | Eğme/yan yatma/ters çevirme özellikleri; `kalibre` = robot dik dururken "yukarı" yönünü yeniden öğren |
 | `/sohbet <ac\|kapa>` | Sohbet modu: robot soruyla bitirince butonsuz dinler (varsayılan açık; kartta saklanır). Argümansız yazınca durumu söyler |
+| `/alkis <ac\|kapa>` | Alkışla çağırma ve ani seste irkilme (varsayılan açık; kartta saklanır). Argümansız yazınca durumu söyler |
+| `/canli <ac\|kapa>` | Yumuşak yüz geçişleri (uyku, uyanma, çift kırpma) ve sıcaklık tepkisi (varsayılan açık; kartta saklanır) |
 | `/unut` | Konuşma hafızasını sıfırlar (yeni oturum kimliği). Sunumda baştan başlamak için |
 | `/yardim` | Komut listesi. `/tx` ve `/proto` çalışır ama bu listede yazmaz |
 
@@ -128,6 +130,8 @@ Bilgiler kartta saklanır (kaynak kodda yok). Wi-Fi bağlanamazsa Pıtırcık ç
 - **Art arda hızlı 3 dokunuş:** kıkırdar. **1 dakikada 3+ dokunuş:** kalp gözler.
 - **Eğ:** gözler o yöne bakar. **Yan yatır:** uyur; **dikleştir:** uyanır. **Ters çevir:** şaşırır + "hop". Konuşurken yan yatırılır ya da ters çevrilirse robot işi bitince (3 sn kimse dokunmazsa) tepkisini yine verir.
 - **Sohbet modu:** robot soru sorunca iki kısa nota duyarsın: butona basmadan cevap ver. Konuşmak istemiyorsan bir şey yapma (4,5 sn sonra kendisi bırakır) ya da dokun.
+- **Alkışla çağırma ve irkilme:** boşta, mutlu ya da uykudayken art arda **iki kez alkışlayınca** uyanır, merak ("?") yüzü gösterip iki nota çalar ve butonsuz dinlemeye geçer (`/alkis kapa` ile kapanır). Boştayken çok ani yüksek seste (kapı çarpması) 1,5 sn irkilir (dakikada en fazla bir).
+- **Yüz geçişleri ve sıcaklık tepkisi:** uykuya dalarken gözler ~1 sn'de yavaşça kapanır; uyanınca kırpar; boşta ara sıra çift kırpar. Ortam/çip sıcaklığı 18 °C altındaysa titrer, 30 °C üstündeyse eriyen göz animasyonu gösterir (`/canli kapa` ile kapanır; `/sicaklik 15` ve `/sicaklik 32` ile denenebilir).
 - Eğme yönü ters çıkarsa: `firmware\pitircik_ana\hareket.h` başındaki `HAREKET_X_ISARET` / `HAREKET_Y_ISARET` / `HAREKET_EKSEN_TAKAS` sabitleri. Robot açılırken dik durmalı (yukarı yönünü öğrenir).
 
 ## 7. Çevrimdışı cümleleri yeniden üretme (`phrases.h`)

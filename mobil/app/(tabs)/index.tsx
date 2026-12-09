@@ -14,7 +14,7 @@ import { renkler } from '@/src/tema/renkler';
 import { useTema } from '@/src/tema/useTema';
 
 export default function AnaEkran() {
-  const { durum, baglanti, ornekMod, hata, ornekDegistir, ornekSec, yenile, soyleGonder, komutGonder, api } = useBaglanti();
+  const { durum, yuz, baglanti, ornekMod, hata, ornekDegistir, ornekSec, yenile, soyleGonder, komutGonder, api } = useBaglanti();
   const [gecen, setGecen] = useState(0);
   const [hizliMesaj, setHizliMesaj] = useState<string | null>(null);
   const [hizliHata, setHizliHata] = useState<string | null>(null);
@@ -33,8 +33,8 @@ export default function AnaEkran() {
     setHizliHata(null);
     setHizliMesaj(null);
     try {
-      await islem();
-      setHizliMesaj(mesaj);
+      const sonuc = await islem();
+      setHizliMesaj(typeof sonuc === 'string' && sonuc ? sonuc : mesaj);
     } catch (e) {
       setHizliHata(hataYazisi(e));
     }
@@ -58,7 +58,7 @@ export default function AnaEkran() {
         <Rozet ad="OpenAI" aktif={Boolean(kopru?.openai)} tema={tema} />
       </View>
 
-      <RobotYuzu durum={robot?.durum} cevrimici={Boolean(robot?.cevrimici)} koyu={koyu} />
+      <RobotYuzu durum={robot?.durum} cevrimici={ornekMod ? Boolean(robot?.cevrimici) : Boolean(yuz?.cevrimici)} koyu={koyu} mutluluk={robot?.m} enerji={robot?.e} />
       <Text style={[styles.durumYazisi, { color: tema.metin }]}>{robot ? durumYazisi(robot) : 'Bağlantı bekleniyor…'}</Text>
       {hata ? (
         <Kart tema={tema}>
@@ -86,11 +86,26 @@ export default function AnaEkran() {
           <View style={styles.esnek}><Tus ad="Merhaba söylet" tema={tema} ikincil onPress={() => hizliEylem(() => soyleGonder('Merhaba, ben Pıtırcık!'), 'Pıtırcık konuşmaya başladı.')} /></View>
         </View>
         <View style={styles.ikiTus}>
-          <View style={styles.esnek}><Tus ad="Zar at" tema={tema} ikincil onPress={() => hizliEylem(async () => { if (api && !ornekMod) await api.oyun({ tur: 'zar', adet: 2 }); }, 'Zarlar atıldı.')} /></View>
-          <View style={styles.esnek}><Tus ad="Yazı-tura" tema={tema} ikincil onPress={() => hizliEylem(async () => { if (api && !ornekMod) await api.oyun({ tur: 'yazitura' }); }, 'Yazı-tura atıldı.')} /></View>
+          <View style={styles.esnek}><Tus ad="Zar at" tema={tema} ikincil onPress={() => hizliEylem(async () => {
+            if (!api || ornekMod) return 'Örnek modda zar atıldı.';
+            const cevap = await api.oyun({ tur: 'zar', adet: 2 });
+            const gelen = cevap.sonuc?.sonuclar;
+            return Array.isArray(gelen) ? `Zarlar: ${gelen.join(' ve ')}` : 'Zarlar atıldı.';
+          }, 'Zarlar atıldı.')} /></View>
+          <View style={styles.esnek}><Tus ad="Yazı-tura" tema={tema} ikincil onPress={() => hizliEylem(async () => {
+            if (!api || ornekMod) return 'Örnek modda yazı-tura atıldı.';
+            const cevap = await api.oyun({ tur: 'yazitura' });
+            const yuz = cevap.sonuc?.sonuc;
+            return yuz === 'tura' ? 'Tura' : yuz === 'yazi' ? 'Yazı' : 'Yazı-tura atıldı.';
+          }, 'Yazı-tura atıldı.')} /></View>
         </View>
         <View style={styles.ikiTus}>
-          <View style={styles.esnek}><Tus ad="Taş-kâğıt-makas" tema={tema} ikincil onPress={() => hizliEylem(async () => { if (api && !ornekMod) await api.oyun({ tur: 'tkm', oyuncu: 'tas' }); }, 'Oyun başlatıldı.')} /></View>
+          <View style={styles.esnek}><Tus ad="Taş-kâğıt-makas" tema={tema} ikincil onPress={() => hizliEylem(async () => {
+            if (!api || ornekMod) return 'Örnek modda oyun başladı.';
+            const cevap = await api.oyun({ tur: 'tkm', oyuncu: 'tas' });
+            const sn = cevap.sonuc?.sonuc;
+            return sn === 'kazandin' ? 'Taşın yendi' : sn === 'kaybettin' ? 'Taşın yenildi' : 'Berabere';
+          }, 'Oyun başlatıldı.')} /></View>
           <View style={styles.esnek}><Tus ad="Nefes" tema={tema} ikincil onPress={() => hizliEylem(() => komutGonder('nefes'), 'Nefes egzersizi başladı.')} /></View>
         </View>
         {hizliMesaj ? <Text style={[styles.aciklama, { color: tema.basari }]}>{hizliMesaj}</Text> : null}
