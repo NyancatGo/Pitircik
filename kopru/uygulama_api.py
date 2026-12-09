@@ -616,6 +616,9 @@ def _eslestirme_adresi():
     if _kopru is not None:
         try:
             ipler, varsayilan = _kopru.yerel_ipler()
+            # Telefon bu etkin noktaya bağlıyken internet çıkış adresi farklı olabilir.
+            if "192.168.137.1" in ipler:
+                return f"192.168.137.1:{ayarlar.PORT}"
             if varsayilan:
                 return f"{varsayilan}:{ayarlar.PORT}"
             if ipler:
