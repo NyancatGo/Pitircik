@@ -36,6 +36,8 @@ bp = Blueprint("uygulama", __name__)
 # --------------------------------------------------------------------------
 KUYRUK_MAX = 16                 # robot başına bekleyen komut+eylem tavanı
 OGE_OMUR_SN = 30.0              # eski komut robot geri gelince çalıştırılmasın
+TESLIM_SONUC_OMUR_SN = 90.0
+TESLIM_SONUC_MAX = 128
 NABIZ_KOMUT_MAX = 4
 NABIZ_EYLEM_MAX = 4
 CEVRIMICI_SN = 12.0             # son nabız bu kadar yeniyse robot çevrimiçi (birkaç kaçan nabız ekranı düşürmesin)
@@ -54,6 +56,9 @@ _nabiz_sira = 0                 # yalnız yeni robot durum paketinde artar
 _gecmis = deque()               # (monotonic, m, e, durum) — dakikada bir örnek
 _komutlar = deque()             # (monotonic, satır)
 _eylemler = deque()             # (monotonic, eylem dict)
+_teslimler = deque()            # (monotonic, robot açılışı, komut paketi)
+_teslim_sonuclari = {}          # kimlik -> (monotonic, sonuç)
+_robot_baslangic = None
 _sohbet_surum = 0
 
 _kopru = None                   # pitircik_kopru modülü (dairesel import olmasın diye kayıt sırasında verilir)
@@ -71,6 +76,11 @@ def _simdi():
 
 def _hata(metin, kod=400):
     return jsonify({"hata": metin}), kod
+
+
+def _istek_nesnesi():
+    veri = request.get_json(silent=True)
+    return veri if isinstance(veri, dict) else {}
 
 
 # --------------------------------------------------------------------------
@@ -131,7 +141,7 @@ def _anahtar_kapisi():
     if request.path in ("/uygulama/eslestir", "/uygulama/anahtar_yenile"):
         return None         # bu ikisi kendi içinde 127.0.0.1 şartı uygular
     gelen = request.headers.get("X-Uygulama-Anahtari", "")
-    if not gelen or not hmac.compare_digest(gelen, anahtar_al()):
+    if not gelen or not gelen.isascii() or not hmac.compare_digest(gelen, anahtar_al()):
         return _hata("anahtar gecersiz", 401)
     return None
 
@@ -140,6 +150,11 @@ def _anahtar_kapisi():
 # Girdi temizliği
 # --------------------------------------------------------------------------
 _DENETIM_RE = re.compile(r"[\x00-\x1f\x7f-\x9f]")
+_TESLIM_KIMLIK = re.compile(r"[0-9a-f]{16}")
+
+
+def _teslim_kimligi(deger):
+    return deger if isinstance(deger, str) and _TESLIM_KIMLIK.fullmatch(deger) else None
 
 
 def metin_temizle(deger, tavan):
@@ -239,27 +254,33 @@ def _temizle_kilitli(simdi):
         _komutlar.popleft()
     while _eylemler and simdi - _eylemler[0][0] > OGE_OMUR_SN:
         _eylemler.popleft()
+    while _teslimler and simdi - _teslimler[0][0] > OGE_OMUR_SN:
+        _, _, paket = _teslimler.popleft()
+        _teslim_sonuclari[paket["id"]] = (simdi, "zaman_asimi")
+    while _teslim_sonuclari:
+        kimlik, (an, _) = next(iter(_teslim_sonuclari.items()))
+        if len(_teslim_sonuclari) <= TESLIM_SONUC_MAX and simdi - an < TESLIM_SONUC_OMUR_SN:
+            break
+        del _teslim_sonuclari[kimlik]
 
 
-def _kuyruga_komut(satir):
-    """(ok, hata_metni, http_kod). Kuyruk doluysa 429."""
+def _kuyruga_al(alan, deger, **cevap):
+    """Yeni robotlar uygulama onayı verir. Eski robotlar dizi biçimini kullanır."""
     simdi = _simdi()
     with _kilit:
         _temizle_kilitli(simdi)
-        if len(_komutlar) + len(_eylemler) >= KUYRUK_MAX:
-            return False, "kuyruk dolu", 429
-        _komutlar.append((simdi, satir))
-    return True, None, 200
-
-
-def _kuyruga_eylem(eylem):
-    simdi = _simdi()
-    with _kilit:
-        _temizle_kilitli(simdi)
-        if len(_komutlar) + len(_eylemler) >= KUYRUK_MAX:
-            return False, "kuyruk dolu", 429
-        _eylemler.append((simdi, eylem))
-    return True, None, 200
+        if len(_komutlar) + len(_eylemler) + len(_teslimler) >= KUYRUK_MAX:
+            return _hata("kuyruk dolu", 429)
+        if _son_durum is not None and _robot_baslangic:
+            if not _cevrimici_mi():
+                return _hata("robot cevrimdisi", 503)
+            kimlik = secrets.token_hex(8)
+            _teslimler.append((simdi, _robot_baslangic, {"id": kimlik, alan: deger}))
+            cevap["teslim_id"] = kimlik
+        else:
+            kuyruk = _komutlar if alan == "komut" else _eylemler
+            kuyruk.append((simdi, deger))
+        return jsonify({"ok": True, **cevap})
 
 
 def _robot_bos_mu():
@@ -297,11 +318,15 @@ def _mesgul_kontrol():
 
 @bp.route("/robot/nabiz", methods=["POST"])
 def robot_nabiz():
-    global _son_durum, _son_gorulme, _nabiz_sira
-    d = _nabiz_dogrula(request.get_json(silent=True))
+    global _son_durum, _son_gorulme, _nabiz_sira, _robot_baslangic
+    ham = request.get_json(silent=True)
+    d = _nabiz_dogrula(ham)
     if d is None:
         return _hata("nabiz gecersiz")
     simdi = _simdi()
+    baslangic = _teslim_kimligi(ham.get("teslim_baslangic"))
+    onay = _teslim_kimligi(ham.get("teslim_onay"))
+    uygulandi = ham.get("teslim_uygulandi")
     with _kilit:
         _nabiz_sira += 1
         d["nabiz_sira"] = _nabiz_sira
@@ -312,13 +337,38 @@ def robot_nabiz():
             while _gecmis and simdi - _gecmis[0][0] > GECMIS_SAAT * 3600:
                 _gecmis.popleft()
         _temizle_kilitli(simdi)
+        _robot_baslangic = baslangic
+        while _teslimler and _teslimler[0][1] != baslangic:
+            _, _, paket = _teslimler.popleft()
+            _teslim_sonuclari[paket["id"]] = (simdi, "baglanti_degisti")
+        if _teslimler and _teslimler[0][2]["id"] == onay and isinstance(uygulandi, bool):
+            _teslimler.popleft()
+            _teslim_sonuclari[onay] = (simdi, "uygulandi" if uygulandi else "reddedildi")
+        teslim = _teslimler[0][2] if _teslimler else None
         komutlar = [s for _, s in list(_komutlar)[:NABIZ_KOMUT_MAX]]
         for _ in range(len(komutlar)):
             _komutlar.popleft()
         eylemler = [e for _, e in list(_eylemler)[:NABIZ_EYLEM_MAX]]
         for _ in range(len(eylemler)):
             _eylemler.popleft()
-    return jsonify({"komutlar": komutlar, "eylemler": eylemler})
+    cevap = {"komutlar": komutlar, "eylemler": eylemler}
+    if teslim:
+        cevap["teslim"] = teslim
+    return jsonify(cevap)
+
+
+@bp.route("/uygulama/teslim/<kimlik>", methods=["GET"])
+def uygulama_teslim(kimlik):
+    if not _teslim_kimligi(kimlik):
+        return _hata("teslim kimligi gecersiz")
+    with _kilit:
+        _temizle_kilitli(_simdi())
+        sonuc = _teslim_sonuclari.get(kimlik)
+        if sonuc:
+            return jsonify({"durum": sonuc[1]})
+        if any(paket["id"] == kimlik for _, _, paket in _teslimler):
+            return jsonify({"durum": "bekliyor"})
+    return _hata("teslim bulunamadi", 404)
 
 
 # --------------------------------------------------------------------------
@@ -403,21 +453,20 @@ def _sohbet_dokun():
 # --------------------------------------------------------------------------
 @bp.route("/uygulama/sor", methods=["POST"])
 def uygulama_sor():
-    metin = metin_temizle((request.get_json(silent=True) or {}).get("metin"), SORU_MAX)
+    metin = metin_temizle(_istek_nesnesi().get("metin"), SORU_MAX)
     if not metin:
         return _hata("metin bos")
     hata = _mesgul_kontrol()
     if hata:
         return hata
-    ok, mesaj, kod = _kuyruga_komut("/sor " + metin)
-    if not ok:
-        return _hata(mesaj, kod)
-    return jsonify({"ok": True})
+    # Seri satır, sonlandırıcı hariç 255 bayt; Türkçe harf ortasında kesme.
+    satir = ("/sor " + metin).encode("utf-8")[:255].decode("utf-8", errors="ignore")
+    return _kuyruga_al("komut", satir)
 
 
 @bp.route("/uygulama/soyle", methods=["POST"])
 def uygulama_soyle():
-    metin = metin_temizle((request.get_json(silent=True) or {}).get("metin"), SOYLE_MAX)
+    metin = metin_temizle(_istek_nesnesi().get("metin"), SOYLE_MAX)
     if not metin:
         return _hata("metin bos")
     hata = _mesgul_kontrol()
@@ -425,10 +474,7 @@ def uygulama_soyle():
         return hata
     if len(("/soyle " + metin).encode("utf-8")) > 255:
         return _hata("metin cok uzun")
-    ok, mesaj, kod = _kuyruga_komut("/soyle " + metin)
-    if not ok:
-        return _hata(mesaj, kod)
-    return jsonify({"ok": True})
+    return _kuyruga_al("komut", "/soyle " + metin)
 
 
 def _komut_cevir(ad, veri):
@@ -471,20 +517,14 @@ def _komut_cevir(ad, veri):
 
 @bp.route("/uygulama/komut", methods=["POST"])
 def uygulama_komut():
-    veri = request.get_json(silent=True) or {}
+    veri = _istek_nesnesi()
     ad = str(veri.get("ad") or "").strip().lower()
     satir, eylem, hata = _komut_cevir(ad, veri)
     if hata:
         return _hata(hata)
     with _kilit:
-        if eylem is not None:
-            ok, mesaj, kod = _kuyruga_eylem(eylem)
-        else:
-            ok, mesaj, kod = _kuyruga_komut(satir)
-        nabiz_sira = _nabiz_sira
-    if not ok:
-        return _hata(mesaj, kod)
-    return jsonify({"ok": True, "nabiz_sira": nabiz_sira})
+        return (_kuyruga_al("eylem", eylem, nabiz_sira=_nabiz_sira) if eylem is not None
+                else _kuyruga_al("komut", satir, nabiz_sira=_nabiz_sira))
 
 
 # --------------------------------------------------------------------------
@@ -492,7 +532,7 @@ def uygulama_komut():
 # --------------------------------------------------------------------------
 @bp.route("/uygulama/sayac", methods=["POST"])
 def uygulama_sayac():
-    veri = request.get_json(silent=True) or {}
+    veri = _istek_nesnesi()
     tur = str(veri.get("tur") or "").strip().lower()
     if tur not in ("zamanlayici", "hatirlatma", "pomodoro"):
         return _hata("tur gecersiz")
@@ -512,15 +552,12 @@ def uygulama_sayac():
         sonuc, eylemler = A._pomodoro_baslat(arg, {"sayaclar": sayaclar})
     if "hata" in sonuc:
         return _hata(sonuc["hata"])
-    ok, mesaj, kod = _kuyruga_eylem(eylemler[0])
-    if not ok:
-        return _hata(mesaj, kod)
-    return jsonify({"ok": True, "eylem": eylemler[0]})
+    return _kuyruga_al("eylem", eylemler[0], eylem=eylemler[0])
 
 
 @bp.route("/uygulama/oyun", methods=["POST"])
 def uygulama_oyun():
-    veri = request.get_json(silent=True) or {}
+    veri = _istek_nesnesi()
     tur = str(veri.get("tur") or "").strip().lower()
     if not _cevrimici_mi():
         return _hata("robot cevrimdisi", 503)
@@ -534,10 +571,7 @@ def uygulama_oyun():
         return _hata("tur gecersiz")
     if "hata" in sonuc:
         return _hata(sonuc["hata"])
-    ok, mesaj, kod = _kuyruga_eylem(eylemler[0])
-    if not ok:
-        return _hata(mesaj, kod)
-    return jsonify({"ok": True, "sonuc": sonuc})
+    return _kuyruga_al("eylem", eylemler[0], sonuc=sonuc)
 
 
 # --------------------------------------------------------------------------
@@ -551,7 +585,7 @@ def yapilacaklar_liste():
 
 @bp.route("/uygulama/yapilacaklar", methods=["POST"])
 def yapilacaklar_ekle():
-    metin = metin_temizle((request.get_json(silent=True) or {}).get("metin"), 200)
+    metin = metin_temizle(_istek_nesnesi().get("metin"), 200)
     if not metin:
         return _hata("metin bos")
     sonuc, _ = A._yapilacak_ekle({"madde": metin}, {})

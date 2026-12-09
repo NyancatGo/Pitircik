@@ -2702,6 +2702,9 @@ def uygulama_testleri():
         kontrol("anahtarsız 401", c.get("/uygulama/durum").status_code == 401)
         kontrol("yanlış anahtar 401",
                 c.get("/uygulama/durum", headers={"X-Uygulama-Anahtari": "x" * 40}).status_code == 401)
+        kontrol("ASCII dışı anahtar 401",
+                c.get("/uygulama/durum", headers={"X-Uygulama-Anahtari": "ç" * 40}).status_code == 401)
+        kontrol("komut için nesne olmayan JSON 400", post("/uygulama/komut", [1]).status_code == 400)
         kontrol("nabız anahtar istemez, geçersiz gövde 400",
                 c.post("/robot/nabiz", json={"durum": "SACMA"}).status_code == 400)
         r = get("/uygulama/durum")
@@ -2815,7 +2818,7 @@ def uygulama_testleri():
         kontrol("boş soru 400", post("/uygulama/sor", {"metin": "  \n "}).status_code == 400)
         uzun = "ç" * 400
         post("/uygulama/sor", {"metin": uzun})
-        kontrol("soru 200 karaktere kırpılır", U._komutlar[-1][1] == "/sor " + "ç" * 200)
+        kontrol("soru 255 bayta UTF-8 bozulmadan kırpılır", U._komutlar[-1][1] == "/sor " + "ç" * 125)
         post("/uygulama/soyle", {"metin": "Merhaba dünya"})
         kontrol("söyle kuyruğa gider", U._komutlar[-1][1] == "/soyle Merhaba dünya")
         U._komutlar.clear()
@@ -2942,6 +2945,60 @@ def uygulama_testleri():
         U._gecmis.clear()
         U._son_durum = None
         U._son_gorulme = 0.0
+
+
+def uygulama_teslim_testleri():
+    import uygulama_api as U
+    print("\n== robot teslim onayı ==")
+    c = K.app.test_client()
+    nabiz = {"durum": "IDLE", "m": 50, "e": 50, "teslim_baslangic": "123456789abcdef0"}
+
+    def robot(ek=None):
+        return c.post("/robot/nabiz", json={**nabiz, **(ek or {})}).get_json()
+
+    def komut(yol, govde):
+        return c.post("/uygulama/" + yol, json=govde, headers=baslik).get_json()["teslim_id"]
+
+    def sorgu(kimlik):
+        return c.get("/uygulama/teslim/" + kimlik, headers=baslik).get_json()["durum"]
+
+    with tempfile.TemporaryDirectory(prefix="pitircik_teslim_") as tmp, patch.object(ayarlar, "KAYIT_KLASORU", Path(tmp)):
+        baslik = {"X-Uygulama-Anahtari": U.anahtar_al()}
+        try:
+            robot()
+            ilk = komut("sayac", {"tur": "zamanlayici", "dakika": 2, "etiket": "çay"})
+            ikinci = komut("sor", {"metin": "Merhaba Pıtırcık"})
+            paket = robot()["teslim"]
+            kontrol("onaysız paket sonraki nabızda aynı kimlikle gönderilir",
+                    paket["id"] == ilk and paket["eylem"]["sn"] == 120 and robot()["teslim"] == paket)
+            kontrol("teslim sonucu uygulama anahtarı ister",
+                    c.get("/uygulama/teslim/" + ilk).status_code == 401 and sorgu(ilk) == "bekliyor")
+            kontrol("sırası gelmeyen ve bozuk onaylar kuyruğu ilerletmez",
+                    robot({"teslim_onay": ikinci, "teslim_uygulandi": True})["teslim"] == paket
+                    and robot({"teslim_onay": ilk, "teslim_uygulandi": "true"})["teslim"] == paket)
+            dogru = {"teslim_onay": ilk, "teslim_uygulandi": True}
+            kontrol("robot onayı sonraki paketi açar ve yinelenen onay etkisizdir",
+                    robot(dogru)["teslim"] == {"id": ikinci, "komut": "/sor Merhaba Pıtırcık"}
+                    and robot(dogru)["teslim"]["id"] == ikinci and sorgu(ilk) == "uygulandi")
+            kalan = robot({"teslim_onay": ikinci, "teslim_uygulandi": False})
+            kontrol("robot reddi mobilde görünür ve komut tekrar gönderilmez",
+                    "teslim" not in kalan and sorgu(ikinci) == "reddedildi")
+            ucuncu = komut("komut", {"ad": "ses", "deger": 30})
+            kontrol("robot yeniden başlarsa eski komut yeniden çalıştırılmaz",
+                    "teslim" not in robot({"teslim_baslangic": "123456789abcdef1"})
+                    and sorgu(ucuncu) == "baglanti_degisti")
+            robot()
+            dorduncu = komut("komut", {"ad": "ses", "deger": 31})
+            with patch.object(U, "_simdi", return_value=U._simdi() + U.OGE_OMUR_SN + 1):
+                kontrol("süresi dolan komut gönderilmez ve sonucu görünür",
+                        "teslim" not in robot() and sorgu(dorduncu) == "zaman_asimi")
+        finally:
+            U._teslimler.clear()
+            U._teslim_sonuclari.clear()
+            U._robot_baslangic = None
+            U._son_durum = None
+            U._son_gorulme = 0
+            U._gecmis.clear()
 
 
 def token_onbellek_testleri(c, gecici):
@@ -3074,6 +3131,7 @@ if __name__ == "__main__":
         print("OPENAI_API_KEY yok -> yalnızca çevrimdışı (sahte) testler çalışıyor.")
         offline_testler()
     uygulama_testleri()
+    uygulama_teslim_testleri()
     gecen = sum(1 for _, ok in SONUCLAR if ok)
     print(f"\nSONUC: {gecen}/{len(SONUCLAR)} PASS")
     for ad, ok in SONUCLAR:

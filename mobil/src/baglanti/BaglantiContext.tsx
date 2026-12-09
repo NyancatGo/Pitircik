@@ -48,18 +48,19 @@ export function BaglantiSaglayici({ children }: { children: React.ReactNode }) {
   const [istatistik, setIstatistik] = useState<Istatistik | null>(ORNEK_ISTATISTIK);
   const [bekleyenAyar, setBekleyenAyar] = useState<AyarDegisikligi | null>(null);
   const [uygulamaAktif, setUygulamaAktif] = useState(AppState.currentState === 'active');
-  const api = useMemo(() => (baglanti ? new PitircikApi(baglanti) : null), [baglanti]);
   const canli = useRef(true);
   const durumRef = useRef<DurumCevabi | null>(null);
   const yuzRef = useRef<YuzDilim | null>(null);
   const suruyor = useRef(false);
   const kuyruk = useRef(Promise.resolve());
   const oturum = useRef<AbortController | null>(null);
+  const api = useMemo(() => (baglanti ? new PitircikApi(baglanti) : null), [baglanti]);
   const durumNesli = useRef(0);
 
   useEffect(() => {
     const denetleyici = new AbortController();
     oturum.current = denetleyici;
+    api?.oturumSinyaliniAyarla(denetleyici.signal);
     return () => denetleyici.abort();
   }, [api, ornekMod, uygulamaAktif]);
 

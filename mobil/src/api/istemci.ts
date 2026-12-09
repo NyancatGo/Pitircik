@@ -29,13 +29,58 @@ interface IstekSecenekleri {
   sinyal?: AbortSignal;
 }
 
+interface TeslimCevabi {
+  ok: boolean;
+  teslim_id?: string;
+}
+
 export class PitircikApi {
   readonly adres: string;
   private readonly anahtar: string;
+  private oturumSinyali?: AbortSignal;
 
   constructor(baglanti: BaglantiBilgisi) {
     this.adres = adresiNormalizeEt(baglanti.adres);
     this.anahtar = baglanti.anahtar;
+  }
+
+  oturumSinyaliniAyarla(sinyal: AbortSignal) {
+    this.oturumSinyali = sinyal;
+  }
+
+  private async teslimliIstek<T extends TeslimCevabi>(yol: string, govde: unknown, sinyal = this.oturumSinyali) {
+    const cevap = await this.istek<T>(yol, { method: 'POST', govde, deneme: 0, sinyal });
+    const kimlik = cevap.teslim_id;
+    if (kimlik === undefined) return cevap; // Eski köprü ve firmware.
+    if (!/^[0-9a-f]{16}$/.test(kimlik)) throw new ApiHatasi('gecersiz', 'Köprü geçersiz komut kimliği döndürdü.');
+    const denetleyici = new AbortController();
+    const iptal = () => denetleyici.abort();
+    const zaman = setTimeout(iptal, 32_000);
+    sinyal?.addEventListener('abort', iptal, { once: true });
+    if (sinyal?.aborted) iptal();
+    try {
+      while (!denetleyici.signal.aborted) {
+        try {
+          const sonuc = await this.istek<{ durum: string }>(`/uygulama/teslim/${kimlik}`, {
+            deneme: 0, sinyal: denetleyici.signal,
+          });
+          if (denetleyici.signal.aborted) break;
+          if (sonuc.durum === 'uygulandi') return cevap;
+          if (sonuc.durum === 'reddedildi') throw new ApiHatasi('gecersiz', 'Pıtırcık komutu uygulayamadı.');
+          if (sonuc.durum !== 'bekliyor') break;
+        } catch (hata) {
+          if (!(hata instanceof ApiHatasi) || !['baglanti', 'zaman_asimi', 'sunucu'].includes(hata.tur)) throw hata;
+          if (hata.kod === 404) break;
+        }
+        if (!denetleyici.signal.aborted) await new Promise((resolve) => setTimeout(resolve, 500));
+      }
+      throw new ApiHatasi('gecersiz', sinyal?.aborted
+        ? 'Bağlantı değişti, komutun sonucu doğrulanamadı.'
+        : 'Komut için Pıtırcık’tan onay alınamadı.');
+    } finally {
+      clearTimeout(zaman);
+      sinyal?.removeEventListener('abort', iptal);
+    }
   }
 
   async istek<T>(yol: string, secenek: IstekSecenekleri = {}): Promise<T> {
@@ -112,29 +157,23 @@ export class PitircikApi {
   }
 
   sor(metin: string) {
-    return this.istek<{ ok: boolean }>('/uygulama/sor', { method: 'POST', govde: { metin }, deneme: 0 });
+    return this.teslimliIstek<TeslimCevabi>('/uygulama/sor', { metin });
   }
 
   soyle(metin: string) {
-    return this.istek<{ ok: boolean }>('/uygulama/soyle', { method: 'POST', govde: { metin }, deneme: 0 });
+    return this.teslimliIstek<TeslimCevabi>('/uygulama/soyle', { metin });
   }
 
   komut(ad: string, veri: KomutVerisi = {}, sinyal?: AbortSignal) {
-    return this.istek<{ ok: boolean; nabiz_sira?: number }>('/uygulama/komut', {
-      method: 'POST', govde: { ad, ...veri }, deneme: 0, sinyal,
-    });
+    return this.teslimliIstek<TeslimCevabi & { nabiz_sira?: number }>('/uygulama/komut', { ...veri, ad }, sinyal);
   }
 
   sayac(veri: KomutVerisi) {
-    return this.istek<{ ok: boolean; eylem?: unknown }>('/uygulama/sayac', {
-      method: 'POST', govde: veri, deneme: 0,
-    });
+    return this.teslimliIstek<TeslimCevabi & { eylem?: unknown }>('/uygulama/sayac', veri);
   }
 
   oyun(veri: KomutVerisi) {
-    return this.istek<{ ok: boolean; sonuc: Record<string, unknown> }>('/uygulama/oyun', {
-      method: 'POST', govde: veri, deneme: 0,
-    });
+    return this.teslimliIstek<TeslimCevabi & { sonuc: Record<string, unknown> }>('/uygulama/oyun', veri);
   }
 
   yapilacaklar() {

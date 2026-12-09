@@ -280,7 +280,7 @@ Neden böyle:
 - Nabız LAN içinde ~20–80 ms; OpenAI'ye gitmez, günlük sayaca sayılmaz.
 
 ### 6.1 Robot tarafı (firmware) değişiklikleri
-1. **Nabız**: `netTask` boştayken (kuyrukta komut yok, kayıt/çalma yok) her `NABIZ_MS = 2000` ms'de bir
+1. **Nabız**: `netTask` boştayken (kuyrukta komut yok, kayıt/çalma yok) her `NABIZ_MS = 1000` ms'de bir
    `POST /robot/nabiz` gönderir. Gövde (JSON, ASCII alan adları):
    ```json
    {"durum": "IDLE", "m": 62.5, "e": 80.1, "s": 2, "h": 0.06, "i": 14, "kurallar": 1234,
@@ -289,10 +289,13 @@ Neden böyle:
     "rssi": -33, "ip": "192.168.137.86", "uptime_sn": 85, "heap": 201256, "surum": "2.0"}
    ```
    Başlık: `X-Oturum` (köprü bunu yalnız aynı robotu tanımak için kullanır, loglamaz).
-   Bağlantı zaman aşımı kısa (≤ 800 ms bağlantı, ≤ 1500 ms toplam). Köprü yoksa (`gBridgeOk == false`) ya da
+   Bağlantı zaman aşımı kısa (700 ms bağlantı, 800 ms okuma). Wi-Fi bağlı değilse ya da
    `/cevrimdisi` açıksa nabız aralığı 10 sn'ye çıkar. Durum değişince (UI yeni bir duruma geçince) bir sonraki nabız
    beklemeden (en erken 300 ms sonra) gönderilebilir — kullanıcı uygulamada "Düşünüyor…"u hemen görsün.
-2. **Nabız cevabı**: `{"komutlar": ["/ses 70", "/sor Bugün hava nasıl?"], "eylemler": [ ...4.6 biçimi... ]}`.
+2. **Nabız cevabı**: Robot açılışta ürettiği `teslim_baslangic` değerini her nabızda gönderir. Köprü cevabındaki
+   `teslim` nesnesi bir `id` ve tek bir `komut` veya `eylem` taşır. Robot aynı kimliği bir kez kuyruğa alır.
+   UI işlemi uyguladıktan veya reddettikten sonra nabızda `teslim_onay` ve `teslim_uygulandi` gönderir.
+   Eski firmware `komutlar` ve `eylemler` dizilerini kullanır.
    - `komutlar`: her biri ≤ 255 bayt seri komut satırı → yeni `qUzak` kuyruğu (ör. 6 × 256 bayt, `static`) → uiTask
      ayrıştırıcısı (izin listesiyle). `eylemler`: mevcut `eylemleriIsle(d, true)` ile `qEylem`'e.
    - Robot bir komutu işleyemezse (meşgul) kaybolmasın: `/sor` robot meşgulken reddedilir → köprü bunu nabızdaki
@@ -313,12 +316,13 @@ dev dosyayı büyütmez ve test etmeyi kolaylaştırır.
 
 **Robot uç noktası** (anahtarsız; yalnız izinli ağ kapısı):
 - `POST /robot/nabiz` → gövdeyi doğrula/kırp, `son_durum` + `son_gorulme` (monotonic) sakla, durum geçmişine ekle
-  (son 1 saat, dakikada bir örnek: m, e, durum — grafik için), bekleyen `komutlar`/`eylemler`i boşaltıp döndür.
+  (son 1 saat, dakikada bir örnek: m, e, durum — grafik için). Aynı açılışta onay gelene kadar ilk bekleyen paket
+  aynı kimlikle yeniden döner. Robot yeniden başlarsa o açılışa sıraya alınmış işler iptal edilir.
 
 **Uygulama uç noktaları** (hepsi `X-Uygulama-Anahtari` ister; yanlışsa 401; `hmac.compare_digest`):
 | Uç nokta | İş |
 |---|---|
-| `GET /uygulama/durum` | `{"robot": {...son nabız..., "cevrimici": son_gorulme < 6 sn, "son_gorulme_sn"}, "kopru": {"surum", "openai", "gunluk_istek", "gunluk_sinir"}, "sohbet_surum": n}` |
+| `GET /uygulama/durum` | `{"robot": {...son nabız..., "cevrimici": son_gorulme < 12 sn, "son_gorulme_sn"}, "kopru": {"surum", "openai", "gunluk_istek", "gunluk_sinir"}, "sohbet_surum": n}` |
 | `GET /uygulama/sohbet?limit=50` | Son konuşmalar (bugün + dün JSONL'den, yeniden eskiye değil eskiden yeniye): `zaman, duyulan, cevap, duygu, jest, sureler`. Oturum kimliği yok. |
 | `POST /uygulama/sor` `{"metin"}` | Robot boşta + çevrimiçi ise `/sor <metin>` kuyruğa (≤ 200 kr, satır sonu/denetim karakteri temizlenir); değilse `409 {"hata": "robot mesgul"}` / `503 {"hata": "robot cevrimdisi"}` |
 | `POST /uygulama/soyle` `{"metin"}` | `/soyle <metin>` kuyruğa (LLM yok) |
@@ -328,8 +332,11 @@ dev dosyayı büyütmez ve test etmeyi kolaylaştırır.
 | `GET/POST/DELETE /uygulama/yapilacaklar` | Liste / ekle `{"metin"}` / sil `?no=n`; `_yapilacak_*` fonksiyonları + kilit |
 | `GET /uygulama/istatistik` | Bugün: soru sayısı, ortalama ilk ses / toplam süre (JSONL `sureler`), duygu dağılımı, son 1 saatlik m/e geçmişi |
 
-Komut kuyruğu: robot başına tek kuyruk, en fazla 16 öğe, öğe ömrü 30 sn (eski komut robot geri gelince
-çalıştırılmasın). Nabız cevabı en fazla 4 komut + 4 eylem taşır.
+Komut kuyruğunda toplam en fazla 16 öğe bulunur. Bir öğe 30 saniye sonra zaman aşımına uğrar. Yeni robotta
+komut oluşturan POST cevabı `teslim_id` içerir. Uygulama `GET /uygulama/teslim/<teslim_id>` üzerinden
+`bekliyor`, `uygulandi`, `reddedildi`, `zaman_asimi` veya `baglanti_degisti` sonucunu okur.
+Köprü son sonuçları en fazla 90 saniye ve 128 öğe tutar. Eski robotun bir nabız cevabı en fazla
+4 komut ve 4 eylem taşır.
 
 **Eşleştirme anahtarı**: köprü ilk açılışta `secrets.token_urlsafe(24)` üretip `kayitlar/uygulama_anahtari.txt`'ye yazar
 (gitignore'daki klasör). Konsola **anahtarı yazdırma**; bunun yerine yalnız `127.0.0.1`'den açılabilen
