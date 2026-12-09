@@ -23,6 +23,7 @@ export interface Sayac {
 export interface Robot {
   cevrimici: boolean;
   son_gorulme_sn: number | null;
+  nabiz_sira?: number;
   durum?: RobotDurumu;
   m?: number;
   e?: number;

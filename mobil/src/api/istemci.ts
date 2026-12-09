@@ -119,9 +119,9 @@ export class PitircikApi {
     return this.istek<{ ok: boolean }>('/uygulama/soyle', { method: 'POST', govde: { metin }, deneme: 0 });
   }
 
-  komut(ad: string, veri: KomutVerisi = {}) {
-    return this.istek<{ ok: boolean }>('/uygulama/komut', {
-      method: 'POST', govde: { ad, ...veri }, deneme: 0,
+  komut(ad: string, veri: KomutVerisi = {}, sinyal?: AbortSignal) {
+    return this.istek<{ ok: boolean; nabiz_sira?: number }>('/uygulama/komut', {
+      method: 'POST', govde: { ad, ...veri }, deneme: 0, sinyal,
     });
   }
 
