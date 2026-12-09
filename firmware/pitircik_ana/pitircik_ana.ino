@@ -210,6 +210,7 @@ enum IptalHedef : uint8_t {
 #define SAYAC_SN_TAVAN 604800L          // 7 gun
 
 struct EylemMsg {
+  uint64_t teslimId;
   uint8_t tur;
   uint8_t hedef;
   int32_t sn;
@@ -243,8 +244,16 @@ struct NetEvt {
 
 // Kopru nabzindan UI'ya gelen tek seri komut satiri. Gizli ayar komutlari UI'de reddedilir.
 struct UzakCmd {
+  uint64_t teslimId;
   char text[256];
 };
+
+struct TeslimOnayi {
+  uint64_t id;
+  bool uygulandi;
+};
+static TeslimOnayi gTeslimOnayi = {};
+static portMUX_TYPE gTeslimMux = portMUX_INITIALIZER_UNLOCKED;
 
 // Sonuc: gercek (kopru) cevap ya da cevrimdisi yedek
 struct Answer {
@@ -1843,10 +1852,11 @@ static bool eylemCoz(JsonObject o, EylemMsg *m) {
 
 // uygula false: /soyle ve /selam. Alanlar okunur, kuyruga yazilmaz.
 // Donus: kuyruga bir oyun eylemi yazildi mi (cevap animasyondan sonra baslar).
+static EylemMsg gAgEylem;             // Yalniz ag gorevi; buyuk metin tamponlari ortak.
 static bool eylemleriIsle(JsonDocument &d, bool uygula) {
   JsonArray arr = d["eylemler"].as<JsonArray>();
   if (arr.isNull()) return false;
-  static EylemMsg m;                 // yalniz ag gorevi; yigina binmesin
+  EylemMsg &m = gAgEylem;
   bool oyun = false;
   for (size_t i = 0; i < arr.size(); i++) {
     JsonObject o = arr[i];
@@ -1870,6 +1880,13 @@ static bool eylemleriIsle(JsonDocument &d, bool uygula) {
   return oyun;
 }
 
+static void teslimOnayla(uint64_t id, bool uygulandi) {
+  if (id == 0) return;
+  portENTER_CRITICAL(&gTeslimMux);
+  gTeslimOnayi = {id, uygulandi};
+  portEXIT_CRITICAL(&gTeslimMux);
+}
+
 // Net gorevi bostayken durum bildirir ve uygulama komutlarini alir. OpenAI cagrisi yoktur.
 static void robotNabiz() {
   if (WiFi.status() != WL_CONNECTED || !bridgeConfigured()) return;
@@ -1883,6 +1900,21 @@ static void robotNabiz() {
   if (!http.begin(client, url)) return; // HTTPClient begin basarisizsa end cagrilmaz
 
   JsonDocument rq;
+  static char baslangic[17] = "";
+  static uint64_t sonTeslim = 0;    // Yalniz ag gorevi; tekrar gelen paket ikinci kez kuyruga girmez.
+  if (baslangic[0] == '\0') {
+    snprintf(baslangic, sizeof(baslangic), "%08x%08x", (unsigned)esp_random(), (unsigned)esp_random());
+  }
+  rq["teslim_baslangic"] = baslangic;
+  portENTER_CRITICAL(&gTeslimMux);
+  const TeslimOnayi onay = gTeslimOnayi;
+  portEXIT_CRITICAL(&gTeslimMux);
+  char onayId[17];
+  if (onay.id != 0) {
+    snprintf(onayId, sizeof(onayId), "%016llx", (unsigned long long)onay.id);
+    rq["teslim_onay"] = onayId;
+    rq["teslim_uygulandi"] = onay.uygulandi;
+  }
   rq["durum"] = stateName(gState);
   rq["m"] = gLastM;
   rq["e"] = gLastE;
@@ -1925,15 +1957,47 @@ static void robotNabiz() {
     String body = http.getString();
     JsonDocument d;
     if (!deserializeJson(d, body)) {
+      JsonObject teslim = d["teslim"].as<JsonObject>();
+      const char *idMetni = teslim["id"] | "";
+      if (strlen(idMetni) == 16 && strspn(idMetni, "0123456789abcdef") == 16) {
+        const uint64_t id = strtoull(idMetni, nullptr, 16);
+        if (id != 0 && id != sonTeslim) {
+          JsonObject eylem = teslim["eylem"].as<JsonObject>();
+          const char *satir = teslim["komut"] | "";
+          const size_t uzunluk = strlen(satir);
+          bool kuyrukta = false;
+          if (!eylem.isNull()) {
+            EylemMsg &m = gAgEylem;
+            if (eylemCoz(eylem, &m)) {
+              m.teslimId = id;
+              kuyrukta = qEylem && xQueueSend(qEylem, &m, 0) == pdTRUE;
+              eylemVar = kuyrukta;
+            } else {
+              teslimOnayla(id, false);
+              kuyrukta = true;
+            }
+          } else if (uzunluk && uzunluk < sizeof(UzakCmd::text)) {
+            UzakCmd uzak = {};
+            uzak.teslimId = id;
+            metinKopya(uzak.text, sizeof(uzak.text), satir);
+            kuyrukta = qUzak && xQueueSend(qUzak, &uzak, 0) == pdTRUE;
+            if (kuyrukta) komutSayisi++;
+          } else {
+            teslimOnayla(id, false);
+            kuyrukta = true;
+          }
+          if (kuyrukta) sonTeslim = id;
+        }
+      }
       eylemleriIsle(d, true);
-      eylemVar = !d["eylemler"].isNull() && d["eylemler"].size() > 0;
+      eylemVar = eylemVar || d["eylemler"].size() > 0;
       JsonArray komutlar = d["komutlar"].as<JsonArray>();
       if (!komutlar.isNull()) {
         for (JsonVariant v : komutlar) {
           if (!v.is<const char *>()) continue;
           const char *satir = v.as<const char *>();
           if (!satir || satir[0] == '\0' || strlen(satir) > 255) continue;
-          UzakCmd uzak;
+          UzakCmd uzak = {};
           metinKopya(uzak.text, sizeof(uzak.text), satir);
           if (qUzak && xQueueSend(qUzak, &uzak, 0) == pdTRUE) komutSayisi++;
           else Serial.println("[Uzak] komut kuyrugu dolu, komut birakildi");
@@ -3093,15 +3157,15 @@ static int sayacPomoSlot() {
   return -1;
 }
 
-static void sayacUygula(const EylemMsg *m) {
-  if (!m) return;
+static bool sayacUygula(const EylemMsg *m) {
+  if (!m) return false;
   if (m->tur == EYLEM_SAYAC_EKRAN) {
     gSayacEkranModu = (SayacEkranModu)m->hedef;
     if (gSayacEkranModu == SAYAC_EKRAN_SURELI) {
       gSayacEkranBitisMs = millis() + (uint32_t)m->sn * 1000UL;
     }
     Serial.printf("[Sayac] ekran mod=%u sure=%ld\r\n", (unsigned)m->hedef, (long)m->sn);
-    return;
+    return true;
   }
   if (m->tur == EYLEM_IPTAL) {
     const char *ad = "hepsi";
@@ -3118,17 +3182,17 @@ static void sayacUygula(const EylemMsg *m) {
     else if (m->hedef == IPTAL_ZAMAN) ad = "zamanlayici";
     else if (m->hedef == IPTAL_HATIR) ad = "hatirlatma";
     Serial.printf("[Sayac] iptal %s\r\n", ad);
-    return;
+    return true;
   }
   if (m->tur == EYLEM_ZAMAN || m->tur == EYLEM_HATIR) {
     if (m->sn < 0) {
       Serial.printf("[Sayac] sure gecersiz, birakildi\r\n");
-      return;
+      return false;
     }
     int slot = sayacBosSlot();
     if (slot < 0) {
       Serial.printf("[Sayac] tablo dolu, birakildi\r\n");
-      return;
+      return false;
     }
     SayacKaydi *s = &gSayac[slot];
     memset(s, 0, sizeof(*s));
@@ -3137,18 +3201,18 @@ static void sayacUygula(const EylemMsg *m) {
     sayacFazBaslat(*s, millis(), m->sn);
     Serial.printf("[Sayac] %s %ld sn\r\n",
                   m->tur == EYLEM_HATIR ? "hatirlatma" : "zamanlayici", (long)sureSinir(m->sn));
-    return;
+    return true;
   }
   if (m->tur == EYLEM_POMO) {
     if (m->calismaSn < 1 || m->molaSn < 1 || m->turSayisi < 1) {
       Serial.printf("[Sayac] pomodoro gecersiz, birakildi\r\n");
-      return;
+      return false;
     }
     int slot = sayacPomoSlot();
     if (slot < 0) slot = sayacBosSlot();
     if (slot < 0) {
       Serial.printf("[Sayac] tablo dolu, birakildi\r\n");
-      return;
+      return false;
     }
     int16_t tur = m->turSayisi;
     if (tur > 99) {
@@ -3169,12 +3233,13 @@ static void sayacUygula(const EylemMsg *m) {
     sayacFazBaslat(*s, millis(), s->calismaSn);
     Serial.printf("[Sayac] pomodoro calisma %ld mola %ld tur %d\r\n",
                   (long)s->calismaSn, (long)s->molaSn, (int)s->turSayisi);
+    return true;
   }
+  return false;
 }
 
-// true: tablo degisti (baslik hemen yenilensin).
-static bool sayacKuyrukAl() {
-  if (!qEylem) return false;
+static void sayacKuyrukAl(uint32_t now) {
+  if (!qEylem) return;
   static EylemMsg m;                 // yalniz uiTask
   bool degisti = false;
   while (xQueueReceive(qEylem, &m, 0) == pdTRUE) {
@@ -3182,12 +3247,18 @@ static bool sayacKuyrukAl() {
       gOyunMsg = m;
       gOyunVar = true;
       gOyunReq = gActiveReqId;
+      teslimOnayla(m.teslimId, true);
       continue;
     }
-    sayacUygula(&m);
-    degisti = true;
+    bool uygulandi = sayacUygula(&m);
+    if (uygulandi) degisti = true;
+    if (m.teslimId != 0) {
+      if (degisti) zamanHdrGuncelle(now);
+      teslimOnayla(m.teslimId, uygulandi);
+      degisti = false;
+    }
   }
-  return degisti;
+  if (degisti) zamanHdrGuncelle(now);
 }
 
 static void sayacSureleri(uint32_t now) {
@@ -3782,11 +3853,11 @@ static void uiTask(void *pv) {
     }
 
     // 5) Seri port ve uygulama komutlari ayni dogrulama ve durum makinesinden gecer.
-    auto satirIsle = [&](char *line, bool uzak) {
+    auto satirIsle = [&](char *line, bool uzak) -> bool {
       if (uzak) {
         if (!uzakKomutIzinli(line)) {
           Serial.println("[Uzak] komut izin listesi disinda, reddedildi");
-          return;
+          return false;
         }
         Serial.println("[Uzak] izinli komut uygulaniyor");
       }
@@ -3825,30 +3896,38 @@ static void uiTask(void *pv) {
             Serial.printf("Kopru adresi: %s:%u (kaydedildi). /baglan ile dene.\r\n", gKopruIp, (unsigned)gKopruPort);
           } else Serial.println("Kullanim: /kopru 192.168.x.x");
         } else if (strcmp(line, "/baglan") == 0) {
-          sendCmd(CMD_RECONNECT, 0, 0, NULL);
+          if (!sendCmd(CMD_RECONNECT, 0, 0, NULL)) return false;
           Serial.println("Baglaniliyor (Wi-Fi + /ping)...");
         } else if (strncmp(line, "/sor", 4) == 0 && (line[4] == ' ' || line[4] == '\0')) {
           const char *arg = line + 4;
           while (*arg == ' ') arg++;
           if (!*arg) {
             Serial.println("Kullanim: /sor <soru>");
+            return false;
           } else if (gState != ST_THINKING && gState != ST_TALKING) {
+            const uint32_t onceki = gActiveReqId;
+            gActiveReqId = onceki + 1;
+            if (!sendCmd(CMD_ASK_TEXT, 0, gActiveReqId, arg)) {
+              gActiveReqId = onceki;
+              Serial.println("Komut kuyrugu dolu; biraz bekle.");
+              return false;
+            }
             lastInteractMs = now;
             modOverlay = false;
             modTekBas = 0;
             gPttHeld = false;
-            gActiveReqId = gActiveReqId + 1;
-            sendCmd(CMD_ASK_TEXT, 0, gActiveReqId, arg);
             stateEnterMs = now;
             logStateTransition(ST_THINKING, gLastM, gLastE);
           } else {
             Serial.println("Pitircik su an mesgul (dusunuyor/konusuyor); biraz bekle.");
+            return false;
           }
         } else if (strncmp(line, "/soyle", 6) == 0 && (line[6] == ' ' || line[6] == '\0')) {
           const char *arg = line + 6;
           while (*arg == ' ') arg++;
           if (!*arg) {
             Serial.println("Kullanim: /soyle <metin>");
+            return false;
           } else if (gState != ST_THINKING && gState != ST_TALKING) {
             lastInteractMs = now;
             modOverlay = false;
@@ -3862,9 +3941,11 @@ static void uiTask(void *pv) {
               logStateTransition(ST_THINKING, gLastM, gLastE);
             } else {
               Serial.println("Komut kuyrugu dolu; biraz bekle.");
+              return false;
             }
           } else {
             Serial.println("Pitircik su an mesgul; soyletmek icin bosta olmali.");
+            return false;
           }
         } else if (strcmp(line, "/nefes") == 0) {
           if (gState != ST_THINKING && gState != ST_TALKING) {
@@ -3887,6 +3968,7 @@ static void uiTask(void *pv) {
             Serial.println("[Nefes] 3 tur basladi");
           } else {
             Serial.println("[Nefes] konusurken veya dusunurken baslamaz");
+            return false;
           }
         } else if (strncmp(line, "/ses", 4) == 0 && (line[4] == ' ' || line[4] == '\0')) {
           int v = -1;
@@ -4128,10 +4210,13 @@ static void uiTask(void *pv) {
           printHelp();
         } else {
           Serial.println("Bilinmeyen komut. /yardim yazin.");
+          return false;
         }
       } else if (line[0] != '\0') {
         Serial.println("Soru sormak icin /sor <metin> yazin (ya da Buton 1'e basili tutup konusun).");
+        return false;
       }
+      return true;
     };
 
     int satirSay = 0;
@@ -4187,12 +4272,13 @@ static void uiTask(void *pv) {
 
     static UzakCmd uzakSatir;
     for (int n = 0; n < 4 && qUzak && xQueueReceive(qUzak, &uzakSatir, 0) == pdTRUE; n++) {
-      satirIsle(uzakSatir.text, true);
+      const bool uygulandi = satirIsle(uzakSatir.text, true);
+      teslimOnayla(uzakSatir.teslimId, uygulandi);
       memset(&uzakSatir, 0, sizeof(uzakSatir));
     }
 
     // 5b) Sayaclar. Kuyruk doluysa ag gorevi birakti; burada beklenmez.
-    if (sayacKuyrukAl()) zamanHdrGuncelle(now);
+    sayacKuyrukAl(now);
     if (gOyunVar) {
       gOyunVar = false;
       bool konusurken = gState == ST_THINKING || gState == ST_TALKING;

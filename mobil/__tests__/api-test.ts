@@ -48,6 +48,37 @@ test('ağ hatası bağlantı türüne çevrilir', async () => {
   await expect(new PitircikApi(baglanti).durum()).rejects.toMatchObject({ tur: 'baglanti' });
 });
 
+test('sayaç robot onayından sonra tamamlanır, arada POST tekrarlanmaz', async () => {
+  jest.useFakeTimers();
+  try {
+    const kimlik = '0123456789abcdef';
+    const al = jest.spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(Response.json({ ok: true, teslim_id: kimlik }))
+      .mockResolvedValueOnce(Response.json({ durum: 'bekliyor' }))
+      .mockResolvedValueOnce(Response.json({ durum: 'uygulandi' }));
+    const tamam = jest.fn();
+    const bekleme = new PitircikApi(baglanti).sayac({ tur: 'zamanlayici', dakika: 1 }).then(tamam);
+    await jest.advanceTimersByTimeAsync(0);
+    expect(tamam).not.toHaveBeenCalled();
+    await jest.advanceTimersByTimeAsync(500);
+    await bekleme;
+    expect(tamam).toHaveBeenCalledTimes(1);
+    expect(al.mock.calls.map(([url, ayar]) => [String(url).split('/uygulama/')[1], ayar?.method])).toEqual([
+      ['sayac', 'POST'], [`teslim/${kimlik}`, 'GET'], [`teslim/${kimlik}`, 'GET'],
+    ]);
+  } finally {
+    jest.useRealTimers();
+  }
+});
+
+test('robot komutu reddederse uygulama başarı göstermez', async () => {
+  const al = jest.spyOn(globalThis, 'fetch')
+    .mockResolvedValueOnce(Response.json({ ok: true, teslim_id: '0123456789abcdef' }))
+    .mockResolvedValueOnce(Response.json({ durum: 'reddedildi' }));
+  await expect(new PitircikApi(baglanti).sor('Merhaba')).rejects.toThrow('komutu uygulayamadı');
+  expect(al).toHaveBeenCalledTimes(2);
+});
+
 test('zaman aşımı AbortController ile sınırlanır', async () => {
   jest.useFakeTimers();
   jest.spyOn(globalThis, 'fetch').mockImplementation((_url: RequestInfo | URL, secenek?: RequestInit) => new Promise<Response>((_resolve, reject) => {
