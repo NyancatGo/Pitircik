@@ -2,9 +2,14 @@ export function adresiNormalizeEt(girdi: string): string {
   let adres = girdi.trim().replace(/\/+$/, '');
   if (!adres) throw new Error('Köprü adresi boş olamaz.');
   if (!/^https?:\/\//i.test(adres)) adres = `http://${adres}`;
-  const eslesme = adres.match(/^(https?):\/\/([^/?#]+)$/i);
-  if (!eslesme || !eslesme[2]) throw new Error('Köprü adresi geçersiz.');
-  return `${eslesme[1].toLowerCase()}://${eslesme[2]}`;
+  if (!/^https?:\/\/[^/?#@\\\s]+$/i.test(adres)) throw new Error('Köprü adresi geçersiz.');
+  try {
+    const url = new URL(adres);
+    if (url.hostname && url.port !== '0') return url.origin;
+  } catch {
+    // Adres ayrıştırıcısının hatasını kullanıcı diline çevir.
+  }
+  throw new Error('Köprü adresi geçersiz.');
 }
 
 export function eslestirmeCoz(veri: string): { adres: string; anahtar: string } {
@@ -14,7 +19,8 @@ export function eslestirmeCoz(veri: string): { adres: string; anahtar: string } 
   } catch {
     throw new Error('QR kod Pıtırcık eşleştirmesi değil.');
   }
-  if (url.protocol !== 'pitircik:' || url.hostname !== 'eslestir') {
+  if (url.protocol !== 'pitircik:' || url.hostname !== 'eslestir'
+    || (url.pathname !== '' && url.pathname !== '/') || url.username || url.password || url.hash) {
     throw new Error('QR kod Pıtırcık eşleştirmesi değil.');
   }
   const adres = url.searchParams.get('adres') ?? '';

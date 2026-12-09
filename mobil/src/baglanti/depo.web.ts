@@ -6,7 +6,7 @@ export async function baglantiOku(): Promise<BaglantiBilgisi | null> {
 }
 
 export async function baglantiKaydet(_baglanti: BaglantiBilgisi): Promise<void> {
-  throw new Error('Web önizlemesinde eşleştirme anahtarı saklanmaz. Telefonda Expo Go kullan.');
+  throw new Error('Eşleştirmek için telefonda Pıtırcık uygulamasını aç.');
 }
 
 export async function baglantiSil(): Promise<void> {
