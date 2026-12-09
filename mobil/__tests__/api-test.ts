@@ -12,6 +12,10 @@ test('adres normalize edilir ve yanlış adres reddedilir', () => {
   expect(adresiNormalizeEt(' 192.168.137.1:5000/ ')).toBe('http://192.168.137.1:5000');
   expect(() => adresiNormalizeEt('')).toThrow();
   expect(() => adresiNormalizeEt('ftp://ornek')).toThrow();
+  expect(() => adresiNormalizeEt('http://kullanici@192.168.137.1:5000')).toThrow();
+  expect(() => adresiNormalizeEt('192.168.137.1:70000')).toThrow();
+  expect(() => adresiNormalizeEt('deneme\\yanlis')).toThrow();
+  expect(adresiNormalizeEt('[fd00::1]:5000')).toBe('http://[fd00::1]:5000');
 });
 
 test('QR eşleştirmesi okunur, anahtar URL içinde saklanmaz', () => {
