@@ -20,6 +20,7 @@
       }
     },
     "android": {
+      "package": "com.pitircik.mobil",
       "adaptiveIcon": {
         "backgroundColor": "#0B0B0F",
         "foregroundImage": "./assets/images/android-icon-foreground.png",
@@ -52,6 +53,7 @@
         }
       ],
       "expo-secure-store",
+      "expo-system-ui",
       [
         "expo-build-properties",
         {
@@ -59,7 +61,8 @@
             "usesCleartextTraffic": true
           }
         }
-      ]
+      ],
+      "expo-status-bar"
     ],
     "experiments": {
       "typedRoutes": true
