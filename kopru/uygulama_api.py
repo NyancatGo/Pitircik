@@ -206,6 +206,9 @@ def _nabiz_dogrula(ham):
     }
     for ad in ("sohbet", "hmm", "yazi", "hareket", "cevrimdisi"):
         d[ad] = bool(ham.get(ad))
+    for ad in ("alkis", "canli"):
+        if isinstance(ham.get(ad), bool):
+            d[ad] = ham[ad]
     ip = ham.get("ip")
     try:
         d["ip"] = str(ipaddress.ip_address(str(ip))) if ip else ""
@@ -482,7 +485,7 @@ def _komut_cevir(ad, veri):
     if ad == "ses":
         n = _sayi(veri.get("deger"), 0, 100)
         return (f"/ses {n}", None, None) if n is not None else (None, None, "ses 0-100 olmali")
-    if ad in ("sohbet", "hmm", "yazi", "hareket"):
+    if ad in ("sohbet", "hmm", "yazi", "hareket", "alkis", "canli"):
         b = _bool(veri.get("deger"))
         return (f"/{ad} {'ac' if b else 'kapa'}", None, None) if b is not None else (None, None, "deger true/false olmali")
     if ad == "uyku":
@@ -497,6 +500,8 @@ def _komut_cevir(ad, veri):
         return "/baglan", None, None
     if ad == "nefes":
         return "/nefes", None, None
+    if ad == "demo":
+        return "/demo", None, None
     if ad == "cevrimdisi":
         b = _bool(veri.get("deger"))
         return ("/cevrimdisi" if b else "/cevrimici", None, None) if b is not None else (None, None, "deger true/false olmali")

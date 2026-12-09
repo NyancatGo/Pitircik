@@ -176,24 +176,24 @@ export class PitircikApi {
     return this.teslimliIstek<TeslimCevabi & { sonuc: Record<string, unknown> }>('/uygulama/oyun', veri);
   }
 
-  yapilacaklar() {
-    return this.istek<{ maddeler: YapilacakMadde[]; sayi: number }>('/uygulama/yapilacaklar', { deneme: 0 });
+  yapilacaklar(sinyal = this.oturumSinyali) {
+    return this.istek<{ maddeler: YapilacakMadde[]; sayi: number }>('/uygulama/yapilacaklar', { deneme: 0, sinyal });
   }
 
-  yapilacakEkle(metin: string) {
+  yapilacakEkle(metin: string, sinyal = this.oturumSinyali) {
     return this.istek<{ ok: boolean; sayi: number }>('/uygulama/yapilacaklar', {
-      method: 'POST', govde: { metin }, deneme: 0,
+      method: 'POST', govde: { metin }, deneme: 0, sinyal,
     });
   }
 
-  yapilacakSil(no: number) {
+  yapilacakSil(no: number, sinyal = this.oturumSinyali) {
     return this.istek<{ ok: boolean; kalan: number }>(`/uygulama/yapilacaklar?no=${no}`, {
-      method: 'DELETE', deneme: 0,
+      method: 'DELETE', deneme: 0, sinyal,
     });
   }
 
-  istatistik() {
-    return this.istek<Istatistik>('/uygulama/istatistik', { deneme: 0 });
+  istatistik(sinyal = this.oturumSinyali) {
+    return this.istek<Istatistik>('/uygulama/istatistik', { deneme: 0, sinyal });
   }
 }
 

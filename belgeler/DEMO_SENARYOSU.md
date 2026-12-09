@@ -28,7 +28,7 @@ Her adımın yanında konuşmacı için tek cümlelik açıklama var.
 - [ ] Laptopun interneti sağlam (`curl -o NUL -w "%{time_total}" https://api.openai.com/v1/models` 1–2 sn altı)
 - [ ] `kopru_baslat.bat` açık, `OPENAI_API_KEY: VAR`
 - [ ] Robotta `/durum`: `WiFi=OK Kopru=OK openai=var`, **`ses=85`** (gece kısılmışsa `/ses 85`)
-- [ ] `/unut` ile hafıza temiz; açık sayaç yok (`/sayac`, gerekirse `/sayac iptal`)
+- [ ] Robot boştayken `/demo` çalıştırıldı. Sunum profili sesi 85’e alır, hafızayı ve sayaçları sıfırlar. Seri portta Wi-Fi, köprü, OpenAI, amfi, mikrofon ve OLED durumu kontrol edildi.
 - [ ] `/sohbet` → `acik` (salon çok gürültülüyse `/sohbet kapa`)
 - [ ] Amfi USB kablosu takılı; bir deneme sorusunda ses duyuldu
 - [ ] `/cevrimdisi` denendi, `/cevrimici` ile geri dönüldü

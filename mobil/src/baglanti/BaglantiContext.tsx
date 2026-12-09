@@ -44,22 +44,27 @@ export function BaglantiSaglayici({ children }: { children: React.ReactNode }) {
   const [hata, setHata] = useState<string | null>(null);
   const [sohbet, setSohbet] = useState<SohbetCevabi>(BOS_SOHBET);
   const [ornekSohbet, setOrnekSohbet] = useState<SohbetCevabi>(ORNEK_SOHBET);
-  const [yapilacaklar, setYapilacaklar] = useState<YapilacakMadde[]>(ORNEK_YAPILACAKLAR);
-  const [istatistik, setIstatistik] = useState<Istatistik | null>(ORNEK_ISTATISTIK);
+  const [yapilacaklar, setYapilacaklar] = useState<YapilacakMadde[]>([]);
+  const [ornekYapilacaklar, setOrnekYapilacaklar] = useState(ORNEK_YAPILACAKLAR);
+  const [istatistik, setIstatistik] = useState<Istatistik | null>(null);
   const [bekleyenAyar, setBekleyenAyar] = useState<AyarDegisikligi | null>(null);
   const [uygulamaAktif, setUygulamaAktif] = useState(AppState.currentState === 'active');
   const canli = useRef(true);
   const durumRef = useRef<DurumCevabi | null>(null);
   const yuzRef = useRef<YuzDilim | null>(null);
-  const suruyor = useRef(false);
+  const nabizSinyali = useRef<AbortSignal | null>(null);
+  const sonNabizMs = useRef(0);
   const kuyruk = useRef(Promise.resolve());
   const oturum = useRef<AbortController | null>(null);
   const api = useMemo(() => (baglanti ? new PitircikApi(baglanti) : null), [baglanti]);
   const durumNesli = useRef(0);
+  const baglantiNesli = useRef(0);
+  const baglantiYazmaKuyrugu = useRef(Promise.resolve());
 
   useEffect(() => {
     const denetleyici = new AbortController();
     oturum.current = denetleyici;
+    sonNabizMs.current = 0;
     api?.oturumSinyaliniAyarla(denetleyici.signal);
     return () => denetleyici.abort();
   }, [api, ornekMod, uygulamaAktif]);
@@ -69,14 +74,13 @@ export function BaglantiSaglayici({ children }: { children: React.ReactNode }) {
     yuzRef.current = yuz;
   }, [durum, yuz]);
 
-  const sonNabizMs = useRef(0);
   const yenile = useCallback(async () => {
     const sinyal = oturum.current?.signal;
     const simdi = Date.now();
-    if (!api || !sinyal || sinyal.aborted || suruyor.current || simdi - sonNabizMs.current < 900) return;
+    if (!api || !sinyal || sinyal.aborted || nabizSinyali.current === sinyal || simdi - sonNabizMs.current < 900) return;
     const nesil = durumNesli.current;
     sonNabizMs.current = simdi;
-    suruyor.current = true;
+    nabizSinyali.current = sinyal;
     try {
       const sonuc = await nabizAdimi(
         { durum: durumRef.current, yuz: yuzRef.current },
@@ -92,7 +96,7 @@ export function BaglantiSaglayici({ children }: { children: React.ReactNode }) {
       setYuz(sonuc.yuz);
       setHata(sonuc.hata);
     } finally {
-      suruyor.current = false;
+      if (nabizSinyali.current === sinyal) nabizSinyali.current = null;
     }
   }, [api, ornekMod, uygulamaAktif]);
 
@@ -105,12 +109,13 @@ export function BaglantiSaglayici({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     canli.current = true;
+    const nesil = baglantiNesli.current;
     baglantiOku()
       .then((kayit) => {
-        if (kayit && canli.current) setBaglanti(kayit);
+        if (kayit && canli.current && nesil === baglantiNesli.current) setBaglanti(kayit);
       })
       .catch(() => {
-        if (canli.current) setHata('Kayıtlı bağlantı okunamadı.');
+        if (canli.current && nesil === baglantiNesli.current) setHata('Kayıtlı bağlantı okunamadı.');
       });
     return () => {
       canli.current = false;
@@ -127,28 +132,38 @@ export function BaglantiSaglayici({ children }: { children: React.ReactNode }) {
     };
   }, [api, ornekMod, uygulamaAktif, yenile]);
 
-  const eslestir = useCallback(async (bilgi: BaglantiBilgisi) => {
-    const apiYeni = new PitircikApi(bilgi);
-    const yeni = await apiYeni.durum();
-    await baglantiKaydet(bilgi);
-    oturum.current?.abort();
-    setOrnekMod(false);
-    setBaglanti({ ...bilgi });
-    setSohbet(BOS_SOHBET);
-    setDurum(yeni);
-    setYuz(yuzDilimi(yeni.robot.durum, Boolean(yeni.robot.cevrimici)));
-    setHata(null);
+  const baglantiyiUygula = useCallback((nesil: number, bilgi: BaglantiBilgisi | null, yeni: DurumCevabi | null) => {
+    const guncel = () => canli.current && nesil === baglantiNesli.current;
+    const islem = baglantiYazmaKuyrugu.current.then(async () => {
+      if (!guncel()) throw new ApiHatasi('gecersiz', 'Başka bir eşleştirme işlemi başlatıldı.');
+      if (bilgi) await baglantiKaydet(bilgi);
+      else await baglantiSil();
+      // Depoya yazılan bağlantı, sonraki işlem başarısız olsa da etkin kalır.
+      if (!canli.current) return;
+      oturum.current?.abort();
+      if (bilgi) setOrnekMod(false);
+      setBaglanti(bilgi);
+      setDurum(yeni);
+      setYuz(yeni ? yuzDilimi(yeni.robot.durum, yeni.robot.cevrimici) : null);
+      setSohbet(BOS_SOHBET);
+      setYapilacaklar([]);
+      setIstatistik(null);
+      setBekleyenAyar(null);
+      setHata(null);
+    });
+    baglantiYazmaKuyrugu.current = islem.catch(() => undefined);
+    return islem;
   }, []);
 
-  const baglantiyiKes = useCallback(async () => {
-    await baglantiSil();
-    oturum.current?.abort();
-    setBaglanti(null);
-    setSohbet(BOS_SOHBET);
-    setDurum(null);
-    setYuz(null);
-    setHata(null);
-  }, []);
+  const eslestir = useCallback(async (bilgi: BaglantiBilgisi) => {
+    const nesil = ++baglantiNesli.current;
+    const yeni = await new PitircikApi(bilgi).durum();
+    await baglantiyiUygula(nesil, { ...bilgi }, yeni);
+  }, [baglantiyiUygula]);
+
+  const baglantiyiKes = useCallback(() => (
+    baglantiyiUygula(++baglantiNesli.current, null, null)
+  ), [baglantiyiUygula]);
 
   const sohbetYenile = useCallback(async (sinyal: AbortSignal) => {
     const baglantiSinyali = oturum.current?.signal;
@@ -158,15 +173,26 @@ export function BaglantiSaglayici({ children }: { children: React.ReactNode }) {
   }, [api, ornekMod, uygulamaAktif]);
 
   const yapilacakYenile = useCallback(async () => {
-    if (!api || ornekMod) return;
-    const cevap = await api.yapilacaklar();
-    setYapilacaklar(cevap.maddeler);
-  }, [api, ornekMod]);
+    const sinyal = oturum.current?.signal;
+    if (!api || ornekMod || !uygulamaAktif || !sinyal || sinyal.aborted) return;
+    try {
+      const cevap = await api.yapilacaklar(sinyal);
+      if (!sinyal.aborted) setYapilacaklar(cevap.maddeler);
+    } catch (e) {
+      if (!sinyal.aborted) throw e;
+    }
+  }, [api, ornekMod, uygulamaAktif]);
 
   const istatistikYenile = useCallback(async () => {
-    if (!api || ornekMod) return;
-    setIstatistik(await api.istatistik());
-  }, [api, ornekMod]);
+    const sinyal = oturum.current?.signal;
+    if (!api || ornekMod || !uygulamaAktif || !sinyal || sinyal.aborted) return;
+    try {
+      const cevap = await api.istatistik(sinyal);
+      if (!sinyal.aborted) setIstatistik(cevap);
+    } catch (e) {
+      if (!sinyal.aborted) throw e;
+    }
+  }, [api, ornekMod, uygulamaAktif]);
 
   const sorGonder = useCallback(async (metin: string) => {
     if (ornekMod) {
@@ -207,7 +233,7 @@ export function BaglantiSaglayici({ children }: { children: React.ReactNode }) {
           }
         }
       } finally {
-        if (ayar && canli.current) setBekleyenAyar(null);
+        if (ayar && canli.current) setBekleyenAyar((bekleyen) => bekleyen === ayar ? null : bekleyen);
       }
     });
     kuyruk.current = islem.catch(() => undefined);
@@ -215,24 +241,28 @@ export function BaglantiSaglayici({ children }: { children: React.ReactNode }) {
   }, [api, ornekMod]);
 
   const yapilacakEkle = useCallback(async (metin: string) => {
-    if (ornekMod || !api) {
-      setYapilacaklar((onceki) => [...onceki, {
+    if (ornekMod) {
+      setOrnekYapilacaklar((onceki) => [...onceki, {
         no: Math.max(0, ...onceki.map((m) => m.no)) + 1,
         metin, tarih: new Date().toISOString().slice(0, 10),
       }]);
       return;
     }
-    await api.yapilacakEkle(metin);
-    await yapilacakYenile();
+    const sinyal = oturum.current?.signal;
+    if (!api || !sinyal || sinyal.aborted) throw new ApiHatasi('baglanti', 'Köprüye ulaşılamadı.');
+    await api.yapilacakEkle(metin, sinyal);
+    if (!sinyal.aborted) await yapilacakYenile();
   }, [api, ornekMod, yapilacakYenile]);
 
   const yapilacakSil = useCallback(async (no: number) => {
-    if (ornekMod || !api) {
-      setYapilacaklar((onceki) => onceki.filter((m) => m.no !== no));
+    if (ornekMod) {
+      setOrnekYapilacaklar((onceki) => onceki.filter((m) => m.no !== no));
       return;
     }
-    await api.yapilacakSil(no);
-    await yapilacakYenile();
+    const sinyal = oturum.current?.signal;
+    if (!api || !sinyal || sinyal.aborted) throw new ApiHatasi('baglanti', 'Köprüye ulaşılamadı.');
+    await api.yapilacakSil(no, sinyal);
+    if (!sinyal.aborted) await yapilacakYenile();
   }, [api, ornekMod, yapilacakYenile]);
 
   const deger = useMemo<BaglantiDeger>(() => ({
@@ -254,13 +284,13 @@ export function BaglantiSaglayici({ children }: { children: React.ReactNode }) {
     sorGonder,
     soyleGonder,
     komutGonder,
-    yapilacaklar,
+    yapilacaklar: ornekMod ? ornekYapilacaklar : yapilacaklar,
     yapilacakYenile,
     yapilacakEkle,
     yapilacakSil,
-    istatistik,
+    istatistik: ornekMod ? ORNEK_ISTATISTIK : istatistik,
     istatistikYenile,
-  }), [api, baglanti, baglantiyiKes, bekleyenAyar, durum, eslestir, hata, istatistik, istatistikYenile, komutGonder, ornekAdim, ornekMod, ornekSohbet, sohbet, sohbetYenile, sorGonder, soyleGonder, yapilacakEkle, yapilacakSil, yapilacakYenile, yapilacaklar, yenile, yuz]);
+  }), [api, baglanti, baglantiyiKes, bekleyenAyar, durum, eslestir, hata, istatistik, istatistikYenile, komutGonder, ornekAdim, ornekMod, ornekSohbet, ornekYapilacaklar, sohbet, sohbetYenile, sorGonder, soyleGonder, yapilacakEkle, yapilacakSil, yapilacakYenile, yapilacaklar, yenile, yuz]);
 
   return <BaglantiContext.Provider value={deger}>{children}</BaglantiContext.Provider>;
 }

@@ -37,6 +37,8 @@ export interface Robot {
   hmm?: boolean;
   yazi?: boolean;
   hareket?: boolean;
+  alkis?: boolean;
+  canli?: boolean;
   uyku_sn?: number;
   cevrimdisi?: boolean;
   sayaclar?: Sayac[];

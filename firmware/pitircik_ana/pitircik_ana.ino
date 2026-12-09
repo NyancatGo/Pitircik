@@ -1929,6 +1929,8 @@ static void robotNabiz() {
   rq["hmm"] = gHmmAcik;
   rq["yazi"] = gKonusmaYazi;
   rq["hareket"] = gHareketAcik;
+  rq["alkis"] = gAlkisAcik;
+  rq["canli"] = gCanliAcik;
   rq["uyku_sn"] = gUykuSn;
   rq["cevrimdisi"] = gForceOffline;
   char sayaclar[128];
@@ -3363,7 +3365,7 @@ static void anonsMetinAscii(char *dst, size_t n) {
 static void printHelp() {
   Serial.println("Komutlar: /ssid <ad> | /sifre <sifre> | /kopru <ip> | /baglan | /sor <metin> | /soyle <metin> | /nefes | /ses <0-100> | "
                  "/cevrimdisi | /cevrimici | /durum | /bulanik S H I | /sicaklik [C|sensor] | "
-                 "/yuz <ad> | /uyku <sn> | /mik <8-20> | /mikolc <1-6> | /unut | "
+                 "/yuz <ad> | /uyku <sn> | /mik <8-20> | /mikolc <1-6> | /unut | /demo | "
                  "/hmm <ac|kapa> | /yazi <ac|kapa> | /hareket <ac|kapa|kalibre> | /sohbet <ac|kapa> | "
                  "/alkis <ac|kapa> | /canli <ac|kapa> | /sayac [iptal] | /yardim");
 }
@@ -3423,7 +3425,7 @@ static bool uzakKomutIzinli(const char *line) {
   static const char *const izinliler[] = {
     "/baglan", "/sor", "/soyle", "/nefes", "/ses", "/cevrimdisi", "/cevrimici",
     "/bulanik", "/sicaklik", "/yuz", "/uyku", "/hmm", "/yazi", "/hareket",
-    "/sohbet", "/alkis", "/canli", "/unut", "/sayac"
+    "/sohbet", "/alkis", "/canli", "/unut", "/sayac", "/demo"
   };
   for (size_t k = 0; k < sizeof(izinliler) / sizeof(izinliler[0]); k++) {
     size_t n = strlen(izinliler[k]);
@@ -4189,6 +4191,41 @@ static void uiTask(void *pv) {
           } else {
             Serial.printf("Canli yuz gecisleri: %s. Kullanim: /canli <ac|kapa>\r\n", gCanliAcik ? "acik" : "kapali");
           }
+        } else if (strcmp(line, "/demo") == 0) {
+          if (gState == ST_LISTENING || gState == ST_THINKING || gState == ST_TALKING) {
+            Serial.println("[Demo] Robot bosalinca /demo komutunu yeniden girin.");
+            return false;
+          }
+          if (gSes != 85) prefs.putInt("ses", 85);
+          if (gUykuSn != 60) prefs.putInt("uyku_sn", 60);
+          if (!gSohbetAcik) prefs.putBool("sohbet", true);
+          if (!gHmmAcik) prefs.putBool("hmm", true);
+          if (gKonusmaYazi) prefs.putBool("yazi", false);
+          gSes = 85;
+          gUykuSn = 60;
+          gSohbetAcik = true;
+          gHmmAcik = true;
+          gKonusmaYazi = false;
+          gForceOffline = false;
+          char id[9];
+          oturumUret(id);
+          oturumYaz(id);
+          sayacTemizle();
+          zamanHdrGuncelle(now);
+          ozel = OY_YOK;
+          modOverlay = false;
+          modTekBas = 0;
+          remindOn = false;
+          otoZaman = 0;
+          otoSayac = 0;
+          lastInteractMs = now;
+          stateEnterMs = now;
+          gNabizIste = millis() + NABIZ_ERKEN_MS;
+          logStateTransition(ST_IDLE, gLastM, gLastE);
+          Serial.printf("[Demo] Wi-Fi=%s Kopru=%s OpenAI=%s Amfi=%s Mik=%s OLED=%s\r\n",
+                        WiFi.status() == WL_CONNECTED ? "ok" : "yok",
+                        gBridgeOk ? "ok" : "yok", gBridgeOpenai ? "ok" : "yok",
+                        gAmpOk ? "ok" : "yok", gMicOk ? "ok" : "yok", gOledOk ? "ok" : "yok");
         } else if (strcmp(line, "/unut") == 0) {
           char id[9];
           oturumUret(id);
