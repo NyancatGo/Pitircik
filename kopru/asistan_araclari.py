@@ -166,6 +166,11 @@ ARAC_SEMALARI = [
           "Robottaki sayaçları iptal eder.",
           {"hedef": {"type": "string", "enum": ["hepsi", "pomodoro", "zamanlayici", "hatirlatma"],
                      "description": "İptal edilecek tür. hepsi = tamamı."}}),
+    _sema("sayac_ekrani",
+          "Çalışan sayacın kalan süresini robotun OLED ekranında açar veya gizler. Kullanıcı ekranı isterse çağır.",
+          {"mod": {"type": "string", "enum": ["sureli", "tam_ekran", "gizle"],
+                   "description": "sureli: belirtilen süre göster. tam_ekran: kullanıcı gizleyene veya sayaçlar bitene kadar göster. gizle: ekranı kapat, sayacı çalışır bırak."},
+           "sure_sn": _tam_veya_yok("sureli için gösterim süresi saniye cinsinden, belirtilmezse null (10 saniye). Diğer modlarda null.")}),
     _sema("yapilacak_ekle", "Yapılacaklar listesine madde ekler. Liste laptopta durur.",
           {"madde": _yazi("Eklenecek madde.")}),
     _sema("yapilacaklari_listele", "Yapılacaklar listesini numaralı döner.", {}),
@@ -604,6 +609,24 @@ def _sayac_iptal(arg, _baglam):
     if hedef not in ("hepsi", "pomodoro", "zamanlayici", "hatirlatma"):
         return _hata("Hedef hepsi, pomodoro, zamanlayici veya hatirlatma olmalı.")
     return {"tamam": True, "hedef": hedef}, [{"tur": "iptal", "hedef": hedef}]
+
+
+def _sayac_ekrani(arg, baglam):
+    if not baglam.get("sayac_ekrani_destekli"):
+        return _hata("Sayaç ekranı için robot yazılımı güncellenmeli.")
+    mod = arg.get("mod")
+    if mod not in ("sureli", "tam_ekran", "gizle"):
+        return _hata("Ekran modu geçersiz.")
+    if mod != "gizle" and not _sayaclar(baglam):
+        return _hata("Ekranda gösterilecek çalışan bir sayaç yok.")
+    eylem = {"tur": "sayac_ekrani", "mod": mod}
+    if mod == "sureli":
+        sure = arg.get("sure_sn")
+        sn, hata = _tam_sayi(10 if sure is None else sure, 1, 7 * 24 * 60 * 60, "Gösterim süresi")
+        if hata:
+            return _hata(hata)
+        eylem["sn"] = sn
+    return {"tamam": True, **eylem}, [eylem]
 
 
 # --------------------------------------------------------------------------
@@ -1307,6 +1330,7 @@ _ARAC_FN = {
     "pomodoro_baslat": _pomodoro_baslat,
     "hatirlatici_kur": _hatirlatici_kur,
     "sayac_iptal": _sayac_iptal,
+    "sayac_ekrani": _sayac_ekrani,
     "yapilacak_ekle": _yapilacak_ekle,
     "yapilacaklari_listele": _yapilacaklari_listele,
     "yapilacak_tamamla": _yapilacak_tamamla,

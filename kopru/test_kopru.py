@@ -1211,7 +1211,7 @@ def arac_testleri(c, gecici):
         adlar = [t["function"]["name"] for t in A.ARAC_SEMALARI]
         kontrol("araç şeması adları ve strict",
                 adlar == ["hava_durumu", "zamanlayici_kur", "pomodoro_baslat", "hatirlatici_kur",
-                          "sayac_iptal", "yapilacak_ekle", "yapilacaklari_listele", "yapilacak_tamamla",
+                          "sayac_iptal", "sayac_ekrani", "yapilacak_ekle", "yapilacaklari_listele", "yapilacak_tamamla",
                           "yapilacaklari_temizle", "vikipedi_ara", "haber_ara", "hesapla", "birim_cevir",
                           "zar_at", "yazi_tura", "tas_kagit_makas",
                           "tarih_hesapla", "doviz_kuru", "dunya_saati", "gunun_ozeti"]
@@ -1469,6 +1469,47 @@ def arac_testleri(c, gecici):
                 r2.status_code == 200 and roller == ["system", "user", "assistant", "user"]
                 and mes[1]["content"] == "Sayaclari kur" and mes[3]["content"] == "Devam eder misin"
                 and asistan.get("cevap") == "Kurulum tamam." and "tool" not in roller)
+
+        ekran_baslik = {"X-Sayac-Ekrani": "1", "X-Zamanlayici": "Z=120"}
+        s = hazir(PlanliSahte([("arac", [("sayac_ekrani", {"mod": "sureli", "sure_sn": 20})])]))
+        s.transcript = "Sayacı 20 saniye ekranda göster."
+        pcm = (np.sin(np.arange(16000) / 16000 * 2 * np.pi * 300) * 8000).astype("<i2").tobytes()
+        r = c.post("/ask", data=pcm, content_type="application/octet-stream", headers=ekran_baslik)
+        j = r.get_json() or {}
+        kontrol("sesli komut OLED'i 20 saniye açar", r.status_code == 200
+                and j.get("duyulan") == s.transcript
+                and j.get("eylemler") == [{"tur": "sayac_ekrani", "mod": "sureli", "sn": 20}])
+
+        hazir(PlanliSahte([("arac", [
+            ("zamanlayici_kur", {"dakika": 5, "etiket": "çay"}),
+            ("sayac_ekrani", {"mod": "tam_ekran", "sure_sn": None}),
+        ])]))
+        r = c.post("/ask_text", json={"soru": "Beş dakikalık sayaç kur ve tam ekranda kalsın."},
+                   headers={"X-Sayac-Ekrani": "1"})
+        eylemler = (r.get_json() or {}).get("eylemler", [])
+        kontrol("yeni sayaçla aynı istekte tam ekran", r.status_code == 200
+                and len(eylemler) == 2 and eylemler[0].get("sn") == 300
+                and eylemler[1] == {"tur": "sayac_ekrani", "mod": "tam_ekran"})
+
+        hazir(PlanliSahte([("arac", [("sayac_ekrani", {"mod": "gizle", "sure_sn": None})])]))
+        r = c.post("/ask_text", json={"soru": "Sayacı gizle."}, headers=ekran_baslik)
+        kontrol("gizle yalnız ekran eylemi üretir", r.status_code == 200
+                and (r.get_json() or {}).get("eylemler") == [{"tur": "sayac_ekrani", "mod": "gizle"}])
+
+        for aciklama, baslik, hata in (
+            ("çalışan sayaç yokken OLED açılmaz", {"X-Sayac-Ekrani": "1"}, "çalışan bir sayaç yok"),
+            ("eski firmware'e OLED eylemi gönderilmez", {"X-Zamanlayici": "Z=120"}, "yazılımı güncellenmeli"),
+        ):
+            s = hazir(PlanliSahte([("arac", [("sayac_ekrani", {"mod": "sureli", "sure_sn": None})])]))
+            r = c.post("/ask_text", json={"soru": "Sayacı göster."}, headers=baslik)
+            kontrol(aciklama, r.status_code == 200 and (r.get_json() or {}).get("eylemler") == []
+                    and any(hata in m["content"] for m in son_kw(s)["messages"] if m["role"] == "tool"))
+
+        ekran_baglam = {"sayac_ekrani_destekli": True, "sayaclar": [{"tur": "zamanlayici"}]}
+        _, e = A.arac_calistir("sayac_ekrani", {"mod": "sureli", "sure_sn": None}, ekran_baglam)
+        kontrol("varsayılan gösterim 10 saniye", e == [{"tur": "sayac_ekrani", "mod": "sureli", "sn": 10}])
+        hata, e = A.arac_calistir("sayac_ekrani", {"mod": "sureli", "sure_sn": -1}, ekran_baglam)
+        kontrol("geçersiz gösterim süresi reddedilir", "hata" in hata and e == [])
 
         ayarlar.ARAC_TUR_MAX = 2
         s = hazir(SonsuzArac())
