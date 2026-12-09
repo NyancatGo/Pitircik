@@ -3056,6 +3056,29 @@ def uygulama_uzun_istek_testleri():
             U._gecmis.clear()
 
 
+def sabit_ses_onbellek_testleri():
+    print("\n== sabit robot sesleri ==")
+    metin = K.asistan_araclari.POMODORO_METINLERI["mola"][0]
+    sahte = SahteOpenAI()
+    ilk = K._openai_tts_16k(sahte, metin)
+    yalniz_ilk = ilk.copy()
+    ilk[:] = 0
+    tekrar = K._openai_tts_16k(sahte, metin)
+    kontrol("tekrarlanan Pomodoro anonsu bir kez üretilir ve ses kopyası bağımsız",
+            np.array_equal(tekrar, yalniz_ilk) and len(sahte.cagrilar) == 1)
+    K._openai_tts_16k(sahte, metin, "Sevinçli söyle.")
+    with patch.object(ayarlar, "TTS_HIZ", ayarlar.TTS_HIZ + 0.05):
+        K._openai_tts_16k(sahte, metin)
+    kontrol("farklı ton veya hız ayrı sentezlenir", len(sahte.cagrilar) == 3)
+    K._openai_tts_16k(sahte, "Kullanıcının özel hatırlatması.")
+    K._openai_tts_16k(sahte, "Kullanıcının özel hatırlatması.")
+    kontrol("kullanıcı metni sabit anons önbelleğine yazılmaz", len(sahte.cagrilar) == 5)
+    yeni = SahteOpenAI()
+    K._openai_tts_16k(yeni, metin)
+    kontrol("yeni ses istemcisi önceki istemcinin kaydını kullanmaz", len(yeni.cagrilar) == 1)
+    K._tts_sabit_sesler.clear()
+
+
 def token_onbellek_testleri(c, gecici):
     """Token ve önbellek ölçümü + önek kararlılığı testleri."""
     print("\n== Token ve önbellek ölçümü ==")
@@ -3188,6 +3211,7 @@ if __name__ == "__main__":
     uygulama_testleri()
     uygulama_teslim_testleri()
     uygulama_uzun_istek_testleri()
+    sabit_ses_onbellek_testleri()
     gecen = sum(1 for _, ok in SONUCLAR if ok)
     print(f"\nSONUC: {gecen}/{len(SONUCLAR)} PASS")
     for ad, ok in SONUCLAR:
