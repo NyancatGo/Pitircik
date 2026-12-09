@@ -101,7 +101,7 @@
 #define TALK_SAFETY_MS     45000UL
 #define WIFI_RETRY_MS      30000UL
 #define NABIZ_MS           1000UL          // komut en geç ~1 sn'de alınsın
-#define NABIZ_YAVAS_MS     10000UL          // yalniz Wi-Fi yokken veya zorunlu cevrimdisi
+#define NABIZ_YAVAS_MS     10000UL          // Wi-Fi yokken
 #define NABIZ_ERKEN_MS     300UL
 #define QUZAK_LEN          6
 #define ALKIS_EFENDIM_MS   650UL
@@ -920,12 +920,16 @@ static void applyFaceForState(PitircikState st, float valM, float valE) {
   }
 }
 
+static void erkenNabizIste() {
+  const uint32_t istek = millis() + NABIZ_ERKEN_MS;
+  gNabizIste = istek == 0 ? 1 : istek;
+}
+
 static void logStateTransition(PitircikState nextSt, float valM, float valE) {
   PitircikState oncekiSt = gState;
   if (nextSt == ST_SLEEPY && gState != ST_SLEEPY) gUykuBasMs = millis();
   gState = nextSt;
-  gNabizIste = millis() + NABIZ_ERKEN_MS;
-  if (gNabizIste == 0) gNabizIste = 1;
+  erkenNabizIste();
   Serial.printf("[%7lu ms] Durum -> %s\r\n", (unsigned long)millis(), stateName(nextSt));
   if (gOledOk) {
     applyFaceForState(nextSt, valM, valE);
@@ -1885,6 +1889,7 @@ static void teslimOnayla(uint64_t id, bool uygulandi) {
   portENTER_CRITICAL(&gTeslimMux);
   gTeslimOnayi = {id, uygulandi};
   portEXIT_CRITICAL(&gTeslimMux);
+  erkenNabizIste();
 }
 
 // Net gorevi bostayken durum bildirir ve uygulama komutlarini alir. OpenAI cagrisi yoktur.
@@ -2733,11 +2738,12 @@ static void netTask(void *pv) {
     uint32_t simdi = millis();
     uint32_t istek = gNabizIste;
     bool erken = istek != 0 && (int32_t)(simdi - istek) >= 0;
-    if (erken) gNabizIste = 0;
-    // Wi-Fi varken kopru kontrolu normal aralikta surer. Ikinci alkisi HTTP ile bolme.
-    uint32_t aralik = (!conn || gForceOffline) ? NABIZ_YAVAS_MS : NABIZ_MS;
+    // Yerel kumanda, yapay zeka cevrimdisi modundayken de normal aralikta calisir.
+    // Ikinci alkisi HTTP ile bolme.
+    uint32_t aralik = conn ? NABIZ_MS : NABIZ_YAVAS_MS;
     bool alkisBekliyor = gAlkisAktif && alkisIkinciBekliyor(gAlkis, simdi);
     if (!agIsi && !alkisBekliyor && (erken || (uint32_t)(simdi - sonNabiz) >= aralik)) {
+      if (erken) gNabizIste = 0;
       robotNabiz();
       sonNabiz = millis();
     }
@@ -4220,7 +4226,6 @@ static void uiTask(void *pv) {
           otoSayac = 0;
           lastInteractMs = now;
           stateEnterMs = now;
-          gNabizIste = millis() + NABIZ_ERKEN_MS;
           logStateTransition(ST_IDLE, gLastM, gLastE);
           Serial.printf("[Demo] Wi-Fi=%s Kopru=%s OpenAI=%s Amfi=%s Mik=%s OLED=%s\r\n",
                         WiFi.status() == WL_CONNECTED ? "ok" : "yok",

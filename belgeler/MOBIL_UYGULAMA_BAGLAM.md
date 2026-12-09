@@ -289,9 +289,9 @@ Neden böyle:
     "rssi": -33, "ip": "192.168.137.86", "uptime_sn": 85, "heap": 201256, "surum": "2.0"}
    ```
    Başlık: `X-Oturum` (köprü bunu yalnız aynı robotu tanımak için kullanır, loglamaz).
-   Bağlantı zaman aşımı kısa (700 ms bağlantı, 800 ms okuma). Wi-Fi bağlı değilse ya da
-   `/cevrimdisi` açıksa nabız aralığı 10 sn'ye çıkar. Durum değişince (UI yeni bir duruma geçince) bir sonraki nabız
-   beklemeden (en erken 300 ms sonra) gönderilebilir — kullanıcı uygulamada "Düşünüyor…"u hemen görsün.
+   Bağlantı zaman aşımı kısa (700 ms bağlantı, 800 ms okuma). Wi-Fi bağlı değilse kontrol aralığı 10 saniyedir.
+   `/cevrimdisi` modunda yerel kumanda normal nabız aralığında çalışır. Durum değişince veya komut onayı
+   oluşunca en erken 300 ms sonra yeni nabız gönderilebilir.
 2. **Nabız cevabı**: Robot açılışta ürettiği `teslim_baslangic` değerini her nabızda gönderir. Köprü cevabındaki
    `teslim` nesnesi bir `id` ve tek bir `komut` veya `eylem` taşır. Robot aynı kimliği bir kez kuyruğa alır.
    UI işlemi uyguladıktan veya reddettikten sonra nabızda `teslim_onay` ve `teslim_uygulandi` gönderir.
