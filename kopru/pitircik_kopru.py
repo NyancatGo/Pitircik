@@ -286,18 +286,44 @@ def _tts_talimat(ton_ipucu: str = "") -> str:
     return f"{ayarlar.TTS_TALIMAT.rstrip()} {ek}"
 
 
+# Yalnız sabit robot replikleri. Kullanıcının metni ve serbest asistan cevapları tutulmaz.
+_TTS_SABIT_METINLER = frozenset(
+    cumle for secenekler in asistan_araclari.POMODORO_METINLERI.values() for cumle in secenekler
+) | frozenset(asistan_araclari.zamanlayici_metin_secenekleri("")) | {ayarlar.SESSIZ_CEVAP}
+_TTS_SABIT_MAX_OGE = 24
+_TTS_SABIT_MAX_BAYT = 192_000
+_tts_sabit_kilit = threading.Lock()
+_tts_sabit_sesler = OrderedDict()
+
+
 def _openai_tts_16k(client, cumle: str, ton_ipucu: str = "") -> np.ndarray:
     """Tek cümle OpenAI TTS -> 16 kHz int16 (henüz işlenmemiş). Zaman aşımı/bağlantı hatasında bir kez daha dener.
     ton_ipucu boşsa talimat değişmez; doluysa TTS_TALIMAT sonuna eklenir. Model, ses ve hız aynı kalır."""
     talimat = _tts_talimat(ton_ipucu)
+    model, ses, hiz = ayarlar.TTS_MODEL, ayarlar.TTS_SES, ayarlar.TTS_HIZ
+    anahtar = (id(client), model, ses, hiz, talimat, cumle) if cumle in _TTS_SABIT_METINLER else None
+    if anahtar is not None:
+        with _tts_sabit_kilit:
+            kayit = _tts_sabit_sesler.get(anahtar)
+            if kayit is not None:
+                _tts_sabit_sesler.move_to_end(anahtar)
+                return kayit[1].copy()
     for deneme in range(2):
         try:
             r = client.audio.speech.create(
-                model=ayarlar.TTS_MODEL, voice=ayarlar.TTS_SES, input=cumle,
-                instructions=talimat, speed=ayarlar.TTS_HIZ, response_format="pcm",
+                model=model, voice=ses, input=cumle,
+                instructions=talimat, speed=hiz, response_format="pcm",
                 timeout=ayarlar.TTS_ZAMAN_ASIMI)
             ham = r.content if hasattr(r, "content") else r.read()
-            return resample_24k_to_16k(ham)
+            pcm = resample_24k_to_16k(ham)
+            if anahtar is not None and 0 < pcm.nbytes <= _TTS_SABIT_MAX_BAYT:
+                with _tts_sabit_kilit:
+                    # İstemci referansı, kimliğin başka bir istemci için yeniden kullanılmasını önler.
+                    _tts_sabit_sesler[anahtar] = (client, pcm.copy())
+                    _tts_sabit_sesler.move_to_end(anahtar)
+                    if len(_tts_sabit_sesler) > _TTS_SABIT_MAX_OGE:
+                        _tts_sabit_sesler.popitem(last=False)
+            return pcm
         except Exception as e:  # noqa: BLE001
             if deneme == 0 and _gecici_hata(e):
                 log(f"  [TTS] {type(e).__name__} -> bir kez daha deneniyor")
