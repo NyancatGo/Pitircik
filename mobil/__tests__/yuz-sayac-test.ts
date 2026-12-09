@@ -1,4 +1,4 @@
-import { yuzModeli } from '@/src/components/yuzModel';
+import { boslukYuzu, yuzModeli } from '@/src/components/yuzModel';
 import { sayaclariAyristir } from '@/src/veri/sayaclar';
 import { sayacKalanSaniye, sayacYazisi, ornekDurum } from '@/src/veri/ornek';
 import { ROBOT_DURUMLARI } from '@/src/types/robot';
@@ -25,19 +25,37 @@ test('sayaç geri sayımı sıfırın altına inmez', () => {
   expect(sayacYazisi(754)).toBe('12:34');
 });
 
-test('tüm robot durumları yüz modeline eşlenir', () => {
-  for (const durum of ROBOT_DURUMLARI) {
-    const model = yuzModeli(durum, true);
-    expect(model.stil).toBe(durum.toLowerCase());
-  }
+test('tüm robot durumları kendi yüz modeline eşlenir', () => {
+  const modeller = ROBOT_DURUMLARI.map((durum) => yuzModeli(durum, true));
+  modeller.forEach((model, n) => {
+    expect(model.stil).toBe(ROBOT_DURUMLARI[n].toLowerCase());
+  });
+  const imzalar = new Set(modeller.map((model) => JSON.stringify(model)));
+  expect(imzalar.size).toBe(ROBOT_DURUMLARI.length);
 });
 
-test('özel yüzler ve çevrimdışı durum', () => {
+test('konuşma ağzı açar, ulaşılamayan robot çevrimdışı yüze düşer', () => {
   expect(yuzModeli('HAPPY', true).mutluYay).toBe(true);
   expect(yuzModeli('DIZZY', true).spiral).toBe(true);
   expect(yuzModeli('SLEEPY', true).uyku).toBe(true);
-  expect(yuzModeli('TALKING', true).stil).toBe('talking');
+  const konusma = yuzModeli('TALKING', true);
+  expect(konusma.stil).toBe('talking');
+  expect(konusma.konusuyor).toBe(true);
+  for (const durum of ROBOT_DURUMLARI) {
+    if (durum !== 'TALKING') expect(yuzModeli(durum, true).konusuyor).toBe(false);
+    const kapali = yuzModeli(durum, false);
+    expect(kapali.stil).toBe('offline');
+    expect(kapali.konusuyor).toBe(false);
+  }
   expect(yuzModeli(undefined, false).stil).toBe('offline');
+});
+
+test('boşta yüz robotun mutluluk eşiğiyle aynı', () => {
+  expect(boslukYuzu(80, 70)?.stil).toBe('happy');
+  expect(boslukYuzu(20, 80)?.stil).toBe('sad');
+  expect(boslukYuzu(50, 20)?.stil).toBe('sad');
+  expect(boslukYuzu(50, 80)).toBeNull();
+  expect(yuzModeli('IDLE', true).stil).toBe('idle');
 });
 
 test('örnek veri bütün yüzleri dolaşır', () => {

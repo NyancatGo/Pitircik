@@ -1,0 +1,164 @@
+import { ApiHatasi, PitircikApi, hataYazisi } from '@/src/api/istemci';
+import { NABIZ_ARALIK_MS, anlikSec, durumSec, nabizAdimi, nabizIstegiAcik, yuzDilimi } from '@/src/baglanti/nabiz';
+import { yuzModeli } from '@/src/components/yuzModel';
+import type { DurumCevabi, RobotDurumu } from '@/src/types/robot';
+
+afterEach(() => {
+  jest.restoreAllMocks();
+});
+
+function yuk(durum: RobotDurumu, cevrimici = true, ekstra: Partial<DurumCevabi['robot']> = {}): DurumCevabi {
+  return {
+    robot: {
+      cevrimici,
+      son_gorulme_sn: 1,
+      durum,
+      m: 40,
+      e: 70,
+      sicaklik: 21,
+      ses: 85,
+      sayaclar: [{ tur: 'zamanlayici', kalan_sn: 30 }],
+      ...ekstra,
+    },
+    kopru: { surum: '1', openai: true, gunluk_istek: 2, gunluk_sinir: 300 },
+    sohbet_surum: 4,
+  };
+}
+
+const acik = { eslestirilmis: true, onPlan: true, ornekMod: false };
+
+test('durum isteği yalnız eşleşmiş, ön plan ve örnek olmayan oturumda açılır', () => {
+  expect(NABIZ_ARALIK_MS).toBeGreaterThanOrEqual(800);
+  expect(NABIZ_ARALIK_MS).toBeLessThanOrEqual(1500);
+  expect(nabizIstegiAcik(acik)).toBe(true);
+  expect(nabizIstegiAcik({ ...acik, eslestirilmis: false })).toBe(false);
+  expect(nabizIstegiAcik({ ...acik, onPlan: false })).toBe(false);
+  expect(nabizIstegiAcik({ ...acik, ornekMod: true })).toBe(false);
+});
+
+test('aynı yüz dilimi kalır, halkalar ve ayarlar yeni duruma yazılır', async () => {
+  const ilk = yuk('IDLE', true, { sohbet: true, hmm: true, yazi: false, hareket: true, cevrimdisi: false, uyku_sn: 60 });
+  const yuz = yuzDilimi('IDLE', true);
+  const ikinci = yuk('IDLE', true, {
+    m: 90, e: 10, sicaklik: 35, heap: 10, uptime_sn: 50,
+    sohbet: false, hmm: false, yazi: true, hareket: false, cevrimdisi: true, uyku_sn: 120,
+  });
+  ikinci.kopru = { ...ikinci.kopru, gunluk_istek: 11, gunluk_sinir: 200, openai: false };
+  expect(anlikSec(yuz, yuzDilimi('IDLE', true))).toBe(yuz);
+  expect(durumSec(ilk, ikinci)).toBe(ikinci);
+
+  const yalnizYigin = yuk('IDLE', true, { sohbet: true, hmm: true, yazi: false, hareket: true, cevrimdisi: false, uyku_sn: 60, heap: 99 });
+  expect(durumSec(ilk, yalnizYigin)).toBe(ilk);
+  expect(anlikSec(yuz, yuzDilimi('HAPPY', true)).durum).toBe('HAPPY');
+
+  const getir = jest.fn(async () => ikinci);
+  const adim = await nabizAdimi({ durum: ilk, yuz }, acik, getir);
+  expect(adim.istendi).toBe(true);
+  expect(adim.hata).toBeNull();
+  expect(adim.durum).toBe(ikinci);
+  expect(adim.durum?.robot.m).toBe(90);
+  expect(adim.durum?.robot.e).toBe(10);
+  expect(adim.durum?.robot.sicaklik).toBe(35);
+  expect(adim.durum?.robot.sohbet).toBe(false);
+  expect(adim.durum?.robot.hmm).toBe(false);
+  expect(adim.durum?.robot.yazi).toBe(true);
+  expect(adim.durum?.robot.hareket).toBe(false);
+  expect(adim.durum?.robot.cevrimdisi).toBe(true);
+  expect(adim.durum?.robot.uyku_sn).toBe(120);
+  expect(adim.durum?.kopru.gunluk_istek).toBe(11);
+  expect(adim.durum?.kopru.gunluk_sinir).toBe(200);
+  expect(adim.yuz).toBe(yuz);
+  expect(yuzModeli(adim.yuz?.durum, Boolean(adim.yuz?.cevrimici)).stil).toBe('idle');
+});
+
+test('zaman aşımı ve ulaşılamayan köprü Türkçe hatadır, sonraki durum yüzü geri getirir', async () => {
+  const idle = yuk('IDLE');
+  const bellek = { durum: idle, yuz: yuzDilimi('IDLE', true) };
+  const getir = jest.fn();
+  getir.mockRejectedValueOnce(new ApiHatasi('zaman_asimi', 'ham'));
+  const zaman = await nabizAdimi(bellek, acik, getir);
+  expect(zaman.istendi).toBe(true);
+  expect(zaman.hata).toBe(hataYazisi(new ApiHatasi('zaman_asimi', '')));
+  expect(yuzModeli(zaman.yuz?.durum, Boolean(zaman.yuz?.cevrimici)).stil).toBe('offline');
+  expect(zaman.durum?.robot.cevrimici).toBe(false);
+  expect(zaman.durum?.kopru.surum).toBe(idle.kopru.surum);
+
+  getir.mockRejectedValueOnce(new ApiHatasi('baglanti', 'ham'));
+  const kopru = await nabizAdimi({ durum: zaman.durum, yuz: zaman.yuz }, acik, getir);
+  expect(kopru.hata).toBe('Köprüye ulaşılamadı.');
+  expect(kopru.durum).toBe(zaman.durum);
+  expect(kopru.yuz).toBe(zaman.yuz);
+
+  getir.mockRejectedValueOnce(new ApiHatasi('mesgul', 'ham'));
+  const mesgul = await nabizAdimi(bellek, acik, getir);
+  expect(mesgul.hata).toBe('Pıtırcık şu an meşgul. Biraz bekle.');
+  expect(mesgul.durum).toBe(idle);
+  expect(mesgul.yuz).toBe(bellek.yuz);
+
+  getir.mockRejectedValueOnce(new ApiHatasi('cevrimdisi', 'ham'));
+  const kapali = await nabizAdimi(bellek, acik, getir);
+  expect(kapali.hata).toBe('Pıtırcık çevrimdışı.');
+  expect(yuzModeli(kapali.yuz?.durum, Boolean(kapali.yuz?.cevrimici)).konusuyor).toBe(false);
+
+  const konusma = yuk('TALKING');
+  getir.mockResolvedValueOnce(konusma);
+  const geri = await nabizAdimi({ durum: kapali.durum, yuz: kapali.yuz }, acik, getir);
+  expect(geri.hata).toBeNull();
+  expect(geri.durum).toBe(konusma);
+  expect(yuzModeli(geri.yuz?.durum, Boolean(geri.yuz?.cevrimici)).konusuyor).toBe(true);
+  expect(yuzModeli(geri.yuz?.durum, Boolean(geri.yuz?.cevrimici)).stil).toBe('talking');
+
+  getir.mockResolvedValueOnce(yuk('SAD', false));
+  const bildirilen = await nabizAdimi({ durum: geri.durum, yuz: geri.yuz }, acik, getir);
+  expect(bildirilen.hata).toBe('Pıtırcık çevrimdışı.');
+  expect(yuzModeli(bildirilen.yuz?.durum, Boolean(bildirilen.yuz?.cevrimici)).stil).toBe('offline');
+  const dinleme = yuk('LISTENING');
+  getir.mockResolvedValueOnce(dinleme);
+  const toparlandi = await nabizAdimi({ durum: bildirilen.durum, yuz: bildirilen.yuz }, acik, getir);
+  expect(toparlandi.hata).toBeNull();
+  expect(toparlandi.durum).toBe(dinleme);
+  expect(yuzModeli(toparlandi.yuz?.durum, Boolean(toparlandi.yuz?.cevrimici)).stil).toBe('listening');
+});
+
+test('ilk zaman aşımı ve kopuk köprü sahte bağlantı üretmez', async () => {
+  for (const tur of ['zaman_asimi', 'baglanti'] as const) {
+    const getir = jest.fn().mockRejectedValue(new ApiHatasi(tur, 'ham'));
+    const sonuc = await nabizAdimi({ durum: null, yuz: null }, acik, getir);
+    expect(sonuc.durum).toBeNull();
+    expect(sonuc.yuz?.cevrimici).toBe(false);
+    expect(yuzModeli(sonuc.yuz?.durum, false).stil).toBe('offline');
+    expect(sonuc.hata).toBe(hataYazisi(new ApiHatasi(tur, '')));
+  }
+});
+
+test('arka plan ve örnek mod canlı durum isteği yapmaz', async () => {
+  const getir = jest.fn().mockRejectedValue(new Error('cagrilmadi'));
+  const onceki = { durum: yuk('SLEEPY'), yuz: yuzDilimi('SLEEPY', true) };
+  const arka = await nabizAdimi(onceki, { ...acik, onPlan: false }, getir);
+  const ornek = await nabizAdimi(onceki, { ...acik, ornekMod: true }, getir);
+  const eksik = await nabizAdimi(onceki, { ...acik, eslestirilmis: false }, getir);
+  expect(getir).not.toHaveBeenCalled();
+  expect(arka.durum).toBe(onceki.durum);
+  expect(arka.yuz).toBe(onceki.yuz);
+  expect(ornek.istendi).toBe(false);
+  expect(eksik.istendi).toBe(false);
+});
+
+test('sor, söyle, ses, sayaç ve yapılacak mevcut köprü uçlarını kullanır', async () => {
+  const al = jest.spyOn(globalThis, 'fetch').mockImplementation(async () => (
+    new Response(JSON.stringify({ ok: true, maddeler: [], sayi: 1 }), { status: 200 })
+  ));
+  const api = new PitircikApi({ adres: 'http://127.0.0.1:9', anahtar: 'x' });
+  await api.sor('merhaba');
+  await api.soyle('merhaba');
+  await api.komut('ses', { deger: 85 });
+  await api.sayac({ tur: 'zamanlayici', dakika: 1 });
+  await api.yapilacakEkle('su');
+  expect(al.mock.calls.map((cagri) => String(cagri[0]))).toEqual([
+    'http://127.0.0.1:9/uygulama/sor',
+    'http://127.0.0.1:9/uygulama/soyle',
+    'http://127.0.0.1:9/uygulama/komut',
+    'http://127.0.0.1:9/uygulama/sayac',
+    'http://127.0.0.1:9/uygulama/yapilacaklar',
+  ]);
+});

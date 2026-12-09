@@ -659,8 +659,62 @@ def _arac_parametre_reddi(metin: str) -> bool:
     return ("tools" in s) or ("tool_choice" in s)
 
 
+def _usage_oku(resp):
+    """OpenAI yanıtındaki usage bilgisini normalize eder; yoksa None."""
+    usage = getattr(resp, "usage", None)
+    if usage is None and isinstance(resp, dict):
+        usage = resp.get("usage")
+    if usage is None:
+        return None
+
+    def _al(obj, *adlar):
+        for ad in adlar:
+            val = obj.get(ad) if isinstance(obj, dict) else getattr(obj, ad, None)
+            if val is not None:
+                return val
+        return None
+
+    g_ham = _al(usage, "prompt_tokens", "input_tokens")
+    c_ham = _al(usage, "completion_tokens", "output_tokens")
+    if g_ham is None and c_ham is None:
+        return None
+    try:
+        girdi = max(0, int(g_ham or 0))
+        cikti = max(0, int(c_ham or 0))
+    except (TypeError, ValueError):
+        return None
+
+    detay = _al(usage, "prompt_tokens_details", "input_tokens_details")
+    onb_ham = _al(detay, "cached_tokens") if detay is not None else 0
+    try:
+        onbellek = max(0, int(onb_ham or 0))
+    except (TypeError, ValueError):
+        onbellek = 0
+    if girdi > 0:
+        onbellek = min(onbellek, girdi)
+    return {"girdi": girdi, "onbellek": onbellek, "cikti": cikti}
+
+
+def _token_ekle(toplam, yeni):
+    """Birden fazla LLM turunun token sayaçlarını toplar."""
+    if not isinstance(yeni, dict):
+        return toplam
+    if not isinstance(toplam, dict):
+        g = int(yeni.get("girdi", 0))
+        onb = int(yeni.get("onbellek", 0))
+        c = int(yeni.get("cikti", 0))
+        cagri = 1
+    else:
+        g = int(toplam.get("girdi", 0)) + int(yeni.get("girdi", 0))
+        onb = int(toplam.get("onbellek", 0)) + int(yeni.get("onbellek", 0))
+        c = int(toplam.get("cikti", 0)) + int(yeni.get("cikti", 0))
+        cagri = int(toplam.get("cagri", 0)) + 1
+    yuzde = round(100.0 * onb / g, 1) if g > 0 else 0.0
+    return {"girdi": g, "onbellek": onb, "cikti": c, "cagri": cagri, "onbellek_yuzde": yuzde}
+
+
 def _llm_mesaj_iste(client, model, mesajlar, sec, arac_gonder):
-    """(mesaj, durum, hata). durum: tamam | yok | birak.
+    """(mesaj, durum, hata, usage). durum: tamam | yok | birak.
     Araç reddi yalnızca bu istekte: önbelleğe yazılmaz. tools varken yedek istek açılmaz."""
     son = None
     esik = 0.0 if arac_gonder else float(ayarlar.LLM_YEDEK_SN)
@@ -671,8 +725,9 @@ def _llm_mesaj_iste(client, model, mesajlar, sec, arac_gonder):
                 lambda k=istek: client.chat.completions.create(**k),
                 esik, "LLM")
             mesaj = r.choices[0].message
+            usage = _usage_oku(r)
             _llm_secenek_onbellek[model] = {k: v for k, v in sec.items() if k != "arac"}
-            return mesaj, "tamam", None
+            return mesaj, "tamam", None, usage
         except Exception as ex:  # noqa: BLE001
             son = ex
             karar = _llm_uyar(ex, sec, "tools" in istek)
@@ -681,11 +736,11 @@ def _llm_mesaj_iste(client, model, mesajlar, sec, arac_gonder):
             if karar == "yok":
                 log(f"  [LLM] {model} bulunamadi -> siradaki model")
                 _sona_at(_llm_modeller, model)
-                return None, "yok", ex
+                return None, "yok", ex, None
             if karar == "birak":
-                return None, "birak", ex
+                return None, "birak", ex, None
             raise
-    return None, "birak", son if son else RuntimeError("LLM modeli yok")
+    return None, "birak", son if son else RuntimeError("LLM modeli yok"), None
 
 
 def _arac_cagrilarini_al(mesaj):
@@ -937,7 +992,7 @@ def llm_cagri(client, soru: str, m: int, e: int, sicaklik, gecmis=None,
     temel.append({"role": "user", "content": soru})
     son_hata = None
     tavan = max(0, int(ayarlar.ARAC_TUR_MAX))
-    arac_iz = {"kutlama": False, "hava": None}
+    arac_iz = {"kutlama": False, "hava": None, "tokenler": None}
     butce_bas = time.monotonic()
 
     def _yedek(model, eylemler):
@@ -963,7 +1018,9 @@ def llm_cagri(client, soru: str, m: int, e: int, sicaklik, gecmis=None,
             gonder = ((not zorla_aracsiz) and bool(arac_kullan) and bool(sec.get("arac", True))
                       and tur < tavan)
             try:
-                mesaj, durum, hata = _llm_mesaj_iste(client, model, mesajlar, sec, gonder)
+                mesaj, durum, hata, usage = _llm_mesaj_iste(client, model, mesajlar, sec, gonder)
+                if usage is not None:
+                    arac_iz["tokenler"] = _token_ekle(arac_iz["tokenler"], usage)
             except Exception as ex:  # noqa: BLE001
                 son_hata = ex
                 if not arac_calisti:
@@ -1343,9 +1400,13 @@ def _kayit(b: dict, tts_s: float, tts_kaynak: str, ilk_ses=None):
     if ilk_ses is not None:
         sureler["ilk_ses"] = round(ilk_ses, 2)
         ilk = f"ilk ses hazir {ilk_ses:.1f} sn | "
+    tok = b.get("tokenler")
+    tok_ek = ""
+    if isinstance(tok, dict) and (tok.get("girdi", 0) > 0 or tok.get("cikti", 0) > 0):
+        tok_ek = f" | tok {tok['girdi']}({tok['onbellek']} onb %{tok['onbellek_yuzde']:.0f})/{tok['cikti']}"
     log(f"[{datetime.now():%H:%M:%S}] STT {b['stt_s']:.1f} sn | LLM {b['llm_s']:.1f} sn | TTS {tts_s:.1f} sn | "
-        f"{ilk}toplam {toplam:.1f} sn | hafiza {hafiza_tur} | \"{b['duyulan']}\" -> {b['duygu']}")
-    jsonl_yaz({
+        f"{ilk}toplam {toplam:.1f} sn | hafiza {hafiza_tur} | \"{b['duyulan']}\" -> {b['duygu']}{tok_ek}")
+    kayit = {
         "zaman": datetime.now().isoformat(timespec="seconds"),
         "duyulan": b["duyulan"], "cevap": b["cevap"], "duygu": b["duygu"], "ekran": b["ekran"],
         "jest": b.get("jest", "yok"), "devam_dinle": b.get("devam_dinle") is True,
@@ -1353,7 +1414,10 @@ def _kayit(b: dict, tts_s: float, tts_kaynak: str, ilk_ses=None):
         "eylemler": list(b.get("eylemler") or []),
         "sureler": sureler,
         "modeller": {"stt": b["stt_model"], "llm": b["llm_model"], "tts": tts_kaynak},
-    })
+    }
+    if isinstance(tok, dict) and (tok.get("girdi", 0) > 0 or tok.get("cikti", 0) > 0):
+        kayit["tokenler"] = dict(tok)
+    jsonl_yaz(kayit)
 
 
 def _parcali_ses_uret(kayit: SesParcalari, cumleler: list, b: dict):
@@ -1393,7 +1457,7 @@ def _parcali_ses_uret(kayit: SesParcalari, cumleler: list, b: dict):
 
 
 def _ses_cevabi(duyulan, cevap, duygu, ekran, stt_s, llm_s, stt_model, llm_model, t0, parcali,
-                hafiza_tur, eylemler, kutlama=False, jest="yok", devam_dinle=False):
+                hafiza_tur, eylemler, kutlama=False, jest="yok", devam_dinle=False, tokenler=None):
     """TTS + JSON. /ask, /ask_text, /soyle ve /selam aynı gövdeyi kullanır.
     kutlama: bu istekte yapılacaklar maddesi gerçekten düştüyse True.
     jest / devam_dinle eski robotta yok sayılır. Ton, bu cevabın her cümlesine eklenir."""
@@ -1403,7 +1467,8 @@ def _ses_cevabi(duyulan, cevap, duygu, ekran, stt_s, llm_s, stt_model, llm_model
     ton = _ton_ipucu(duygu, jest)
     b = {"duyulan": duyulan, "cevap": cevap, "duygu": duygu, "ekran": ekran, "stt_s": stt_s, "llm_s": llm_s,
          "stt_model": stt_model, "llm_model": llm_model, "t0": t0, "hafiza_tur": hafiza_tur,
-         "eylemler": eylemler, "jest": jest, "devam_dinle": devam_dinle, "ton_ipucu": ton}
+         "eylemler": eylemler, "jest": jest, "devam_dinle": devam_dinle, "ton_ipucu": ton,
+         "tokenler": tokenler}
     govde = {"duyulan": duyulan, "cevap": cevap, "duygu": duygu, "ekran": ekran,
              "jest": jest, "devam_dinle": devam_dinle,
              "eylemler": eylemler, "kutlama": bool(kutlama)}
@@ -1446,6 +1511,7 @@ def isle(duyulan: str, stt_s: float, stt_model, m, e, sic, t0: float, parcali: b
     kutlama = False
     jest = "yok"
     devam_dinle = False
+    tokenler = None
     if _bos_duyulan(duyulan):
         cevap, duygu, ekran = ayarlar.SESSIZ_CEVAP, "saskin", ayarlar.SESSIZ_EKRAN
     else:
@@ -1471,8 +1537,9 @@ def isle(duyulan: str, stt_s: float, stt_model, m, e, sic, t0: float, parcali: b
         if ham_cevap:
             hafiza_ekle(oturum, duyulan, cevap, duygu, ekran, jest, devam_dinle)
         kutlama = bool(arac_iz.get("kutlama")) if isinstance(arac_iz, dict) else False
+        tokenler = arac_iz.get("tokenler") if isinstance(arac_iz, dict) else None
     return _ses_cevabi(duyulan, cevap, duygu, ekran, stt_s, llm_s, stt_model, llm_model,
-                       t0, parcali, hafiza_tur, eylemler, kutlama, jest, devam_dinle)
+                       t0, parcali, hafiza_tur, eylemler, kutlama, jest, devam_dinle, tokenler=tokenler)
 
 
 def _on_kontrol():
@@ -1526,6 +1593,7 @@ def ask():
     on = _on_kontrol()
     if on:
         return on
+    uygulama_api.robot_goruldu()
     m, e, sic, sevilme, sallanma, ilgisizlik = ruh_hali_oku()
     oturum = oturum_oku()
     sayaclar = zamanlayici_oku()
@@ -1556,6 +1624,7 @@ def ask_text():
     on = _on_kontrol()
     if on:
         return on
+    uygulama_api.robot_goruldu()
     m, e, sic, sevilme, sallanma, ilgisizlik = ruh_hali_oku()
     try:
         return isle(soru, 0.0, None, m, e, sic, t0, parcali=_parcali_mi(),
@@ -1604,6 +1673,7 @@ def soyle():
     on = _on_kontrol()
     if on:
         return on
+    uygulama_api.robot_goruldu()
     duygu = _duygu_sec(veri.get("duygu"))
     ekran = ekran_temizle(metin) or ekran_temizle(metin)
     # /soyle: jest yok, devam_dinle false (gövdedeki alan yok sayılır).
@@ -1618,6 +1688,7 @@ def selam():
     on = _on_kontrol()
     if on:
         return on
+    uygulama_api.robot_goruldu()
     m, e, sic, sevilme, sallanma, ilgisizlik = ruh_hali_oku()
     oturum_oku()
     sayaclar = zamanlayici_oku()
@@ -1631,9 +1702,10 @@ def selam():
         cevap = ham or "Merhaba!"
         duygu = _duygu_sec(veri.get("duygu"))
         ekran = ekran_temizle(str(veri.get("ekran", "")) or cevap) or ekran_temizle(cevap)
+        tokenler = _iz.get("tokenler") if isinstance(_iz, dict) else None
         # /selam: modelin jest / devam_dinle değeri yok sayılır.
         return _ses_cevabi("", cevap, duygu, ekran, 0.0, llm_s, None, llm_model, t0, _parcali_mi(), 0, [],
-                           jest="yok", devam_dinle=False)
+                           jest="yok", devam_dinle=False, tokenler=tokenler)
     except Exception as ex:  # noqa: BLE001
         log(f"  [HATA] /selam: {type(ex).__name__}: {guvenli_metin(ex)}")
         return jsonify({"hata": "openai hatasi"}), 503
@@ -1689,6 +1761,7 @@ def audio(kimlik):
     """Eski yol: tüm ses, bir kez indirilince silinir.
     Parçalı yol (?p=n): n. cümle hazır olana kadar bekler; X-Devam üretilen parçaya göre.
     al() zaman aşımı 504 bırakır (kayıt TTL'e kadar durur). Son başarılı parça kaydı siler."""
+    uygulama_api.robot_goruldu()
     p = request.args.get("p")
     with _audio_lock:
         _cache_bak(time.monotonic())

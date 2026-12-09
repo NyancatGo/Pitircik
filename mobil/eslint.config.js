@@ -1,9 +1,7 @@
-const { defineConfig } = require('eslint/config');
+const { defineConfig, globalIgnores } = require('eslint/config');
 const expoConfig = require('eslint-config-expo/flat');
 
 module.exports = defineConfig([
   expoConfig,
-  {
-    ignores: ['dist/*', 'dist-*/*', '.expo/*', 'node_modules/*'],
-  },
+  globalIgnores(['dist/**', 'dist-*/**', '.expo/**', 'node_modules/**']),
 ]);

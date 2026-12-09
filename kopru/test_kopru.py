@@ -1058,6 +1058,7 @@ def offline_testler():
     arac_testleri(c, gecici)
     print("\n== Beyin 2.0 ==")
     beyin2_testleri(c, gecici)
+    token_onbellek_testleri(c, gecici)
     print("\n== sertleştirme ==")
     sertlestirme_testleri(c, gecici)
 
@@ -2866,6 +2867,78 @@ def uygulama_testleri():
         U._gecmis.clear()
         U._son_durum = None
         U._son_gorulme = 0.0
+
+
+def token_onbellek_testleri(c, gecici):
+    """Token ve önbellek ölçümü + önek kararlılığı testleri."""
+    print("\n== Token ve önbellek ölçümü ==")
+    kontrol("_usage_oku None döner", K._usage_oku(SimpleNamespace()) is None and K._usage_oku(None) is None)
+    u_obj = K._usage_oku(SimpleNamespace(
+        usage=SimpleNamespace(prompt_tokens=2000, completion_tokens=50,
+                              prompt_tokens_details=SimpleNamespace(cached_tokens=1536))))
+    kontrol("_usage_oku nesne + cached_tokens", u_obj == {"girdi": 2000, "onbellek": 1536, "cikti": 50})
+    u_dict = K._usage_oku({"usage": {"input_tokens": 1200, "output_tokens": 30,
+                                     "input_tokens_details": {"cached_tokens": 1024}}})
+    kontrol("_usage_oku dict input/output_tokens", u_dict == {"girdi": 1200, "onbellek": 1024, "cikti": 30})
+    u_bos_detay = K._usage_oku(SimpleNamespace(
+        usage=SimpleNamespace(prompt_tokens=500, completion_tokens=20, prompt_tokens_details=None)))
+    kontrol("_usage_oku detay None iken onbellek=0", u_bos_detay == {"girdi": 500, "onbellek": 0, "cikti": 20})
+
+    t1 = K._token_ekle(None, {"girdi": 2000, "onbellek": 1500, "cikti": 40})
+    t2 = K._token_ekle(t1, {"girdi": 2200, "onbellek": 1800, "cikti": 35})
+    kontrol("_token_ekle çoklu tur toplama",
+            t2 == {"girdi": 4200, "onbellek": 3300, "cikti": 75, "cagri": 2, "onbellek_yuzde": 78.6})
+
+    p1 = ayarlar.sistem_talimati_olustur(20, 30, sicaklik=15, gunluk_sohbet=1, gun_dilimi="sabah")
+    p2 = ayarlar.sistem_talimati_olustur(90, 95, sicaklik=32, gunluk_sohbet=12, gun_dilimi="gece")
+    ayirac = "Şu anki durumun"
+    kontrol("sistem_talimati statik önek bağlama göre değişmez",
+            ayirac in p1 and ayirac in p2 and p1.startswith(ayarlar.SISTEM_TALIMATI_SABIT)
+            and p1.split(ayirac, 1)[0] == p2.split(ayirac, 1)[0])
+
+    eski_sayac = ayarlar.SAYAC_DOSYASI
+    eski_kayit = ayarlar.KAYIT_KLASORU
+    eski_client = K._client
+    eski_modeller = list(K._llm_modeller)
+    eski_onbellek = {k: dict(v) for k, v in K._llm_secenek_onbellek.items()}
+
+    class TokenSahte(SahteOpenAI):
+        def _llm(self, **kw):
+            r = super()._llm(**kw)
+            r.usage = SimpleNamespace(
+                prompt_tokens=3000, completion_tokens=45,
+                prompt_tokens_details=SimpleNamespace(cached_tokens=2560))
+            return r
+
+    try:
+        alt = gecici / "token_kayit"
+        alt.mkdir(exist_ok=True)
+        ayarlar.KAYIT_KLASORU = alt
+        ayarlar.SAYAC_DOSYASI = alt / "sayac.json"
+        K._client = TokenSahte()
+        K._llm_modeller = ["gpt-5-mini"]
+        K._llm_secenek_onbellek["gpt-5-mini"] = {
+            "rf": "schema", "tok": "max_completion_tokens", "reasoning": "low", "arac": True}
+        r_sor = c.post("/ask_text", json={"soru": "Token testi sorusu"})
+        r_soy = c.post("/soyle", json={"metin": "Hazır anons"})
+        dosyalar = list(alt.glob("sorular_*.jsonl"))
+        satirlar = ([json.loads(s) for s in dosyalar[0].read_text(encoding="utf-8").splitlines() if s.strip()]
+                    if dosyalar else [])
+        sor_k = next((s for s in satirlar if s.get("duyulan") == "Token testi sorusu"), None)
+        soy_k = next((s for s in satirlar if s.get("cevap") == "Hazır anons"), None)
+        kontrol("/ask_text JSONL tokenler yazar, /soyle yazmaz",
+                r_sor.status_code == 200 and r_soy.status_code == 200
+                and sor_k is not None and sor_k.get("tokenler") == {
+                    "girdi": 3000, "onbellek": 2560, "cikti": 45, "cagri": 1, "onbellek_yuzde": 85.3}
+                and soy_k is not None and "tokenler" not in soy_k,
+                repr(sor_k.get("tokenler") if sor_k else None))
+    finally:
+        ayarlar.SAYAC_DOSYASI = eski_sayac
+        ayarlar.KAYIT_KLASORU = eski_kayit
+        K._client = eski_client
+        K._llm_modeller = eski_modeller
+        K._llm_secenek_onbellek.clear()
+        K._llm_secenek_onbellek.update(eski_onbellek)
 
 
 def canli_testler():

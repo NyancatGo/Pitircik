@@ -1,4 +1,4 @@
-param([string]$Port = 'COM5')
+﻿param([string]$Port = 'COM5')
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 
@@ -79,6 +79,8 @@ Write-Host "ESP32 ($Port) uzerinden baglaniyor, lutfen bekle (10-20 sn)..." -For
 $sp = New-Object System.IO.Ports.SerialPort $Port, 115200, 'None', 8, 'One'
 $sp.NewLine = "`n"
 $sp.ReadTimeout = 200
+$sp.WriteTimeout = 1500
+$sp.Handshake = [System.IO.Ports.Handshake]::None
 $sp.DtrEnable = $false
 $sp.RtsEnable = $false
 $sp.Encoding = [System.Text.Encoding]::UTF8
@@ -135,6 +137,7 @@ try {
 } catch {
   $pass = $null
   Write-Host "`nHATA ($Port): $($_.Exception.Message)" -ForegroundColor Red
+  Write-Host 'COM portuna yazma zaman asimina ugramis olabilir; robot USB kablosunu cikarip 2 sn sonra takin.' -ForegroundColor Yellow
   exit 1
 } finally {
   $pass = $null

@@ -16,6 +16,7 @@ Her adımın yanında konuşmacı için tek cümlelik açıklama var.
 | 8 | 4:00 | "1 dakikalık çay zamanlayıcısı kur." → (1 dk sonra) chime + "Çay için kurduğun süre doldu!" · İsteğe bağlı: "25 dakikalık Pomodoro başlat", "Ne kadar kaldı?" | "Ders çalışma asistanı: zamanlayıcı, Pomodoro ve hatırlatıcıları robotun kendisi sayıyor." |
 | 9 | 4:40 | "Peki az önce ne sordum?" | "Konuşma hafızası var: robot açıkken son 10 soru-cevabı hatırlıyor." |
 | 9b | 4:55 | "Bugün ne yapsam bilemedim." → robot bir soruyla biter, iki nota çalar → **butona basmadan** cevap ver ("Biraz yorgunum") | "Sohbet modu: soru sorunca butonsuz dinliyor; konuşmanın bittiğini kendisi anlıyor." |
+| 9b2 | 5:10 | Robot boştayken iki kez alkışla → merak ("?") yüzü + iki nota → "Saat kaç?" diye sor | "Butona dokunmadan iki alkışla çağırabiliyorsun; konuşma ve müzikte yanlış tetiklenmiyor." |
 | 9c | 5:15 | "Taş kâğıt makas oynayalım, ben taş!" (ya da "İki zar at") → ekranda animasyon, sonra sonuç ve jest yüzü | "Sonuç gerçekten rastgele; önce ekranda oynuyor, sonra söylüyor. Cevaptan sonra yüzüyle jest yapıyor." |
 | 10 | 5:40 | Seri monitörde `/cevrimdisi` yaz, bir soru daha sor | "İnternet giderse Pıtırcık susmuyor; flash'taki hazır cümlelerle çevrimdışı konuşuyor." |
 | 11 | 6:10 | `/cevrimici` yaz; Buton 2'ye çift tıkla → 3 nefeslik egzersiz (isteğe bağlı, 24 sn) | "Sınav öncesi sakinleşmek için gözleriyle nefes egzersizi yaptırıyor." |
