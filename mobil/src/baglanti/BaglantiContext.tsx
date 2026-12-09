@@ -1,30 +1,11 @@
 import { AppState } from 'react-native';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 
-import { PitircikApi } from '@/src/api/istemci';
-import { NABIZ_ARALIK_MS, nabizAdimi, nabizIstegiAcik, yuzDilimi, type YuzDilim } from './nabiz';
+import { ApiHatasi, PitircikApi } from '@/src/api/istemci';
+import { NABIZ_ARALIK_MS, ayarOnayiBekle, komutAyari, nabizAdimi, nabizIstegiAcik, yuzDilimi, type AyarDegisikligi, type YuzDilim } from './nabiz';
 import { baglantiKaydet, baglantiOku, baglantiSil } from './depo';
 import { ornekDurum, ORNEK_ISTATISTIK, ORNEK_SOHBET, ORNEK_YAPILACAKLAR } from '@/src/veri/ornek';
-import type { BaglantiBilgisi, DurumCevabi, Istatistik, Robot, RobotDurumu, SohbetCevabi, YapilacakMadde } from '@/src/types/robot';
-
-const YUZ_DURUM: Record<string, RobotDurumu> = {
-  happy: 'HAPPY', sad: 'SAD', surprised: 'SURPRISED', dizzy: 'DIZZY',
-  listening: 'LISTENING', thinking: 'THINKING', sleepy: 'SLEEPY', idle: 'IDLE',
-};
-
-/** Köprüye giden ayarı ekrana aynı adla yansıt. `yuz` durum olur, `uyku` uyku_sn. */
-function komutYansit(robot: Robot, ad: string, deger: unknown): Robot {
-  if (ad === 'ses' && typeof deger === 'number') return { ...robot, ses: deger };
-  if (ad === 'uyku' && typeof deger === 'number') return { ...robot, uyku_sn: deger };
-  if (ad === 'cevrimdisi' && typeof deger === 'boolean') return { ...robot, cevrimdisi: deger };
-  if ((ad === 'sohbet' || ad === 'hmm' || ad === 'yazi' || ad === 'hareket') && typeof deger === 'boolean') {
-    return { ...robot, [ad]: deger };
-  }
-  if (ad === 'yuz' && typeof deger === 'string' && YUZ_DURUM[deger]) {
-    return { ...robot, durum: YUZ_DURUM[deger] };
-  }
-  return robot;
-}
+import type { BaglantiBilgisi, DurumCevabi, Istatistik, SohbetCevabi, YapilacakMadde } from '@/src/types/robot';
 
 interface BaglantiDeger {
   api: PitircikApi | null;
@@ -63,13 +44,23 @@ export function BaglantiSaglayici({ children }: { children: React.ReactNode }) {
   const [sohbet, setSohbet] = useState<SohbetCevabi>(ORNEK_SOHBET);
   const [yapilacaklar, setYapilacaklar] = useState<YapilacakMadde[]>(ORNEK_YAPILACAKLAR);
   const [istatistik, setIstatistik] = useState<Istatistik | null>(ORNEK_ISTATISTIK);
-  const [kuyruk, setKuyruk] = useState(Promise.resolve());
+  const [bekleyenAyar, setBekleyenAyar] = useState<AyarDegisikligi | null>(null);
   const [uygulamaAktif, setUygulamaAktif] = useState(AppState.currentState === 'active');
   const api = useMemo(() => (baglanti ? new PitircikApi(baglanti) : null), [baglanti]);
   const canli = useRef(true);
   const durumRef = useRef<DurumCevabi | null>(null);
   const yuzRef = useRef<YuzDilim | null>(null);
   const suruyor = useRef(false);
+  const kuyruk = useRef(Promise.resolve());
+  const oturum = useRef<AbortController | null>(null);
+  const durumNesli = useRef(0);
+
+  useEffect(() => {
+    const denetleyici = new AbortController();
+    oturum.current = denetleyici;
+    return () => denetleyici.abort();
+  }, [api, ornekMod, uygulamaAktif]);
+
   useEffect(() => {
     durumRef.current = durum;
     yuzRef.current = yuz;
@@ -77,8 +68,10 @@ export function BaglantiSaglayici({ children }: { children: React.ReactNode }) {
 
   const sonNabizMs = useRef(0);
   const yenile = useCallback(async () => {
+    const sinyal = oturum.current?.signal;
     const simdi = Date.now();
-    if (suruyor.current || simdi - sonNabizMs.current < 900) return;
+    if (!api || !sinyal || sinyal.aborted || suruyor.current || simdi - sonNabizMs.current < 900) return;
+    const nesil = durumNesli.current;
     sonNabizMs.current = simdi;
     suruyor.current = true;
     try {
@@ -89,9 +82,9 @@ export function BaglantiSaglayici({ children }: { children: React.ReactNode }) {
           onPlan: uygulamaAktif && AppState.currentState === 'active',
           ornekMod,
         },
-        () => api ? api.durum() : Promise.reject(new Error('eslesme yok')),
+        () => api.durum(sinyal),
       );
-      if (!sonuc.istendi || !canli.current) return;
+      if (!sonuc.istendi || !canli.current || sinyal.aborted || nesil !== durumNesli.current) return;
       setDurum(sonuc.durum);
       setYuz(sonuc.yuz);
       setHata(sonuc.hata);
@@ -135,8 +128,9 @@ export function BaglantiSaglayici({ children }: { children: React.ReactNode }) {
     const apiYeni = new PitircikApi(bilgi);
     const yeni = await apiYeni.durum();
     await baglantiKaydet(bilgi);
+    oturum.current?.abort();
     setOrnekMod(false);
-    setBaglanti(bilgi);
+    setBaglanti({ ...bilgi });
     setDurum(yeni);
     setYuz(yuzDilimi(yeni.robot.durum, Boolean(yeni.robot.cevrimici)));
     setHata(null);
@@ -144,6 +138,7 @@ export function BaglantiSaglayici({ children }: { children: React.ReactNode }) {
 
   const baglantiyiKes = useCallback(async () => {
     await baglantiSil();
+    oturum.current?.abort();
     setBaglanti(null);
     setDurum(null);
     setYuz(null);
@@ -187,22 +182,30 @@ export function BaglantiSaglayici({ children }: { children: React.ReactNode }) {
   }, [api, ornekMod]);
 
   const komutGonder = useCallback(async (ad: string, veri: Record<string, unknown> = {}) => {
-    if (ornekMod || !api) return;
-    const onceki = durum;
-    const islem = kuyruk.then(async () => {
+    if (ornekMod) return;
+    const sinyal = oturum.current?.signal;
+    if (!api || !sinyal) throw new ApiHatasi('baglanti', 'Köprüye ulaşılamadı.');
+    const ayar = komutAyari(ad, veri.deger);
+    const islem = kuyruk.current.then(async () => {
+      if (sinyal.aborted) throw new ApiHatasi('gecersiz', 'Bağlantı değişti, komut gönderilmedi.');
+      if (ayar) setBekleyenAyar(ayar);
       try {
-        await api.komut(ad, veri);
-        if (canli.current) {
-          setDurum((suAnki) => suAnki ? { ...suAnki, robot: komutYansit(suAnki.robot, ad, veri.deger) } : suAnki);
+        const cevap = await api.komut(ad, veri, sinyal);
+        if (ayar) {
+          const onay = await ayarOnayiBekle((s) => api.durum(s), ayar, cevap.nabiz_sira, sinyal);
+          if (canli.current && !sinyal.aborted) {
+            durumNesli.current += 1;
+            setDurum(onay);
+            setYuz(yuzDilimi(onay.robot.durum, onay.robot.cevrimici));
+          }
         }
-      } catch (e) {
-        if (canli.current) setDurum(onceki);
-        throw e;
+      } finally {
+        if (ayar && canli.current) setBekleyenAyar(null);
       }
     });
-    setKuyruk(islem.catch(() => undefined));
+    kuyruk.current = islem.catch(() => undefined);
     await islem;
-  }, [api, durum, kuyruk, ornekMod]);
+  }, [api, ornekMod]);
 
   const yapilacakEkle = useCallback(async (metin: string) => {
     if (ornekMod || !api) {
@@ -227,7 +230,9 @@ export function BaglantiSaglayici({ children }: { children: React.ReactNode }) {
 
   const deger = useMemo<BaglantiDeger>(() => ({
     api,
-    durum: ornekMod ? ornekDurum(ornekAdim) : durum,
+    durum: ornekMod ? ornekDurum(ornekAdim) : durum && bekleyenAyar
+      ? { ...durum, robot: { ...durum.robot, [bekleyenAyar.alan]: bekleyenAyar.deger } }
+      : durum,
     yuz,
     baglanti,
     ornekMod,
@@ -248,7 +253,7 @@ export function BaglantiSaglayici({ children }: { children: React.ReactNode }) {
     yapilacakSil,
     istatistik,
     istatistikYenile,
-  }), [api, baglanti, baglantiyiKes, durum, eslestir, hata, istatistik, istatistikYenile, komutGonder, ornekAdim, ornekMod, sohbet, sohbetYenile, sorGonder, soyleGonder, yapilacakEkle, yapilacakSil, yapilacakYenile, yapilacaklar, yenile, yuz]);
+  }), [api, baglanti, baglantiyiKes, bekleyenAyar, durum, eslestir, hata, istatistik, istatistikYenile, komutGonder, ornekAdim, ornekMod, sohbet, sohbetYenile, sorGonder, soyleGonder, yapilacakEkle, yapilacakSil, yapilacakYenile, yapilacaklar, yenile, yuz]);
 
   return <BaglantiContext.Provider value={deger}>{children}</BaglantiContext.Provider>;
 }

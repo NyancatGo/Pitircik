@@ -51,6 +51,7 @@ _IPTAL_HEDEFLERI = ("hepsi", "pomodoro", "zamanlayici", "hatirlatma")
 _kilit = threading.RLock()
 _son_durum = None               # son nabız gövdesi (doğrulanmış)
 _son_gorulme = 0.0              # time.monotonic()
+_nabiz_sira = 0                 # yalnız yeni robot durum paketinde artar
 _gecmis = deque()               # (monotonic, m, e, durum) — dakikada bir örnek
 _komutlar = deque()             # (monotonic, satır)
 _eylemler = deque()             # (monotonic, eylem dict)
@@ -298,12 +299,14 @@ def _mesgul_kontrol():
 
 @bp.route("/robot/nabiz", methods=["POST"])
 def robot_nabiz():
-    global _son_durum, _son_gorulme
+    global _son_durum, _son_gorulme, _nabiz_sira
     d = _nabiz_dogrula(request.get_json(silent=True))
     if d is None:
         return _hata("nabiz gecersiz")
     simdi = _simdi()
     with _kilit:
+        _nabiz_sira += 1
+        d["nabiz_sira"] = _nabiz_sira
         _son_durum = d
         _son_gorulme = simdi
         if not _gecmis or simdi - _gecmis[-1][0] >= 60.0:
@@ -476,13 +479,15 @@ def uygulama_komut():
     satir, eylem, hata = _komut_cevir(ad, veri)
     if hata:
         return _hata(hata)
-    if eylem is not None:
-        ok, mesaj, kod = _kuyruga_eylem(eylem)
-    else:
-        ok, mesaj, kod = _kuyruga_komut(satir)
+    with _kilit:
+        if eylem is not None:
+            ok, mesaj, kod = _kuyruga_eylem(eylem)
+        else:
+            ok, mesaj, kod = _kuyruga_komut(satir)
+        nabiz_sira = _nabiz_sira
     if not ok:
         return _hata(mesaj, kod)
-    return jsonify({"ok": True})
+    return jsonify({"ok": True, "nabiz_sira": nabiz_sira})
 
 
 # --------------------------------------------------------------------------

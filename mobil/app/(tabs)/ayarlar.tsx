@@ -12,7 +12,8 @@ export default function AyarlarEkrani() {
   const { durum, ornekMod, komutGonder, istatistik, istatistikYenile, baglantiyiKes, yenile } = useBaglanti();
   const robot = durum?.robot;
   const kopru = durum?.kopru;
-  const [ses, setSes] = useState(robot?.ses ?? 85);
+  const [sesGirdi, setSesGirdi] = useState<number | null>(null);
+  const ses = sesGirdi ?? robot?.ses ?? 85;
   const [uykuGirdi, setUykuGirdi] = useState<string | null>(null);
   const uyku = uykuGirdi ?? String(robot?.uyku_sn ?? 60);
   const [hata, setHata] = useState<string | null>(null);
@@ -41,12 +42,14 @@ export default function AyarlarEkrani() {
   }
 
   async function sesKaydet(deger: number) {
-    setSes(deger);
-    if (!ornekMod) await islem(() => komutGonder('ses', { deger }), `Ses seviyesi ${deger} olarak doğrulandı.`);
+    setSesGirdi(deger);
+    if (ornekMod) return;
+    await islem(() => komutGonder('ses', { deger }), `Ses seviyesi ${deger} olarak doğrulandı.`);
+    setSesGirdi(null);
   }
 
   function anahtar(ad: 'sohbet' | 'hmm' | 'yazi' | 'hareket', deger: boolean) {
-    if (!ornekMod) islem(() => komutGonder(ad, { deger }), 'Ayar robota gönderildi.');
+    if (!ornekMod) islem(() => komutGonder(ad, { deger }), 'Ayar robotta doğrulandı.');
   }
 
   const istatistikSatir = istatistik
@@ -59,6 +62,7 @@ export default function AyarlarEkrani() {
       <Text style={[styles.baslik, { color: tema.metin }]}>Pıtırcık’ı kişiselleştir</Text>
       {hata ? <Text style={[styles.hata, { color: tema.hata }]}>{hata}</Text> : null}
       {bilgi ? <Text style={[styles.bilgi, { color: tema.basari }]}>{bilgi}</Text> : null}
+      {calisiyor ? <Text style={[styles.bilgi, { color: tema.ikincilMetin }]}>Robotun yanıtı bekleniyor…</Text> : null}
 
       <Kart tema={tema}>
         <View style={styles.satir}>
@@ -67,7 +71,7 @@ export default function AyarlarEkrani() {
         </View>
         <Slider
           value={ses}
-          onValueChange={setSes}
+          onValueChange={setSesGirdi}
           onSlidingComplete={(v) => sesKaydet(Math.round(v))}
           minimumValue={0}
           maximumValue={100}
@@ -86,32 +90,33 @@ export default function AyarlarEkrani() {
         {([['Sohbet modu', 'sohbet', robot?.sohbet], ['Düşünme sesi', 'hmm', robot?.hmm], ['Konuşma yazısı', 'yazi', robot?.yazi], ['Hareketler', 'hareket', robot?.hareket]] as const).map(([ad, anahtarAdi, deger]) => (
           <View style={styles.satir} key={anahtarAdi}>
             <Text style={[styles.metin, { color: tema.metin }]}>{ad}</Text>
-            <Switch value={Boolean(deger)} onValueChange={(v) => anahtar(anahtarAdi, v)} trackColor={{ false: tema.kenar, true: tema.vurgu }} thumbColor={tema.metin} accessibilityLabel={ad} />
+            <Switch value={Boolean(deger)} disabled={calisiyor} onValueChange={(v) => anahtar(anahtarAdi, v)} trackColor={{ false: tema.kenar, true: tema.vurgu }} thumbColor={tema.metin} accessibilityLabel={ad} />
           </View>
         ))}
         <View style={styles.satir}>
           <Text style={[styles.metin, { color: tema.metin }]}>Çevrimdışı mod</Text>
-          <Switch value={Boolean(robot?.cevrimdisi)} onValueChange={(v) => { if (!ornekMod) islem(() => komutGonder('cevrimdisi', { deger: v }), 'Çalışma modu değiştirildi.'); }} trackColor={{ false: tema.kenar, true: tema.vurgu }} thumbColor={tema.metin} accessibilityLabel="Çevrimdışı mod" />
+          <Switch value={Boolean(robot?.cevrimdisi)} disabled={calisiyor} onValueChange={(v) => { if (!ornekMod) islem(() => komutGonder('cevrimdisi', { deger: v }), 'Çalışma modu robotta doğrulandı.'); }} trackColor={{ false: tema.kenar, true: tema.vurgu }} thumbColor={tema.metin} accessibilityLabel="Çevrimdışı mod" />
         </View>
         <View style={styles.uykuSatir}>
           <Text style={[styles.metin, { color: tema.metin }]}>Uykuya geçiş (sn)</Text>
-          <TextInput value={uyku} onChangeText={setUykuGirdi} keyboardType="number-pad" maxLength={4} style={[styles.uykuGirdi, { color: tema.metin, borderColor: tema.kenar, backgroundColor: tema.zemin }]} accessibilityLabel="Uykuya geçiş süresi" />
-          <Tus ad="Kaydet" tema={tema} ikincil onPress={() => {
+          <TextInput value={uyku} onChangeText={setUykuGirdi} editable={!calisiyor} keyboardType="number-pad" maxLength={4} style={[styles.uykuGirdi, { color: tema.metin, borderColor: tema.kenar, backgroundColor: tema.zemin }]} accessibilityLabel="Uykuya geçiş süresi" />
+          <Tus ad="Kaydet" tema={tema} ikincil disabled={calisiyor} onPress={() => {
             const n = Number(uyku);
             if (!Number.isInteger(n) || n < 10 || n > 3600) setHata('Uyku süresi 10–3600 saniye olmalı.');
-            else if (!ornekMod) islem(() => komutGonder('uyku', { deger: n }), 'Uyku süresi kaydedildi.');
+            else if (!ornekMod) void islem(() => komutGonder('uyku', { deger: n }), 'Uyku süresi robotta doğrulandı.')
+              .finally(() => setUykuGirdi(null));
           }} />
         </View>
       </Kart>
 
       <Kart tema={tema}>
         <Text style={[styles.kartBaslik, { color: tema.metin }]}>Robot ve bağlantı</Text>
-        <Tus ad="Nefes egzersizi" tema={tema} ikincil onPress={() => { if (!ornekMod) islem(() => komutGonder('nefes'), 'Nefes egzersizi başlatıldı.'); }} />
-        <Tus ad="Mutlu yüzü göster" tema={tema} ikincil onPress={() => { if (!ornekMod) islem(() => komutGonder('yuz', { deger: 'happy' }), 'Yüz önizlemesi gönderildi.'); }} />
+        <Tus ad="Nefes egzersizi" tema={tema} ikincil disabled={calisiyor} onPress={() => { if (!ornekMod) islem(() => komutGonder('nefes'), 'Nefes egzersizi komutu gönderildi.'); }} />
+        <Tus ad="Mutlu yüzü göster" tema={tema} ikincil disabled={calisiyor} onPress={() => { if (!ornekMod) islem(() => komutGonder('yuz', { deger: 'happy' }), 'Yüz önizlemesi gönderildi.'); }} />
         <Tus ad="Bağlantıyı yenile" tema={tema} ikincil onPress={yenile} />
-        <Tus ad="Hafızayı sıfırla" tema={tema} ikincil onPress={() => Alert.alert('Hafıza sıfırlansın mı?', 'Konuşma hafızası yeni bir oturumla başlar.', [
+        <Tus ad="Hafızayı sıfırla" tema={tema} ikincil disabled={calisiyor} onPress={() => Alert.alert('Hafıza sıfırlansın mı?', 'Konuşma hafızası yeni bir oturumla başlar.', [
           { text: 'Vazgeç', style: 'cancel' },
-          { text: 'Sıfırla', style: 'destructive', onPress: () => { if (!ornekMod) islem(() => komutGonder('unut'), 'Konuşma hafızası sıfırlandı.'); } },
+          { text: 'Sıfırla', style: 'destructive', onPress: () => { if (!ornekMod) islem(() => komutGonder('unut'), 'Hafızayı sıfırlama komutu gönderildi.'); } },
         ])} />
         <Tus ad="Bağlantıyı kes" tema={tema} ikincil onPress={baglantiyiKes} />
       </Kart>

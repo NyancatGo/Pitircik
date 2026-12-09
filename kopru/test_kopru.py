@@ -2718,6 +2718,20 @@ def uygulama_testleri():
         print("\n-- nabız kuyruğu --")
         U._komutlar.clear()
         U._eylemler.clear()
+        eski_sira = get("/uygulama/durum").get_json()["robot"]["nabiz_sira"]
+        kabul = post("/uygulama/komut", {"ad": "ses", "deger": 65}).get_json()
+        U.robot_goruldu()
+        kontrol("komut kaydı ve ses istekleri eski nabzı uygulandı saymaz",
+                kabul["nabiz_sira"] == eski_sira
+                and get("/uygulama/durum").get_json()["robot"]["nabiz_sira"] == eski_sira)
+        gelen = c.post("/robot/nabiz", json=nabiz).get_json()
+        teslim = get("/uygulama/durum").get_json()["robot"]
+        c.post("/robot/nabiz", json=dict(nabiz, ses=65))
+        uygulanan = get("/uygulama/durum").get_json()["robot"]
+        kontrol("teslim ve ayarın uygulandığı nabız ayrı ayrı görünür",
+                gelen["komutlar"] == ["/ses 65"] and teslim["nabiz_sira"] == eski_sira + 1
+                and teslim["ses"] == 85 and uygulanan["nabiz_sira"] == eski_sira + 2
+                and uygulanan["ses"] == 65)
         for n in range(6):
             post("/uygulama/komut", {"ad": "ses", "deger": n})
         r = c.post("/robot/nabiz", json=nabiz).get_json()

@@ -1,10 +1,11 @@
 import { ApiHatasi, PitircikApi, hataYazisi } from '@/src/api/istemci';
-import { NABIZ_ARALIK_MS, anlikSec, durumSec, nabizAdimi, nabizIstegiAcik, yuzDilimi } from '@/src/baglanti/nabiz';
+import { NABIZ_ARALIK_MS, anlikSec, ayarOnayiBekle, durumSec, nabizAdimi, nabizIstegiAcik, yuzDilimi } from '@/src/baglanti/nabiz';
 import { yuzModeli } from '@/src/components/yuzModel';
 import type { DurumCevabi, RobotDurumu } from '@/src/types/robot';
 
 afterEach(() => {
   jest.restoreAllMocks();
+  jest.useRealTimers();
 });
 
 function yuk(durum: RobotDurumu, cevrimici = true, ekstra: Partial<DurumCevabi['robot']> = {}): DurumCevabi {
@@ -142,6 +143,41 @@ test('arka plan ve örnek mod canlı durum isteği yapmaz', async () => {
   expect(arka.yuz).toBe(onceki.yuz);
   expect(ornek.istendi).toBe(false);
   expect(eksik.istendi).toBe(false);
+});
+
+test('ayar onayı komut sırasından eski nabzı ve yeni nabızdaki yanlış değeri bekler', async () => {
+  jest.useFakeTimers();
+  const uygulanan = yuk('IDLE', true, { ses: 65, nabiz_sira: 12 });
+  const getir = jest.fn()
+    .mockResolvedValueOnce(yuk('IDLE', true, { ses: 65, nabiz_sira: 10 }))
+    .mockResolvedValueOnce(yuk('IDLE', true, { ses: 85, nabiz_sira: 11 }))
+    .mockResolvedValueOnce(uygulanan);
+  const bekleme = ayarOnayiBekle(getir, { alan: 'ses', deger: 65 }, 10, new AbortController().signal);
+  await jest.advanceTimersByTimeAsync(500);
+  await expect(bekleme).resolves.toBe(uygulanan);
+  expect(getir).toHaveBeenCalledTimes(3);
+});
+
+test('bağlantıdaki bekleyen durum isteği üç saniyede iptal olur', async () => {
+  jest.useFakeTimers();
+  const getir = jest.fn((sinyal: AbortSignal) => new Promise<DurumCevabi>((_resolve, reject) => {
+    sinyal.addEventListener('abort', () => reject(new ApiHatasi('zaman_asimi', 'iptal')));
+  }));
+  const bekleme = ayarOnayiBekle(getir, { alan: 'sohbet', deger: true }, 2, new AbortController().signal);
+  const sonuc = expect(bekleme).rejects.toThrow('Pıtırcık ayarı 3 saniye içinde doğrulamadı.');
+  await jest.advanceTimersByTimeAsync(3000);
+  await sonuc;
+  expect(getir.mock.calls[0][0].aborted).toBe(true);
+});
+
+test('eşleşme kapanınca eski köprüden ayar onayı kabul edilmez', async () => {
+  const oturum = new AbortController();
+  const getir = jest.fn(async () => {
+    oturum.abort();
+    return yuk('IDLE', true, { ses: 65, nabiz_sira: 11 });
+  });
+  await expect(ayarOnayiBekle(getir, { alan: 'ses', deger: 65 }, 10, oturum.signal))
+    .rejects.toThrow('Bağlantı değişti');
 });
 
 test('sor, söyle, ses, sayaç ve yapılacak mevcut köprü uçlarını kullanır', async () => {
