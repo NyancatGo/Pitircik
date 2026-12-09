@@ -2023,7 +2023,8 @@ static int kopruGovdeUygula(const String &body, Answer &a, bool isAudio, bool ey
 
 // Kopruye soru gonder (ses ya da yazi). reasonOut: cevrimdisi nedeni.
 static void bridgeAsk(bool isAudio, const char *soru, size_t audioBytes,
-                      int m, int e, int s, float h, int i, int tempC, Answer &a) {
+                      int m, int e, int s, float h, int i, int tempC, uint32_t reqId, Answer &a) {
+  if (reqId != gActiveReqId) return;
   if (gForceOffline) { makeOffline(a, "zorunlu cevrimdisi"); return; }
   if (WiFi.status() != WL_CONNECTED) { makeOffline(a, "Wi-Fi yok"); return; }
   if (!bridgeConfigured()) { makeOffline(a, "kopru IP girilmemis"); return; }
@@ -2031,40 +2032,49 @@ static void bridgeAsk(bool isAudio, const char *soru, size_t audioBytes,
 
   char url[96];
   bridgeUrl(isAudio ? "/ask" : "/ask_text", url, sizeof(url));
-  WiFiClient client;
-  HTTPClient http;
-  http.setReuse(false);
-  http.setConnectTimeout(5000);
-  http.setTimeout(25000);
-  if (!http.begin(client, url)) { makeOffline(a, "http.begin hatasi"); return; }
-  addCommonHeaders(http, m, e, s, h, i, tempC);
-  http.addHeader("X-Parcali", "1");
-  if (isAudio && gOtoIstek) http.addHeader("X-Oto", "1");
-
-  uint32_t t0 = millis();
-  int code;
-  if (isAudio) {
-    http.addHeader("Content-Type", "application/octet-stream");
-    code = http.POST((uint8_t *)gRecBuf, audioBytes);
-  } else {
-    http.addHeader("Content-Type", "application/json");
+  String payload;
+  if (!isAudio) {
     JsonDocument rq;
     rq["soru"] = soru;
-    String payload;
     serializeJson(rq, payload);
-    code = http.POST(payload);
   }
-  uint32_t ms = millis() - t0;
-  if (code != 200) {
-    char why[48];
-    snprintf(why, sizeof(why), "HTTP %d (%s)", code, code < 0 ? http.errorToString(code).c_str() : "kopru reddetti");
+  uint32_t t0 = millis();
+  int code = 0;
+  String body;
+  for (uint8_t deneme = 0; deneme < 2; deneme++) {
+    if (reqId != gActiveReqId) return;
+    WiFiClient client;
+    HTTPClient http;
+    http.setReuse(false);
+    http.setConnectTimeout(deneme == 0 ? 1800 : 3000);
+    http.setTimeout(25000);
+    if (!http.begin(client, url)) { makeOffline(a, "http.begin hatasi"); return; }
+    addCommonHeaders(http, m, e, s, h, i, tempC);
+    http.addHeader("X-Parcali", "1");
+    if (isAudio && gOtoIstek) http.addHeader("X-Oto", "1");
+    if (isAudio) {
+      http.addHeader("Content-Type", "application/octet-stream");
+      code = http.POST((uint8_t *)gRecBuf, audioBytes);
+    } else {
+      http.addHeader("Content-Type", "application/json");
+      code = http.POST(payload);
+    }
+    if (code == HTTP_CODE_OK) body = http.getString();
     http.end();
+    // HTTPClient bu kodu istek basligi ve govdesi gonderilmeden once verir.
+    if (code != HTTPC_ERROR_CONNECTION_REFUSED || deneme != 0 || reqId != gActiveReqId) break;
+    Serial.println("[Ag] Soru baglantisi acilamadi; bir kez daha deneniyor.");
+    vTaskDelay(pdMS_TO_TICKS(150));
+  }
+  if (reqId != gActiveReqId) return;
+  uint32_t ms = millis() - t0;
+  if (code != HTTP_CODE_OK) {
+    char why[48];
+    snprintf(why, sizeof(why), "HTTP %d (%s)", code, code < 0 ? HTTPClient::errorToString(code).c_str() : "kopru reddetti");
     if (code < 0) gBridgeOk = false;
     makeOffline(a, why);
     return;
   }
-  String body = http.getString();
-  http.end();
 
   if (isAudio && gOtoIstek) {
     // Butonsuz kayit: kopru "konusma yok" derse "duyamadim" denmez, robot sessizce bekler
@@ -2421,8 +2431,8 @@ static void doRecord(const NetCmd &c) {
     return;
   }
   sendEvt(EVT_THINKING, 0, c.reqId);
-  Answer a;
-  bridgeAsk(true, NULL, count * 2, c.m, c.e, c.s, c.h, c.i, c.tempC, a);
+  Answer a{};
+  bridgeAsk(true, NULL, count * 2, c.m, c.e, c.s, c.h, c.i, c.tempC, c.reqId, a);
   speakAnswer(a, c.reqId, true);
   kutlamaYap(a, c.reqId);
 }
@@ -2457,9 +2467,9 @@ static void doRecordOto(const NetCmd &c) {
   Serial.println("[Sohbet] butonsuz kayit tamam");
   count = finishMic(count, false, atLimit, false);
   sendEvt(EVT_THINKING, 0, c.reqId);
-  Answer a;
+  Answer a{};
   gOtoIstek = true;
-  bridgeAsk(true, NULL, count * 2, c.m, c.e, c.s, c.h, c.i, c.tempC, a);
+  bridgeAsk(true, NULL, count * 2, c.m, c.e, c.s, c.h, c.i, c.tempC, c.reqId, a);
   gOtoIstek = false;
   if (a.sessiz) {
     sendEvt(EVT_SESSIZ, 0, c.reqId);
@@ -2533,8 +2543,9 @@ static bool kopruKonus(const char *path, const char *metin, const NetCmd &c, Ans
 }
 
 static void doAskText(const NetCmd &c) {
-  Answer a;
-  bridgeAsk(false, c.text, 0, c.m, c.e, c.s, c.h, c.i, c.tempC, a);
+  Answer a{};
+  bridgeAsk(false, c.text, 0, c.m, c.e, c.s, c.h, c.i, c.tempC, c.reqId, a);
+  if (c.reqId != gActiveReqId) return;
   robotNabiz();                         // soru surerken biriken tuslar cevaptan once gelsin
   speakAnswer(a, c.reqId, true);
   kutlamaYap(a, c.reqId);
