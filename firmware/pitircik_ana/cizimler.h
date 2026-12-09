@@ -6,6 +6,8 @@
 #include <Arduino.h>
 #include <Adafruit_SSD1306.h>
 #include <math.h>
+#include <stdio.h>
+#include <string.h>
 
 // 128x64 ekranda goz merkezleri (RoboEyes ve konusma yuzuyle ayni hizada)
 #define CIZ_SOL_X  37
@@ -16,6 +18,37 @@ static inline float cizYumusat(float t) {           // 0..1 -> 0..1, yumusak gec
   if (t < 0.0f) t = 0.0f;
   if (t > 1.0f) t = 1.0f;
   return t * t * (3.0f - 2.0f * t);
+}
+
+// Sayacin kalan suresi buyuk rakamlarla, gecen kismi alttaki cubukla gosterilir.
+static void yuzSayac(Adafruit_SSD1306 &d, const char *etiket, uint32_t kalan, uint32_t toplam) {
+  char sure[16];
+  unsigned uzun = kalan >= 3600u ? 2u : 3u;
+  if (kalan >= 3600u) {
+    snprintf(sure, sizeof(sure), "%lu:%02lu:%02lu", (unsigned long)(kalan / 3600u),
+             (unsigned long)((kalan / 60u) % 60u), (unsigned long)(kalan % 60u));
+  } else {
+    snprintf(sure, sizeof(sure), "%02lu:%02lu", (unsigned long)(kalan / 60u),
+             (unsigned long)(kalan % 60u));
+  }
+
+  d.clearDisplay();
+  d.setTextColor(SSD1306_WHITE);
+  d.setTextSize(1);
+  d.setCursor((128 - 6 * (int)strlen(etiket)) / 2, 6);
+  d.print(etiket);
+  d.setTextSize(uzun);
+  d.setCursor((128 - 6 * (int)uzun * (int)strlen(sure)) / 2, 21);
+  d.print(sure);
+
+  const int cubukGenisligi = 112;
+  d.drawRect(8, 51, cubukGenisligi, 8, SSD1306_WHITE);
+  if (kalan < toplam) {
+    unsigned gosterilecek = (toplam - kalan) * (cubukGenisligi - 4u) / toplam;
+    if (gosterilecek) d.fillRect(10, 53, gosterilecek, 4, SSD1306_WHITE);
+  }
+  d.setTextSize(1);
+  d.display();
 }
 
 // Kalp: (cx, cy) merkez; s ~ yari genislik (genislik ~ 2s)
