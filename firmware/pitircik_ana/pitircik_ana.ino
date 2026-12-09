@@ -346,6 +346,7 @@ struct SayacKaydi {
   int16_t turSayisi;
   int32_t calismaSn;
   int32_t molaSn;
+  uint32_t basMs;          // zamanlayicinin ya da su anki Pomodoro fazinin baslangici
   uint32_t bitisMs;
   bool bekliyor;           // sure doldu, bosta iken anons
   char metin[METIN_BAYT];
@@ -2925,16 +2926,16 @@ static void maybeQueueHmm(uint32_t now, uint32_t entered) {
 // --------------------------- SAYAC (yalniz UI yazar) ------------------------
 static bool sendCmd(uint8_t type, uint8_t arg, uint32_t reqId, const char *text);
 
-static uint32_t bitisHesap(uint32_t now, int32_t sn) {
-  if (sn < 0) sn = 0;
-  if (sn > SAYAC_SN_TAVAN) sn = (int32_t)SAYAC_SN_TAVAN;
-  return now + (uint32_t)sn * 1000UL;
-}
-
 static int32_t sureSinir(int32_t sn) {
   if (sn < 0) return 0;
   if (sn > SAYAC_SN_TAVAN) return (int32_t)SAYAC_SN_TAVAN;
   return sn;
+}
+
+static void sayacFazBaslat(SayacKaydi &s, uint32_t now, int32_t sn) {
+  s.basMs = now;
+  s.bitisMs = now + (uint32_t)sureSinir(sn) * 1000UL;
+  s.bekliyor = false;
 }
 
 static uint32_t sayacKalanSn(const SayacKaydi &s, uint32_t now) {
@@ -2942,6 +2943,30 @@ static uint32_t sayacKalanSn(const SayacKaydi &s, uint32_t now) {
   int32_t d = (int32_t)(s.bitisMs - now);
   if (d <= 0) return 0;
   return ((uint32_t)d + 999UL) / 1000UL;
+}
+
+static const SayacKaydi *sayacEkranSec(uint32_t now) {
+  const SayacKaydi *secim = nullptr;
+  uint32_t enAzKalan = UINT32_MAX;
+  for (const SayacKaydi &s : gSayac) {
+    uint32_t kalan = sayacKalanSn(s, now);
+    if (kalan != 0 && kalan < enAzKalan) {
+      secim = &s;
+      enAzKalan = kalan;
+    }
+  }
+  return secim;
+}
+
+static void sayacEkraniCiz(const SayacKaydi &s, uint32_t now) {
+  char pomoEtiket[24];
+  const char *etiket = s.tur == EYLEM_HATIR ? "HATIRLATMA" : "ZAMANLAYICI";
+  if (s.tur == EYLEM_POMO) {
+    snprintf(pomoEtiket, sizeof(pomoEtiket), "POMO %d/%d %s",
+             (int)s.turNo, (int)s.turSayisi, s.faz ? "MOLA" : "CALISMA");
+    etiket = pomoEtiket;
+  }
+  yuzSayac(display, etiket, sayacKalanSn(s, now), (s.bitisMs - s.basMs) / 1000UL);
 }
 
 static void zamanHdrYaz(const char *src) {
@@ -3074,8 +3099,7 @@ static void sayacUygula(const EylemMsg *m) {
     memset(s, 0, sizeof(*s));
     s->tur = m->tur;
     metinKopya(s->metin, sizeof(s->metin), m->metin);
-    s->bitisMs = bitisHesap(millis(), m->sn);
-    s->bekliyor = false;
+    sayacFazBaslat(*s, millis(), m->sn);
     Serial.printf("[Sayac] %s %ld sn\r\n",
                   m->tur == EYLEM_HATIR ? "hatirlatma" : "zamanlayici", (long)sureSinir(m->sn));
     return;
@@ -3107,8 +3131,7 @@ static void sayacUygula(const EylemMsg *m) {
     metinKopya(s->metinMola, sizeof(s->metinMola), m->metin);
     metinKopya(s->metinCalisma, sizeof(s->metinCalisma), m->metin2);
     metinKopya(s->metinBitti, sizeof(s->metinBitti), m->metin3);
-    s->bitisMs = bitisHesap(millis(), s->calismaSn);
-    s->bekliyor = false;
+    sayacFazBaslat(*s, millis(), s->calismaSn);
     Serial.printf("[Sayac] pomodoro calisma %ld mola %ld tur %d\r\n",
                   (long)s->calismaSn, (long)s->molaSn, (int)s->turSayisi);
   }
@@ -3160,15 +3183,13 @@ static bool sayacAnonsDene(uint32_t now) {
     } else if (s->faz == 0) {
       kaynak = s->metinMola;
       s->faz = 1;
-      s->bekliyor = false;
-      s->bitisMs = bitisHesap(now, s->molaSn);
+      sayacFazBaslat(*s, now, s->molaSn);
       Serial.printf("[Sayac] pomo mola tur %d/%d\r\n", (int)s->turNo, (int)s->turSayisi);
     } else {
       kaynak = s->metinCalisma;
       s->faz = 0;
-      s->bekliyor = false;
       if (s->turNo < 32000) s->turNo++;
-      s->bitisMs = bitisHesap(now, s->calismaSn);
+      sayacFazBaslat(*s, now, s->calismaSn);
       Serial.printf("[Sayac] pomo calisma tur %d/%d\r\n", (int)s->turNo, (int)s->turSayisi);
     }
   } else {
@@ -4359,7 +4380,7 @@ static void uiTask(void *pv) {
       }
       if (pomoYariOldu) break;
       uint32_t toplamMs = (uint32_t)ps->calismaSn * 1000UL;
-      uint32_t bas = ps->bitisMs - toplamMs;
+      uint32_t bas = ps->basMs;
       if ((int32_t)(now - bas) < 0) break;
       if ((uint32_t)(now - bas) < toplamMs / 2u) break;
       bool bosta = gState == ST_IDLE && !remindOn && !modOverlay && ozel == OY_YOK && !gTepkiCal;
@@ -4556,6 +4577,7 @@ static void uiTask(void *pv) {
       // Tepki klibi: konusma agzi. Gunun sozu yazisi (OY_SOZ) ekranda kalir.
       bool tepkiYuz = gTepkiCal && ozel != OY_SOZ
           && gState != ST_LISTENING && gState != ST_THINKING && gState != ST_TALKING;
+      const SayacKaydi *aktifSayac = (gState == ST_IDLE || gState == ST_SLEEPY) ? sayacEkranSec(now) : nullptr;
       if (tepkiYuz) {
         if (!tepkiCizildi) talkFaceReset();
         drawTalkFace((DuyguTipi)gTepkiDuygu, now);
@@ -4600,6 +4622,8 @@ static void uiTask(void *pv) {
           case JEST_MERAK:        yuzMerak(display, now); break;
           default:                ozelSure = 1; break;
         }
+      } else if (aktifSayac) {
+        sayacEkraniCiz(*aktifSayac, now);
       } else if (gState == ST_SLEEPY) {
         uint32_t uykuGecen = now - gUykuBasMs;
         if (gCanliAcik && uykuGecen < UYKU_KAPANIS_MS) {
