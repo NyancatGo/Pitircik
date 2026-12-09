@@ -1,5 +1,5 @@
 import { ApiHatasi, PitircikApi, hataYazisi } from '@/src/api/istemci';
-import { NABIZ_ARALIK_MS, anlikSec, ayarOnayiBekle, durumSec, nabizAdimi, nabizIstegiAcik, yuzDilimi } from '@/src/baglanti/nabiz';
+import { NABIZ_ARALIK_MS, anlikSec, ayarOnayiBekle, durumSec, komutAyari, nabizAdimi, nabizIstegiAcik, yuzDilimi } from '@/src/baglanti/nabiz';
 import { yuzModeli } from '@/src/components/yuzModel';
 import type { DurumCevabi, RobotDurumu } from '@/src/types/robot';
 
@@ -78,6 +78,15 @@ test('yüz ve ruh hâli değişmese de yeni sohbet sürümü ve robot sayaç sü
   expect(durumSec(ilk, yeniSohbet)).toBe(yeniSohbet);
   const yeniSayac = yuk('IDLE', true, { sayaclar: [{ tur: 'zamanlayici', kalan_sn: 29 }] });
   expect(durumSec(ilk, yeniSayac).robot.sayaclar?.[0].kalan_sn).toBe(29);
+});
+
+test('eski robottan yeni robota geçilince kapalı alkış ve canlılık da görünür', () => {
+  const eski = yuk('IDLE');
+  const yeni = yuk('IDLE', true, { alkis: false, canli: false });
+  expect(durumSec(eski, yeni)).toBe(yeni);
+  expect(durumSec(yeni, yuk('IDLE', true, { alkis: true, canli: false })).robot.alkis).toBe(true);
+  expect(komutAyari('alkis', false)).toEqual({ alan: 'alkis', deger: false });
+  expect(komutAyari('canli', true)).toEqual({ alan: 'canli', deger: true });
 });
 
 test('zaman aşımı ve ulaşılamayan köprü Türkçe hatadır, sonraki durum yüzü geri getirir', async () => {

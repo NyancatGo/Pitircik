@@ -2965,7 +2965,15 @@ def uygulama_teslim_testleri():
     with tempfile.TemporaryDirectory(prefix="pitircik_teslim_") as tmp, patch.object(ayarlar, "KAYIT_KLASORU", Path(tmp)):
         baslik = {"X-Uygulama-Anahtari": U.anahtar_al()}
         try:
-            robot()
+            robot({"alkis": False, "canli": True})
+            d = c.get("/uygulama/durum", headers=baslik).get_json()["robot"]
+            kontrol("alkış ve canlılık ayarları gerçek nabızdan okunur",
+                    d.get("alkis") is False and d.get("canli") is True)
+            for ad, satir in (("alkis", "/alkis kapa"), ("canli", "/canli kapa"), ("demo", "/demo")):
+                kimlik = komut("komut", {"ad": ad, "deger": False})
+                kontrol(f"{ad} komutu robot kuyruğuna gider",
+                        robot()["teslim"] == {"id": kimlik, "komut": satir})
+                robot({"teslim_onay": kimlik, "teslim_uygulandi": True})
             ilk = komut("sayac", {"tur": "zamanlayici", "dakika": 2, "etiket": "çay"})
             ikinci = komut("sor", {"metin": "Merhaba Pıtırcık"})
             paket = robot()["teslim"]

@@ -14,6 +14,8 @@ export const ORNEK_DURUM: DurumCevabi = {
     hmm: true,
     yazi: false,
     hareket: true,
+    alkis: true,
+    canli: true,
     uyku_sn: 60,
     cevrimdisi: false,
     sayaclar: [

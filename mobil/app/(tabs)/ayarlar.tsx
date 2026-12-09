@@ -48,13 +48,21 @@ export default function AyarlarEkrani() {
     setSesGirdi(null);
   }
 
-  function anahtar(ad: 'sohbet' | 'hmm' | 'yazi' | 'hareket', deger: boolean) {
+  function anahtar(ad: 'sohbet' | 'hmm' | 'yazi' | 'hareket' | 'alkis' | 'canli', deger: boolean) {
     if (!ornekMod) islem(() => komutGonder(ad, { deger }), 'Ayar robotta doğrulandı.');
   }
 
   const istatistikSatir = istatistik
     ? `${istatistik.bugun_soru}/${istatistik.gunluk_sinir} soru · ${istatistik.ortalama_ilk_ses_sn != null ? `${istatistik.ortalama_ilk_ses_sn} sn ilk ses` : 'ilk ses ölçümü yok'}`
     : 'İstatistik bekleniyor…';
+  const ayarlar = [
+    ['Sohbet modu', 'sohbet', robot?.sohbet],
+    ['Düşünme sesi', 'hmm', robot?.hmm],
+    ['Konuşma yazısı', 'yazi', robot?.yazi],
+    ['Hareketler', 'hareket', robot?.hareket],
+    ['Alkış tepkisi', 'alkis', robot?.alkis],
+    ['Canlı yüz geçişleri', 'canli', robot?.canli],
+  ] as const;
 
   return (
     <ScrollView style={[styles.ekran, { backgroundColor: tema.zemin }]} contentContainerStyle={[styles.icerik, { paddingTop: insets.top + 16, paddingBottom: insets.bottom + 30 }]} keyboardShouldPersistTaps="handled">
@@ -87,7 +95,7 @@ export default function AyarlarEkrani() {
           <Text style={[styles.kucuk, { color: tema.vurgu }]}>85 önerilen</Text>
           <Text style={[styles.kucuk, { color: tema.ikincilMetin }]}>100</Text>
         </View>
-        {([['Sohbet modu', 'sohbet', robot?.sohbet], ['Düşünme sesi', 'hmm', robot?.hmm], ['Konuşma yazısı', 'yazi', robot?.yazi], ['Hareketler', 'hareket', robot?.hareket]] as const).map(([ad, anahtarAdi, deger]) => (
+        {ayarlar.filter(([, , deger]) => deger !== undefined).map(([ad, anahtarAdi, deger]) => (
           <View style={styles.satir} key={anahtarAdi}>
             <Text style={[styles.metin, { color: tema.metin }]}>{ad}</Text>
             <Switch value={Boolean(deger)} disabled={calisiyor} onValueChange={(v) => anahtar(anahtarAdi, v)} trackColor={{ false: tema.kenar, true: tema.vurgu }} thumbColor={tema.metin} accessibilityLabel={ad} />

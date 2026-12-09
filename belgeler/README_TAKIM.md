@@ -119,6 +119,7 @@ Bilgiler kartta saklanır (kaynak kodda yok). Wi-Fi bağlanamazsa Pıtırcık ç
 | `/alkis <ac\|kapa>` | Alkışla çağırma ve ani seste irkilme (varsayılan açık; kartta saklanır). Argümansız yazınca durumu söyler |
 | `/canli <ac\|kapa>` | Yumuşak yüz geçişleri (uyku, uyanma, çift kırpma) ve sıcaklık tepkisi (varsayılan açık; kartta saklanır) |
 | `/unut` | Konuşma hafızasını sıfırlar (yeni oturum kimliği). Sunumda baştan başlamak için |
+| `/demo` | Robot boştayken sunum profiline geçer. Sesi 85, uyku süresini 60 saniye yapar. Hafızayı ve sayaçları sıfırlar, sohbeti ve düşünme sesini açar, konuşma yazısını kapatır. Seri portta bağlantıyı, amfiyi, mikrofonu ve OLED’i özetler. |
 | `/yardim` | Komut listesi. `/tx` ve `/proto` çalışır ama bu listede yazmaz |
 
 ## 6. Kullanım (robot üzerinde)
