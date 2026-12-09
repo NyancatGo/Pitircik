@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
@@ -7,7 +7,7 @@ import { useBaglanti } from '@/src/baglanti/BaglantiContext';
 import Halka from '@/src/components/Halka';
 import RobotYuzu from '@/src/components/RobotYuzu';
 import { Kart, Rozet, Tus } from '@/src/components/Ortak';
-import { sayacKalanSaniye, sayacYazisi } from '@/src/veri/ornek';
+import { sayacYazisi } from '@/src/veri/ornek';
 import { durumYazisi } from '@/src/types/robot';
 import { hataYazisi } from '@/src/api/istemci';
 import { renkler } from '@/src/tema/renkler';
@@ -15,7 +15,6 @@ import { useTema } from '@/src/tema/useTema';
 
 export default function AnaEkran() {
   const { durum, yuz, baglanti, ornekMod, hata, ornekDegistir, ornekSec, yenile, soyleGonder, komutGonder, api } = useBaglanti();
-  const [gecen, setGecen] = useState(0);
   const [hizliMesaj, setHizliMesaj] = useState<string | null>(null);
   const [hizliHata, setHizliHata] = useState<string | null>(null);
   const tema = useTema();
@@ -23,11 +22,6 @@ export default function AnaEkran() {
   const insets = useSafeAreaInsets();
   const robot = durum?.robot;
   const kopru = durum?.kopru;
-
-  useEffect(() => {
-    const zaman = setInterval(() => setGecen((n) => n + 1), 1000);
-    return () => clearInterval(zaman);
-  }, []);
 
   async function hizliEylem(islem: () => Promise<unknown>, mesaj: string) {
     setHizliHata(null);
@@ -58,7 +52,7 @@ export default function AnaEkran() {
         <Rozet ad="OpenAI" aktif={Boolean(kopru?.openai)} tema={tema} />
       </View>
 
-      <RobotYuzu durum={robot?.durum} cevrimici={ornekMod ? Boolean(robot?.cevrimici) : Boolean(yuz?.cevrimici)} koyu={koyu} mutluluk={robot?.m} enerji={robot?.e} />
+      <RobotYuzu durum={ornekMod ? robot?.durum : yuz?.durum} cevrimici={ornekMod ? Boolean(robot?.cevrimici) : Boolean(yuz?.cevrimici)} koyu={koyu} mutluluk={robot?.m} enerji={robot?.e} />
       <Text style={[styles.durumYazisi, { color: tema.metin }]}>{robot ? durumYazisi(robot) : 'Bağlantı bekleniyor…'}</Text>
       {hata ? (
         <Kart tema={tema}>
@@ -124,17 +118,14 @@ export default function AnaEkran() {
       {robot?.sayaclar?.length ? (
         <Kart tema={tema}>
           <Text style={[styles.kartBaslik, { color: tema.metin }]}>Açık sayaçlar</Text>
-          {robot.sayaclar.map((sayac, n) => {
-            const kalan = sayacKalanSaniye(sayac.kalan_sn, gecen * 1000);
-            return (
-              <View style={styles.sayacSatir} key={`${sayac.tur}-${n}`}>
-                <Text style={[styles.sayacAd, { color: tema.ikincilMetin }]}>
-                  {sayac.tur === 'pomodoro' ? `Pomodoro ${sayac.tur_no}/${sayac.tur_sayisi}` : sayac.tur === 'hatirlatma' ? 'Hatırlatma' : 'Zamanlayıcı'}
-                </Text>
-                <Text style={[styles.sayacSure, { color: tema.vurgu }]}>{sayacYazisi(kalan)}</Text>
-              </View>
-            );
-          })}
+          {robot.sayaclar.map((sayac, n) => (
+            <View style={styles.sayacSatir} key={`${sayac.tur}-${n}`}>
+              <Text style={[styles.sayacAd, { color: tema.ikincilMetin }]}>
+                {sayac.tur === 'pomodoro' ? `Pomodoro ${sayac.tur_no}/${sayac.tur_sayisi}` : sayac.tur === 'hatirlatma' ? 'Hatırlatma' : 'Zamanlayıcı'}
+              </Text>
+              <Text style={[styles.sayacSure, { color: tema.vurgu }]}>{sayacYazisi(sayac.kalan_sn)}</Text>
+            </View>
+          ))}
         </Kart>
       ) : null}
 

@@ -42,7 +42,6 @@ CEVRIMICI_SN = 12.0             # son nabız bu kadar yeniyse robot çevrimiçi 
 SORU_MAX = 200
 SOYLE_MAX = 200                 # seri satır 255 bayt tavanına sığmalı
 GECMIS_SAAT = 1                 # ruh hâli grafiği: son 1 saat, dakikada bir örnek
-SOHBET_SURUM_ARTAN = 1.0        # saniye; sohbet listesi en fazla bu sıklıkta "değişti" sayılır
 
 _DURUMLAR = ("IDLE", "LISTENING", "THINKING", "TALKING", "HAPPY", "SAD", "SURPRISED", "DIZZY", "SLEEPY")
 _YUZLER = ("happy", "sad", "surprised", "dizzy", "listening", "thinking", "sleepy", "idle")
@@ -56,7 +55,6 @@ _gecmis = deque()               # (monotonic, m, e, durum) — dakikada bir örn
 _komutlar = deque()             # (monotonic, satır)
 _eylemler = deque()             # (monotonic, eylem dict)
 _sohbet_surum = 0
-_sohbet_zaman = 0.0
 
 _kopru = None                   # pitircik_kopru modülü (dairesel import olmasın diye kayıt sırasında verilir)
 
@@ -388,17 +386,16 @@ def uygulama_sohbet():
         limit = int(request.args.get("limit", 50))
     except ValueError:
         limit = 50
-    return jsonify({"turlar": sohbet_oku(limit), "sohbet_surum": _sohbet_surum})
+    with _kilit:
+        surum = _sohbet_surum
+    return jsonify({"turlar": sohbet_oku(limit), "sohbet_surum": surum})
 
 
 def _sohbet_dokun():
-    """Yeni konuşma kaydı düştüğünde sürümü artır (en fazla saniyede bir)."""
-    global _sohbet_surum, _sohbet_zaman
-    simdi = _simdi()
+    """Her yazılmış sohbet turu mobil tarafta bir güncelleme bildirir."""
+    global _sohbet_surum
     with _kilit:
-        if simdi - _sohbet_zaman >= SOHBET_SURUM_ARTAN:
-            _sohbet_surum += 1
-            _sohbet_zaman = simdi
+        _sohbet_surum += 1
 
 
 # --------------------------------------------------------------------------

@@ -107,8 +107,8 @@ export class PitircikApi {
     return this.istek<DurumCevabi>('/uygulama/durum', { sinyal, deneme: 0 });
   }
 
-  sohbet() {
-    return this.istek<SohbetCevabi>('/uygulama/sohbet?limit=50', { deneme: 0 });
+  sohbet(sinyal?: AbortSignal) {
+    return this.istek<SohbetCevabi>('/uygulama/sohbet?limit=50', { sinyal, deneme: 0 });
   }
 
   sor(metin: string) {

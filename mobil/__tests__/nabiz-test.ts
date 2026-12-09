@@ -72,6 +72,14 @@ test('aynı yüz dilimi kalır, halkalar ve ayarlar yeni duruma yazılır', asyn
   expect(yuzModeli(adim.yuz?.durum, Boolean(adim.yuz?.cevrimici)).stil).toBe('idle');
 });
 
+test('yüz ve ruh hâli değişmese de yeni sohbet sürümü ve robot sayaç süresi görünür', () => {
+  const ilk = yuk('IDLE');
+  const yeniSohbet = { ...yuk('IDLE'), sohbet_surum: ilk.sohbet_surum + 1 };
+  expect(durumSec(ilk, yeniSohbet)).toBe(yeniSohbet);
+  const yeniSayac = yuk('IDLE', true, { sayaclar: [{ tur: 'zamanlayici', kalan_sn: 29 }] });
+  expect(durumSec(ilk, yeniSayac).robot.sayaclar?.[0].kalan_sn).toBe(29);
+});
+
 test('zaman aşımı ve ulaşılamayan köprü Türkçe hatadır, sonraki durum yüzü geri getirir', async () => {
   const idle = yuk('IDLE');
   const bellek = { durum: idle, yuz: yuzDilimi('IDLE', true) };

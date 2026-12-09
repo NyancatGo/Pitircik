@@ -7,7 +7,7 @@ import { hataYazisi } from '@/src/api/istemci';
 import { Kart, Tus } from '@/src/components/Ortak';
 import { useTema } from '@/src/tema/useTema';
 import type { Tema } from '@/src/tema/renkler';
-import { sayacKalanSaniye, sayacYazisi } from '@/src/veri/ornek';
+import { sayacYazisi } from '@/src/veri/ornek';
 
 export default function AsistanEkrani() {
   const { api, durum, ornekMod, yapilacaklar, yapilacakYenile, yapilacakEkle, yapilacakSil, komutGonder } = useBaglanti();
@@ -21,15 +21,13 @@ export default function AsistanEkrani() {
   const [hata, setHata] = useState<string | null>(null);
   const [bilgi, setBilgi] = useState<string | null>(null);
   const [calisiyor, setCalisiyor] = useState(false);
-  const [gecen, setGecen] = useState(0);
   const insets = useSafeAreaInsets();
   const tema = useTema();
   const robot = durum?.robot;
 
   useEffect(() => {
-    const zaman = setInterval(() => setGecen((n) => n + 1), 1000);
     const ilk = setTimeout(() => yapilacakYenile().catch((e) => setHata(hataYazisi(e))), 0);
-    return () => { clearInterval(zaman); clearTimeout(ilk); };
+    return () => clearTimeout(ilk);
   }, [yapilacakYenile]);
 
   async function islem(fn: () => Promise<void>, basari: string) {
@@ -87,7 +85,7 @@ export default function AsistanEkrani() {
               <Text style={[styles.metin, { color: tema.ikincilMetin }]}>
                 {s.tur === 'pomodoro' ? `Pomodoro ${s.tur_no}/${s.tur_sayisi} · ${s.evre === 'mola' ? 'Mola' : 'Çalışma'}` : s.tur === 'hatirlatma' ? 'Hatırlatma' : 'Zamanlayıcı'}
               </Text>
-              <Text style={[styles.sayacSure, { color: tema.vurgu }]}>{sayacYazisi(sayacKalanSaniye(s.kalan_sn, gecen * 1000))}</Text>
+              <Text style={[styles.sayacSure, { color: tema.vurgu }]}>{sayacYazisi(s.kalan_sn)}</Text>
             </View>
           ))}
           <Tus ad="Tüm sayaçları iptal et" tema={tema} ikincil onPress={() => {
