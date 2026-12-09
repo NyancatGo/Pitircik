@@ -3001,6 +3001,12 @@ def uygulama_teslim_testleri():
             with patch.object(U, "_simdi", return_value=U._simdi() + U.OGE_OMUR_SN + 1):
                 kontrol("süresi dolan komut gönderilmez ve sonucu görünür",
                         "teslim" not in robot() and sorgu(dorduncu) == "zaman_asimi")
+            besinci = komut("komut", {"ad": "ses", "deger": 32})
+            robot()
+            with patch.object(U, "_simdi", return_value=U._simdi() + U.OGE_OMUR_SN + 1):
+                kapanis = robot({"teslim_onay": besinci, "teslim_uygulandi": True})
+                kontrol("süre sınırında gelen gerçek onay korunur",
+                        "teslim" not in kapanis and sorgu(besinci) == "uygulandi")
         finally:
             U._teslimler.clear()
             U._teslim_sonuclari.clear()
