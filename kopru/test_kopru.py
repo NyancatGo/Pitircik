@@ -16,6 +16,7 @@ import wave
 from datetime import datetime
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import patch
 
 import numpy as np
 
@@ -2874,6 +2875,17 @@ def uygulama_testleri():
         govde = r.get_data(as_text=True)
         kontrol("eşleştirme sayfası QR + adres içerir",
                 r.status_code == 200 and "svg" in govde and "Pıtırcık" in govde and "192.168.137.1" in govde)
+        with patch.object(K, "yerel_ipler", return_value=(["192.0.2.12", "192.168.137.1"], "192.0.2.12")):
+            govde = c.get("/uygulama/eslestir").get_data(as_text=True)
+            kontrol("varsayılan eşleştirme QR'ı Windows etkin noktasını seçer",
+                    "<code>192.168.137.1:5000</code>" in govde)
+            govde = c.get("/uygulama/eslestir?adres=192.168.43.2").get_data(as_text=True)
+            kontrol("elle seçilen eşleştirme adresi öncelikli",
+                    "<code>192.168.43.2:5000</code>" in govde)
+        with patch.object(K, "yerel_ipler", return_value=(["192.0.2.12"], "192.0.2.12")):
+            govde = c.get("/uygulama/eslestir").get_data(as_text=True)
+            kontrol("etkin nokta yokken mevcut varsayılan adres kullanılır",
+                    "<code>192.0.2.12:5000</code>" in govde)
         eski = U.anahtar_al()
         kontrol("anahtar yenileme yerelden çalışır", c.post("/uygulama/anahtar_yenile").status_code == 200)
         yeni = U.anahtar_al()
