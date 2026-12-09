@@ -791,6 +791,8 @@ def _arac_ozet(ad, argumanlar):
             return str(arg.get("calisma_dk") if arg.get("calisma_dk") is not None else ayarlar.POMODORO_CALISMA_DK)
         if ad == "sayac_iptal":
             return str(arg.get("hedef") or "")
+        if ad == "sayac_ekrani":
+            return str(arg.get("mod") or "")
         if ad == "hesapla":
             return str(arg.get("ifade") or "")[:40]
         if ad == "birim_cevir":
@@ -919,6 +921,7 @@ _YAN_ETKI_KELIME = {
     "yapilacak_tamamla": ("sil", "listeme"),
     "yapilacaklari_temizle": ("sil", "listeme"),
     "sayac_iptal": ("iptal", "sil"),
+    "sayac_ekrani": ("ekran", "goster", "gizle", "acikkalsin"),
     "zamanlayici_kur": ("zamanlayici",),
     "hatirlatici_kur": ("hatirlat",),
     "pomodoro_baslat": ("pomodoro",),
@@ -970,7 +973,7 @@ def _llm_json_oku(mesaj):
 
 def llm_cagri(client, soru: str, m: int, e: int, sicaklik, gecmis=None,
               sevilme=None, sallanma=None, ilgisizlik=None, sayaclar=None, arac_kullan=None,
-              gunluk_sohbet=None, gun_dilimi=None):
+              gunluk_sohbet=None, gun_dilimi=None, sayac_ekrani_destekli=False):
     """(dict, model, eylemler, arac_iz) döner. dict: cevap, duygu, ekran (jest modelden gelir).
     gecmis: [(soru, cevap, duygu, ekran, jest, devam_dinle), ...] (eski 4'lü tur da okunur).
     Araç turu en fazla ARAC_TUR_MAX. Hafızaya araç mesajı yazılmaz; onu çağıran yapar.
@@ -1002,7 +1005,10 @@ def llm_cagri(client, soru: str, m: int, e: int, sicaklik, gecmis=None,
     for model in list(_llm_modeller):
         mesajlar = list(temel)
         eylemler = []
-        baglam = {"sayaclar": [dict(s) for s in (sayaclar or []) if isinstance(s, dict)]}
+        baglam = {
+            "sayaclar": [dict(s) for s in (sayaclar or []) if isinstance(s, dict)],
+            "sayac_ekrani_destekli": sayac_ekrani_destekli,
+        }
         sec = dict(_llm_secenek_onbellek.get(model) or {
             "rf": "schema", "tok": "max_completion_tokens", "reasoning": ayarlar.LLM_AKIL_SIRASI[0]})
         sec["arac"] = True
@@ -1499,7 +1505,8 @@ def _bos_duyulan(metin: str) -> bool:
 
 
 def isle(duyulan: str, stt_s: float, stt_model, m, e, sic, t0: float, parcali: bool = False,
-         sevilme=None, sallanma=None, ilgisizlik=None, oturum=None, sayaclar=None):
+         sevilme=None, sallanma=None, ilgisizlik=None, oturum=None, sayaclar=None,
+         sayac_ekrani_destekli=False):
     """STT sonrası ortak hat: LLM -> temizle -> TTS -> önbellek -> JSON.
     parcali=True: JSON LLM'den hemen sonra döner (pcm_bytes=-1); ses arka planda cümle cümle üretilir,
     ESP32 GET /audio/<id>?p=0,1,... ile alır.
@@ -1520,7 +1527,8 @@ def isle(duyulan: str, stt_s: float, stt_model, m, e, sic, t0: float, parcali: b
         t = time.time()
         veri, llm_model, eylemler, arac_iz = llm_cagri(
             _client, duyulan, m, e, sic, gecmis, sevilme, sallanma, ilgisizlik, sayaclar=sayaclar,
-            gunluk_sohbet=gunluk_sohbet_oku(), gun_dilimi=ayarlar.gun_dilimi_yazi(datetime.now().hour))
+            gunluk_sohbet=gunluk_sohbet_oku(), gun_dilimi=ayarlar.gun_dilimi_yazi(datetime.now().hour),
+            sayac_ekrani_destekli=sayac_ekrani_destekli)
         llm_s = time.time() - t
         ham_cevap = str(veri.get("cevap", "")).strip()
         cevap = ham_cevap or "Hmm, bir an düşündüm ama söyleyemedim."
@@ -1608,7 +1616,7 @@ def ask():
             return jsonify({"sessiz": True, "duyulan": ""})
         return isle(duyulan, stt_s, stt_model, m, e, sic, t0, parcali=_parcali_mi(),
                     sevilme=sevilme, sallanma=sallanma, ilgisizlik=ilgisizlik, oturum=oturum,
-                    sayaclar=sayaclar)
+                    sayaclar=sayaclar, sayac_ekrani_destekli=request.headers.get("X-Sayac-Ekrani") == "1")
     except Exception as ex:  # noqa: BLE001
         log(f"  [HATA] /ask: {type(ex).__name__}: {guvenli_metin(ex)}")
         return jsonify({"hata": "openai hatasi"}), 503
@@ -1629,7 +1637,8 @@ def ask_text():
     try:
         return isle(soru, 0.0, None, m, e, sic, t0, parcali=_parcali_mi(),
                     sevilme=sevilme, sallanma=sallanma, ilgisizlik=ilgisizlik, oturum=oturum_oku(),
-                    sayaclar=zamanlayici_oku())
+                    sayaclar=zamanlayici_oku(),
+                    sayac_ekrani_destekli=request.headers.get("X-Sayac-Ekrani") == "1")
     except Exception as ex:  # noqa: BLE001
         log(f"  [HATA] /ask_text: {type(ex).__name__}: {guvenli_metin(ex)}")
         return jsonify({"hata": "openai hatasi"}), 503

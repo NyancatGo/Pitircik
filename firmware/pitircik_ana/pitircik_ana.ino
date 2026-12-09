@@ -184,9 +184,11 @@ enum EvtType : uint8_t {
 // Kopru "eylemler" ogesi. Metinler UTF-8, tampon 200 bayt (sonu 0).
 enum EylemTur : uint8_t {
   EYLEM_ZAMAN = 1, EYLEM_HATIR, EYLEM_POMO, EYLEM_IPTAL,
-  EYLEM_OYUN                // zar / yazi-tura / tas-kagit-makas: ekranda animasyon
+  EYLEM_OYUN,               // zar / yazi-tura / tas-kagit-makas: ekranda animasyon
+  EYLEM_SAYAC_EKRAN
 };
 enum OyunTur : uint8_t { OYUN_ZAR = 1, OYUN_YAZITURA, OYUN_TKM };
+enum SayacEkranModu : uint8_t { SAYAC_EKRAN_GIZLI = 0, SAYAC_EKRAN_SURELI, SAYAC_EKRAN_TAM };
 
 // Kopru "jest": cevaptan sonra yuzle yapilan hareket
 enum JestTur : uint8_t {
@@ -355,6 +357,8 @@ struct SayacKaydi {
   char metinBitti[METIN_BAYT];
 };
 static SayacKaydi gSayac[SAYAC_MAX];
+static SayacEkranModu gSayacEkranModu = SAYAC_EKRAN_GIZLI;
+static uint32_t gSayacEkranBitisMs = 0;
 
 // X-Zamanlayici. UI en fazla saniyede bir (ve tablo degisince) yazar.
 static char gZamanHdr[128] = "";
@@ -1781,6 +1785,19 @@ static bool eylemCoz(JsonObject o, EylemMsg *m) {
     metinKopya(m->metin3, sizeof(m->metin3), o["metinler"]["bitti"] | "");
     return true;
   }
+  if (strcmp(tur, "sayac_ekrani") == 0) {
+    m->tur = EYLEM_SAYAC_EKRAN;
+    const char *mod = o["mod"] | "";
+    if (strcmp(mod, "sureli") == 0) {
+      m->hedef = SAYAC_EKRAN_SURELI;
+      m->sn = sayiAl(o["sn"], 0);
+      return m->sn > 0 && m->sn <= SAYAC_SN_TAVAN;
+    }
+    if (strcmp(mod, "tam_ekran") == 0) m->hedef = SAYAC_EKRAN_TAM;
+    else if (strcmp(mod, "gizle") == 0) m->hedef = SAYAC_EKRAN_GIZLI;
+    else return false;
+    return true;
+  }
   if (strcmp(tur, "zar") == 0) {
     m->tur = EYLEM_OYUN;
     m->hedef = OYUN_ZAR;
@@ -2052,6 +2069,7 @@ static void bridgeAsk(bool isAudio, const char *soru, size_t audioBytes,
     if (!http.begin(client, url)) { makeOffline(a, "http.begin hatasi"); return; }
     addCommonHeaders(http, m, e, s, h, i, tempC);
     http.addHeader("X-Parcali", "1");
+    http.addHeader("X-Sayac-Ekrani", "1");
     if (isAudio && gOtoIstek) http.addHeader("X-Oto", "1");
     if (isAudio) {
       http.addHeader("Content-Type", "application/octet-stream");
@@ -2946,15 +2964,24 @@ static uint32_t sayacKalanSn(const SayacKaydi &s, uint32_t now) {
 }
 
 static const SayacKaydi *sayacEkranSec(uint32_t now) {
+  if (gSayacEkranModu == SAYAC_EKRAN_GIZLI) return nullptr;
+  if (gSayacEkranModu == SAYAC_EKRAN_SURELI && (int32_t)(now - gSayacEkranBitisMs) >= 0) {
+    gSayacEkranModu = SAYAC_EKRAN_GIZLI;
+    return nullptr;
+  }
   const SayacKaydi *secim = nullptr;
   uint32_t enAzKalan = UINT32_MAX;
+  bool devamEdiyor = false;
   for (const SayacKaydi &s : gSayac) {
+    // Anons bekleyen Pomodoro'nun sonraki fazinda ekran yeniden gorunur.
+    if (s.tur != 0) devamEdiyor = true;
     uint32_t kalan = sayacKalanSn(s, now);
     if (kalan != 0 && kalan < enAzKalan) {
       secim = &s;
       enAzKalan = kalan;
     }
   }
+  if (!devamEdiyor) gSayacEkranModu = SAYAC_EKRAN_GIZLI;
   return secim;
 }
 
@@ -3068,6 +3095,14 @@ static int sayacPomoSlot() {
 
 static void sayacUygula(const EylemMsg *m) {
   if (!m) return;
+  if (m->tur == EYLEM_SAYAC_EKRAN) {
+    gSayacEkranModu = (SayacEkranModu)m->hedef;
+    if (gSayacEkranModu == SAYAC_EKRAN_SURELI) {
+      gSayacEkranBitisMs = millis() + (uint32_t)m->sn * 1000UL;
+    }
+    Serial.printf("[Sayac] ekran mod=%u sure=%ld\r\n", (unsigned)m->hedef, (long)m->sn);
+    return;
+  }
   if (m->tur == EYLEM_IPTAL) {
     const char *ad = "hepsi";
     for (int i = 0; i < SAYAC_MAX; i++) {
@@ -3219,6 +3254,7 @@ static bool sayacAnonsDene(uint32_t now) {
 
 static void sayacTemizle() {
   for (int i = 0; i < SAYAC_MAX; i++) memset(&gSayac[i], 0, sizeof(gSayac[i]));
+  gSayacEkranModu = SAYAC_EKRAN_GIZLI;
 }
 
 static void sayacListele(uint32_t now) {
@@ -3468,6 +3504,7 @@ static void uiTask(void *pv) {
   uint32_t modTekBas = 0;                      // tek tik: MOD bu andan 350 ms sonra
   uint32_t tersSon = 0;
   bool tepkiCizildi = false;
+  bool sayacCizildi = false;
   bool yanUyku = false;                        // yan yatinca uyudu (dogrulunca uyanir)
   float dinleSeviye = 0.0f;
   uint32_t canliSonraki = millis() + 25000u;   // bosta irkilip bakma
@@ -4572,13 +4609,16 @@ static void uiTask(void *pv) {
 
     // 9) Ekran (~25 FPS). Ozel yuzler ve uyku RoboEyes yerine kendi cizilir.
     if (ozel == OY_NEFES) lastInteractMs = now;     // replik yuzu nefes sayacini durdurmasin
+    const SayacKaydi *aktifSayac = sayacEkranSec(now);
+    if (gState == ST_LISTENING) aktifSayac = nullptr;
     if (gOledOk && !modOverlay && !remindOn && (now - lastFrameMs) >= 40) {
       lastFrameMs = now;
       // Tepki klibi: konusma agzi. Gunun sozu yazisi (OY_SOZ) ekranda kalir.
       bool tepkiYuz = gTepkiCal && ozel != OY_SOZ
           && gState != ST_LISTENING && gState != ST_THINKING && gState != ST_TALKING;
-      const SayacKaydi *aktifSayac = (gState == ST_IDLE || gState == ST_SLEEPY) ? sayacEkranSec(now) : nullptr;
-      if (tepkiYuz) {
+      if (aktifSayac) {
+        sayacEkraniCiz(*aktifSayac, now);
+      } else if (tepkiYuz) {
         if (!tepkiCizildi) talkFaceReset();
         drawTalkFace((DuyguTipi)gTepkiDuygu, now);
       } else if (ozel == OY_OYUN) {
@@ -4589,6 +4629,7 @@ static void uiTask(void *pv) {
         else yuzTasKagitMakas(display, gOyunMsg.veri[0], gOyunMsg.veri[1], gOyunMsg.veri[2], t);
       } else if (gState == ST_TALKING) {
         if (!gKonusmaYazi) drawTalkFace(pendingEmotion, now);
+        else if (sayacCizildi) drawTalkScreen(talkScreenCopy);
       } else if (ozel == OY_KALP) {
         yuzKalpGoz(display, now);
       } else if (ozel == OY_ESNEME) {
@@ -4604,6 +4645,8 @@ static void uiTask(void *pv) {
         lastInteractMs = now;                           // egzersizde uyumasin
       } else if (ozel == OY_SOZ) {
         // gunun sozu ekranda duruyor
+        int yilGunu = 0;
+        if (sayacCizildi && yerelTarih(nullptr, &yilGunu)) drawTalkScreen(gununSozu(yilGunu));
       } else if (ozel == OY_TITRE) {
         yuzTitreme(display, (float)(now - ozelBas) / (float)TITREME_MS);
       } else if (ozel == OY_ERIME) {
@@ -4622,8 +4665,6 @@ static void uiTask(void *pv) {
           case JEST_MERAK:        yuzMerak(display, now); break;
           default:                ozelSure = 1; break;
         }
-      } else if (aktifSayac) {
-        sayacEkraniCiz(*aktifSayac, now);
       } else if (gState == ST_SLEEPY) {
         uint32_t uykuGecen = now - gUykuBasMs;
         if (gCanliAcik && uykuGecen < UYKU_KAPANIS_MS) {
@@ -4706,7 +4747,8 @@ static void uiTask(void *pv) {
         }
         roboEyes.update();
       }
-      tepkiCizildi = tepkiYuz;
+      sayacCizildi = aktifSayac != nullptr;
+      tepkiCizildi = !sayacCizildi && tepkiYuz;
     }
     if (gState != ST_THINKING) thinkingAnimClear();
     gBostaYuz = (gState == ST_IDLE && !modOverlay && !remindOn && ozel == OY_YOK) ? 1 : 0;
