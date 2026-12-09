@@ -377,7 +377,6 @@ def robot_nabiz():
             _gecmis.append((simdi, d["m"], d["e"], d["durum"]))
             while _gecmis and simdi - _gecmis[0][0] > GECMIS_SAAT * 3600:
                 _gecmis.popleft()
-        _temizle_kilitli(simdi)
         _robot_baslangic = baslangic
         while _teslimler and _teslimler[0][1] != baslangic:
             _, _, paket = _teslimler.popleft()
@@ -385,6 +384,7 @@ def robot_nabiz():
         if _teslimler and _teslimler[0][2]["id"] == onay and isinstance(uygulandi, bool):
             _teslimler.popleft()
             _teslim_sonuclari[onay] = (simdi, "uygulandi" if uygulandi else "reddedildi")
+        _temizle_kilitli(simdi)
         teslim = _teslimler[0][2] if _teslimler else None
         komutlar = [s for _, s in list(_komutlar)[:NABIZ_KOMUT_MAX]]
         for _ in range(len(komutlar)):
