@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { FlatList, KeyboardAvoidingView, Platform, StyleSheet, Text, TextInput, View } from 'react-native';
+import { useFocusEffect } from 'expo-router';
 
 import { useBaglanti } from '@/src/baglanti/BaglantiContext';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -30,23 +31,25 @@ export default function SohbetEkrani() {
   const [metin, setMetin] = useState('');
   const [gonderiliyor, setGonderiliyor] = useState(false);
   const [hata, setHata] = useState<string | null>(null);
+  const [yenilemeHatasi, setYenilemeHatasi] = useState<string | null>(null);
   const liste = useRef<FlatList<SohbetTuru>>(null);
   const insets = useSafeAreaInsets();
   const tema = useTema();
   const robot = durum?.robot;
   const kopru = durum?.kopru;
-  const mesgul = !ornekMod && (!robot?.cevrimici || ['THINKING', 'TALKING'].includes(robot?.durum ?? ''));
+  const sohbetSurumu = durum?.sohbet_surum;
+  const cevrimdisi = !ornekMod && !robot?.cevrimici;
+  const mesgul = !ornekMod && ['THINKING', 'TALKING'].includes(robot?.durum ?? '');
   const gunlukDoldu = !ornekMod && Boolean(kopru && kopru.gunluk_istek >= kopru.gunluk_sinir);
 
-  const guncelle = useCallback(() => {
-    sohbetYenile().catch((e) => setHata(hataYazisi(e)));
-  }, [sohbetYenile]);
-
-  useEffect(() => {
-    const zaman = setInterval(guncelle, 4000);
-    const ilk = setTimeout(guncelle, 0);
-    return () => { clearInterval(zaman); clearTimeout(ilk); };
-  }, [guncelle]);
+  useFocusEffect(useCallback(() => {
+    if (ornekMod || sohbetSurumu === undefined) return;
+    const denetleyici = new AbortController();
+    sohbetYenile(denetleyici.signal)
+      .then(() => { if (!denetleyici.signal.aborted) setYenilemeHatasi(null); })
+      .catch((e) => { if (!denetleyici.signal.aborted) setYenilemeHatasi(hataYazisi(e)); });
+    return () => denetleyici.abort();
+  }, [ornekMod, sohbetSurumu, sohbetYenile]));
 
   useEffect(() => {
     const zaman = setTimeout(() => liste.current?.scrollToEnd({ animated: true }), 100);
@@ -55,7 +58,7 @@ export default function SohbetEkrani() {
 
   async function gonder() {
     const soru = metin.trim();
-    if (!soru || gonderiliyor || mesgul || gunlukDoldu) return;
+    if (!soru || gonderiliyor || cevrimdisi || mesgul || gunlukDoldu) return;
     setGonderiliyor(true);
     setHata(null);
     setMetin('');
@@ -81,9 +84,10 @@ export default function SohbetEkrani() {
         </Text>
       </View>
       <Text style={[styles.durum, { color: tema.ikincilMetin }]}>
-        {ornekMod ? 'Örnek sohbet modu' : mesgul ? 'Pıtırcık şu an meşgul…' : 'Sorun robotta sesli yanıtlanır.'}
+        {ornekMod ? 'Örnek sohbet modu' : cevrimdisi ? 'Pıtırcık çevrimdışı.' : mesgul ? 'Pıtırcık şu an meşgul…' : 'Sorun robotta sesli yanıtlanır.'}
       </Text>
       {hata ? <Text style={[styles.hata, { color: tema.hata }]}>{hata}</Text> : null}
+      {yenilemeHatasi && !ornekMod ? <Text style={[styles.hata, { color: tema.hata }]}>{yenilemeHatasi}</Text> : null}
       <FlatList
         ref={liste}
         data={sohbet.turlar}
@@ -97,14 +101,14 @@ export default function SohbetEkrani() {
           value={metin}
           onChangeText={setMetin}
           onSubmitEditing={gonder}
-          placeholder={gunlukDoldu ? 'Günlük soru sınırı doldu' : mesgul ? 'Pıtırcık meşgul…' : 'Bir soru yaz…'}
+          placeholder={gunlukDoldu ? 'Günlük soru sınırı doldu' : cevrimdisi ? 'Robot çevrimdışı' : mesgul ? 'Pıtırcık meşgul…' : 'Bir soru yaz…'}
           placeholderTextColor={tema.ikincilMetin}
           style={[styles.girdi, { color: tema.metin, borderColor: tema.kenar, backgroundColor: tema.zemin }]}
           maxLength={200}
-          editable={!gonderiliyor && !mesgul && !gunlukDoldu}
+          editable={!gonderiliyor && !cevrimdisi && !mesgul && !gunlukDoldu}
           accessibilityLabel="Pıtırcık’a soru"
         />
-        <Tus ad={gonderiliyor ? 'Gönderiliyor…' : 'Gönder'} tema={tema} onPress={gonder} disabled={gonderiliyor || mesgul || gunlukDoldu || !metin.trim()} />
+        <Tus ad={gonderiliyor ? 'Gönderiliyor…' : 'Gönder'} tema={tema} onPress={gonder} disabled={gonderiliyor || cevrimdisi || mesgul || gunlukDoldu || !metin.trim()} />
       </View>
     </KeyboardAvoidingView>
   );

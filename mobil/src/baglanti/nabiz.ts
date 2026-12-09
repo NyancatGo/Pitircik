@@ -104,6 +104,7 @@ export function durumSec(onceki: DurumCevabi | null, gelen: DurumCevabi): DurumC
   const x = onceki.robot;
   const y = gelen.robot;
   const ayni = x.durum === y.durum
+    && onceki.sohbet_surum === gelen.sohbet_surum
     && Boolean(x.cevrimici) === Boolean(y.cevrimici)
     && x.m === y.m
     && x.e === y.e

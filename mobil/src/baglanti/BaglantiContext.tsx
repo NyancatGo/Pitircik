@@ -20,7 +20,7 @@ interface BaglantiDeger {
   baglantiyiKes: () => Promise<void>;
   yenile: () => Promise<void>;
   sohbet: SohbetCevabi;
-  sohbetYenile: () => Promise<void>;
+  sohbetYenile: (sinyal: AbortSignal) => Promise<void>;
   sorGonder: (metin: string) => Promise<void>;
   soyleGonder: (metin: string) => Promise<void>;
   komutGonder: (ad: string, veri?: Record<string, unknown>) => Promise<void>;
@@ -33,6 +33,7 @@ interface BaglantiDeger {
 }
 
 const BaglantiContext = createContext<BaglantiDeger | null>(null);
+const BOS_SOHBET: SohbetCevabi = { sohbet_surum: 0, turlar: [] };
 
 export function BaglantiSaglayici({ children }: { children: React.ReactNode }) {
   const [baglanti, setBaglanti] = useState<BaglantiBilgisi | null>(null);
@@ -41,7 +42,8 @@ export function BaglantiSaglayici({ children }: { children: React.ReactNode }) {
   const [ornekMod, setOrnekMod] = useState(false);
   const [ornekAdim, setOrnekAdim] = useState(0);
   const [hata, setHata] = useState<string | null>(null);
-  const [sohbet, setSohbet] = useState<SohbetCevabi>(ORNEK_SOHBET);
+  const [sohbet, setSohbet] = useState<SohbetCevabi>(BOS_SOHBET);
+  const [ornekSohbet, setOrnekSohbet] = useState<SohbetCevabi>(ORNEK_SOHBET);
   const [yapilacaklar, setYapilacaklar] = useState<YapilacakMadde[]>(ORNEK_YAPILACAKLAR);
   const [istatistik, setIstatistik] = useState<Istatistik | null>(ORNEK_ISTATISTIK);
   const [bekleyenAyar, setBekleyenAyar] = useState<AyarDegisikligi | null>(null);
@@ -131,6 +133,7 @@ export function BaglantiSaglayici({ children }: { children: React.ReactNode }) {
     oturum.current?.abort();
     setOrnekMod(false);
     setBaglanti({ ...bilgi });
+    setSohbet(BOS_SOHBET);
     setDurum(yeni);
     setYuz(yuzDilimi(yeni.robot.durum, Boolean(yeni.robot.cevrimici)));
     setHata(null);
@@ -140,15 +143,18 @@ export function BaglantiSaglayici({ children }: { children: React.ReactNode }) {
     await baglantiSil();
     oturum.current?.abort();
     setBaglanti(null);
+    setSohbet(BOS_SOHBET);
     setDurum(null);
     setYuz(null);
     setHata(null);
   }, []);
 
-  const sohbetYenile = useCallback(async () => {
-    if (!api || ornekMod) return;
-    setSohbet(await api.sohbet());
-  }, [api, ornekMod]);
+  const sohbetYenile = useCallback(async (sinyal: AbortSignal) => {
+    const baglantiSinyali = oturum.current?.signal;
+    if (!api || ornekMod || !uygulamaAktif || !baglantiSinyali || baglantiSinyali.aborted || sinyal.aborted) return;
+    const guncel = await api.sohbet(sinyal);
+    if (canli.current && !sinyal.aborted && !baglantiSinyali.aborted) setSohbet(guncel);
+  }, [api, ornekMod, uygulamaAktif]);
 
   const yapilacakYenile = useCallback(async () => {
     if (!api || ornekMod) return;
@@ -162,8 +168,8 @@ export function BaglantiSaglayici({ children }: { children: React.ReactNode }) {
   }, [api, ornekMod]);
 
   const sorGonder = useCallback(async (metin: string) => {
-    if (ornekMod || !api) {
-      setSohbet((onceki) => ({
+    if (ornekMod) {
+      setOrnekSohbet((onceki) => ({
         sohbet_surum: onceki.sohbet_surum + 1,
         turlar: [...onceki.turlar, {
           zaman: new Date().toISOString(), duyulan: metin,
@@ -173,9 +179,9 @@ export function BaglantiSaglayici({ children }: { children: React.ReactNode }) {
       }));
       return;
     }
+    if (!api) throw new ApiHatasi('baglanti', 'Köprüye ulaşılamadı.');
     await api.sor(metin);
-    await sohbetYenile();
-  }, [api, ornekMod, sohbetYenile]);
+  }, [api, ornekMod]);
 
   const soyleGonder = useCallback(async (metin: string) => {
     if (!ornekMod && api) await api.soyle(metin);
@@ -242,7 +248,7 @@ export function BaglantiSaglayici({ children }: { children: React.ReactNode }) {
     eslestir,
     baglantiyiKes,
     yenile,
-    sohbet: ornekMod ? sohbet : sohbet,
+    sohbet: ornekMod ? ornekSohbet : sohbet,
     sohbetYenile,
     sorGonder,
     soyleGonder,
@@ -253,7 +259,7 @@ export function BaglantiSaglayici({ children }: { children: React.ReactNode }) {
     yapilacakSil,
     istatistik,
     istatistikYenile,
-  }), [api, baglanti, baglantiyiKes, bekleyenAyar, durum, eslestir, hata, istatistik, istatistikYenile, komutGonder, ornekAdim, ornekMod, sohbet, sohbetYenile, sorGonder, soyleGonder, yapilacakEkle, yapilacakSil, yapilacakYenile, yapilacaklar, yenile, yuz]);
+  }), [api, baglanti, baglantiyiKes, bekleyenAyar, durum, eslestir, hata, istatistik, istatistikYenile, komutGonder, ornekAdim, ornekMod, ornekSohbet, sohbet, sohbetYenile, sorGonder, soyleGonder, yapilacakEkle, yapilacakSil, yapilacakYenile, yapilacaklar, yenile, yuz]);
 
   return <BaglantiContext.Provider value={deger}>{children}</BaglantiContext.Provider>;
 }

@@ -2857,6 +2857,14 @@ def uygulama_testleri():
                 j["bugun_soru"] == 2 and j["ortalama_ilk_ses_sn"] == 2.0 and j["ortalama_toplam_sn"] == 4.0
                 and j["duygular"] == {"mutlu": 1, "saskin": 1})
         kontrol("ruh geçmişi grafikte", len(j["ruh_gecmisi"]) >= 1 and j["ruh_gecmisi"][-1]["m"] == 62.5)
+        surum = get("/uygulama/durum").get_json()["sohbet_surum"]
+        K.jsonl_yaz(dict(kayit, duyulan="ilk"))
+        K.jsonl_yaz(dict(kayit, duyulan="ikinci"))
+        j = get("/uygulama/sohbet?limit=10").get_json()
+        kontrol("art arda yazılan her sohbet turu mobil sürümü değiştirir",
+                j["sohbet_surum"] == surum + 2
+                and get("/uygulama/durum").get_json()["sohbet_surum"] == surum + 2
+                and [t["duyulan"] for t in j["turlar"][-2:]] == ["ilk", "ikinci"])
 
         print("\n-- eşleştirme (yalnız yerel) --")
         dis = {"environ_base": {"REMOTE_ADDR": "192.168.137.50"}}
