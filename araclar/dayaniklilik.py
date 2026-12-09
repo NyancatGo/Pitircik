@@ -15,6 +15,7 @@ import sys
 import time
 import urllib.error
 import urllib.request
+from collections import Counter
 from datetime import datetime, timedelta
 from pathlib import Path
 
@@ -101,6 +102,23 @@ def jsonl_yeni_kayitlar(kayit_klasoru, bas_tarih, bitis_tarih, bas_satirlar):
             pass
         gun += timedelta(days=1)
     return sonuc
+
+
+def test_kayitlarini_sec(kayitlar, kabul_edilen_sorular):
+    """Komut başına en fazla bir soru yanıtı ve ayrı anons kayıtları."""
+    kalan = Counter(soru.strip() for soru in kabul_edilen_sorular)
+    secilen = []
+    for kayit in kayitlar:
+        ham = kayit.get("duyulan")
+        if not kayit.get("cevap") or not isinstance(ham, str):
+            continue
+        soru = ham.strip()
+        if not soru:
+            secilen.append(dict(kayit, duyulan=""))
+        elif kalan[soru] > 0:
+            kalan[soru] -= 1
+            secilen.append(kayit)
+    return secilen
 
 
 def ozet_hesapla(ornekler, gonderilen, yeni_jsonl):
@@ -258,6 +276,7 @@ def kos(a):
     toplam_sn = a.sure_dk * 60.0
     hedef_soru = a.soru_sayisi
     ornekler, gonderilen = [], 0
+    kabul_edilen_sorular = []
     ara_plan = (list(ARA_KOMUTLAR) if (a.sure_dk >= 5.0 and not a.deneme) else [])
     ara_giden, ara_ok, son_soru_gecen = set(), 0, -1.0
     t0 = time.monotonic()
@@ -302,6 +321,8 @@ def kos(a):
                     time.sleep(4.0)
                 gonderilen += 1
                 son_soru_gecen = gecen
+                if sonuc_kod == 200:
+                    kabul_edilen_sorular.append(soru)
                 yaz("soru_gonderildi" if sonuc_kod == 200 else f"soru_hata_{sonuc_kod}", gonderilen)
                 print(f"  [{gecen / 60:5.1f} dk] soru {gonderilen}/{hedef_soru}: HTTP {sonuc_kod}", flush=True)
             for idx, (sno, gecikme, govde) in enumerate(ara_plan):
@@ -315,9 +336,10 @@ def kos(a):
                     print(f"  [{gecen / 60:5.1f} dk] ara komut ({govde.get('ad')}): HTTP {kkod}", flush=True)
             time.sleep(0.5)
             # Son soru gittiyse ve süre uzunsa cevap bekleme payı (en fazla 30 sn) süre içinde zaten örneklenir.
+        yaz("test_bitti")
 
     bitis_gun = datetime.now().date()
-    yeni = jsonl_yeni_kayitlar(kayit, bas_gun, bitis_gun, bas_satirlar)
+    yeni = test_kayitlarini_sec(jsonl_yeni_kayitlar(kayit, bas_gun, bitis_gun, bas_satirlar), kabul_edilen_sorular)
     ozet = ozet_hesapla(ornekler, gonderilen, yeni)
     gecti, nedenler = t15_karar(ozet, hedef_soru)
 
@@ -325,9 +347,9 @@ def kos(a):
     print(f"Yeniden baslama : {ozet['yeniden_baslama']}", flush=True)
     print(f"Heap (bas/min/son): {ozet['heap_bas']} / {ozet['heap_min']} / {ozet['heap_son']}", flush=True)
     print(f"RSSI (min/ort/max): {ozet['rssi_min']} / {ozet['rssi_ort']} / {ozet['rssi_max']}", flush=True)
-    print(f"Erisim orani (<=35 sn) : %{ozet.get('erisim_oran', ozet['cevrimici_oran']) * 100:.0f}", flush=True)
+    print(f"Erisim orani (<35 sn) : %{ozet.get('erisim_oran', ozet['cevrimici_oran']) * 100:.0f}", flush=True)
     print(f"En uzun nabiz araligi (sn): {ozet.get('en_uzun_sessizlik_sn')}", flush=True)
-    print(f"Anlik nabiz (<6 sn)    : %{ozet['cevrimici_oran'] * 100:.0f}", flush=True)
+    print(f"Koprunun cevrimici bayragi : %{ozet['cevrimici_oran'] * 100:.0f}", flush=True)
     print(f"Soru            : gonderilen {ozet['gonderilen']}, cevaplanan {ozet['cevaplanan']}, anons (/soyle) {ozet.get('anons_sayisi', 0)}", flush=True)
     if ara_plan:
         print(f"Ara komut (/komut): {ara_ok}/{len(ara_plan)} HTTP 200", flush=True)
@@ -349,7 +371,7 @@ def kos(a):
 
 def main(argv=None):
     p = argparse.ArgumentParser(description="T15 dayaniklilik testi")
-    p.add_argument("--deneme", action="store_true", help="kuru calisma: 1 soru, 30 sn")
+    p.add_argument("--deneme", action="store_true", help="kisa canli kosu: 1 soru, 36 sn")
     p.add_argument("--sure-dk", type=float, default=30.0)
     p.add_argument("--soru-aralik-sn", type=float, default=120.0)
     p.add_argument("--ornek-aralik-sn", type=float, default=10.0)

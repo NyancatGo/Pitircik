@@ -51,6 +51,15 @@ def saf_testler():
     kontrol("anons (/soyle) cevaplanan sayisini sisirmez",
             o_anons["cevaplanan"] == 1 and o_anons["anons_sayisi"] == 1, str(o_anons))
 
+    secilen = D.test_kayitlarini_sec([
+        {"duyulan": "sesli deneme", "cevap": "test disi"},
+        {"duyulan": "sabit soru", "cevap": "ilk yanit"},
+        {"duyulan": "sabit soru", "cevap": "yinelenen yanit"},
+        {"duyulan": "", "cevap": "anons"},
+    ], ["sabit soru"])
+    kontrol("yalniz kabul edilen test sorusu bir kez sayilir, anons ayridir",
+            [k["cevap"] for k in secilen] == ["ilk yanit", "anons"])
+
     dus = [ornek(200000, 100), ornek(199000, 110), ornek(198000, 5)]
     o = D.ozet_hesapla(dus, 1, [{"cevap": "a"}])
     kontrol("uptime dususu yeniden baslama", o["yeniden_baslama"] == 1)
@@ -153,7 +162,7 @@ def uctan_uca():
             while Sahte.sor_sayisi < 2:
                 time.sleep(0.2)
             with open(kayit / f"sorular_{bugun:%Y-%m-%d}.jsonl", "a", encoding="utf-8") as f:
-                f.write(json.dumps({"cevap": "tamam", "sureler": {"ilk_ses": 2.5}}) + "\n")
+                f.write(json.dumps({"duyulan": D.SORULAR[0], "cevap": "tamam", "sureler": {"ilk_ses": 2.5}}) + "\n")
         threading.Thread(target=jsonl_yaz, daemon=True).start()
 
         tampon = io.StringIO()
