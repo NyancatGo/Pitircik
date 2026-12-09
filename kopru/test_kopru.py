@@ -2765,7 +2765,8 @@ def uygulama_testleri():
         U._eylemler.clear()
         eski_sira = get("/uygulama/durum").get_json()["robot"]["nabiz_sira"]
         kabul = post("/uygulama/komut", {"ad": "ses", "deger": 65}).get_json()
-        U.robot_goruldu()
+        with K.app.test_request_context(environ_base={"REMOTE_ADDR": "127.0.0.1"}):
+            U.robot_goruldu()
         kontrol("komut kaydı ve ses istekleri eski nabzı uygulandı saymaz",
                 kabul["nabiz_sira"] == eski_sira
                 and get("/uygulama/durum").get_json()["robot"]["nabiz_sira"] == eski_sira)
@@ -3009,6 +3010,52 @@ def uygulama_teslim_testleri():
             U._gecmis.clear()
 
 
+def uygulama_uzun_istek_testleri():
+    import uygulama_api as U
+    print("\n== uzun robot istekleri ==")
+    c = K.app.test_client()
+    cizelge = {"simdi": 100.0}
+    nabiz = {"durum": "IDLE", "m": 50, "e": 50}
+    robot_ortam = {"REMOTE_ADDR": "192.168.137.80"}
+    baska_ortam = {"REMOTE_ADDR": "192.168.137.81"}
+
+    with tempfile.TemporaryDirectory(prefix="pitircik_istek_") as tmp, \
+            patch.object(ayarlar, "KAYIT_KLASORU", Path(tmp)), \
+            patch.object(U, "_simdi", side_effect=lambda: cizelge["simdi"]):
+        baslik = {"X-Uygulama-Anahtari": U.anahtar_al()}
+        def durum():
+            return c.get("/uygulama/durum", headers=baslik).get_json()["robot"]
+
+        try:
+            c.post("/robot/nabiz", json=nabiz, environ_base=robot_ortam)
+            sira = durum()["nabiz_sira"]
+            with K.app.test_request_context(environ_base=robot_ortam), U.robot_istegi():
+                cizelge["simdi"] = 114.0
+                robot = durum()
+                kontrol("uzun istekte çevrimiçi ve düşünüyor, gerçek nabız yaşı ve sırası korunur",
+                        robot["cevrimici"] and robot["durum"] == "THINKING"
+                        and robot["son_gorulme_sn"] == 14.0 and robot["nabiz_sira"] == sira)
+                r = c.post("/uygulama/sor", headers=baslik, json={"metin": "Merhaba"})
+                kontrol("yanıt hazırlanırken ikinci soru meşgul döner", r.status_code == 409)
+                c.post("/robot/nabiz", json={**nabiz, "durum": "TALKING"}, environ_base=robot_ortam)
+                kontrol("istek sonrasında gelen gerçek nabız öncelikli", durum()["durum"] == "TALKING")
+                cizelge["simdi"] = 131.0
+                kontrol("robot isteği çevrimiçi durumu sonsuza dek tutmaz", durum()["cevrimici"] is False)
+            with K.app.test_request_context(environ_base=baska_ortam), U.robot_istegi():
+                U.robot_goruldu()
+                kontrol("başka istemci robotun son görülmesini yenilemez", durum()["cevrimici"] is False)
+            c.post("/robot/nabiz", json=nabiz, environ_base=robot_ortam)
+            with K.app.test_request_context(environ_base=robot_ortam), U.robot_istegi():
+                kontrol("aynı robotun yeni isteği düşünme durumunu bildirir", durum()["durum"] == "THINKING")
+            kontrol("yanıt bitince yapay düşünme durumu kalkar", durum()["durum"] == "IDLE")
+        finally:
+            U._robot_istekleri.clear()
+            U._robot_adres = None
+            U._son_durum = None
+            U._son_gorulme = 0
+            U._gecmis.clear()
+
+
 def token_onbellek_testleri(c, gecici):
     """Token ve önbellek ölçümü + önek kararlılığı testleri."""
     print("\n== Token ve önbellek ölçümü ==")
@@ -3140,6 +3187,7 @@ if __name__ == "__main__":
         offline_testler()
     uygulama_testleri()
     uygulama_teslim_testleri()
+    uygulama_uzun_istek_testleri()
     gecen = sum(1 for _, ok in SONUCLAR if ok)
     print(f"\nSONUC: {gecen}/{len(SONUCLAR)} PASS")
     for ad, ok in SONUCLAR:

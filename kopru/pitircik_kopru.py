@@ -1601,22 +1601,22 @@ def ask():
     on = _on_kontrol()
     if on:
         return on
-    uygulama_api.robot_goruldu()
     m, e, sic, sevilme, sallanma, ilgisizlik = ruh_hali_oku()
     oturum = oturum_oku()
     sayaclar = zamanlayici_oku()
     oto = (request.headers.get("X-Oto") or "").strip() == "1"
     try:
-        t = time.time()
-        duyulan, stt_model = stt_cagri(_client, pcm)
-        stt_s = time.time() - t
-        if oto and _bos_duyulan(duyulan):
-            # Sohbet modunda butonsuz kayit: konusma yoksa "duyamadım" deme, robot sessizce beklesin.
-            log(f"  [SOHBET] butonsuz kayitta konusma yok -> sessiz ({stt_s:.1f} sn)")
-            return jsonify({"sessiz": True, "duyulan": ""})
-        return isle(duyulan, stt_s, stt_model, m, e, sic, t0, parcali=_parcali_mi(),
-                    sevilme=sevilme, sallanma=sallanma, ilgisizlik=ilgisizlik, oturum=oturum,
-                    sayaclar=sayaclar, sayac_ekrani_destekli=request.headers.get("X-Sayac-Ekrani") == "1")
+        with uygulama_api.robot_istegi():
+            t = time.time()
+            duyulan, stt_model = stt_cagri(_client, pcm)
+            stt_s = time.time() - t
+            if oto and _bos_duyulan(duyulan):
+                # Sohbet modunda butonsuz kayit: konusma yoksa "duyamadım" deme, robot sessizce beklesin.
+                log(f"  [SOHBET] butonsuz kayitta konusma yok -> sessiz ({stt_s:.1f} sn)")
+                return jsonify({"sessiz": True, "duyulan": ""})
+            return isle(duyulan, stt_s, stt_model, m, e, sic, t0, parcali=_parcali_mi(),
+                        sevilme=sevilme, sallanma=sallanma, ilgisizlik=ilgisizlik, oturum=oturum,
+                        sayaclar=sayaclar, sayac_ekrani_destekli=request.headers.get("X-Sayac-Ekrani") == "1")
     except Exception as ex:  # noqa: BLE001
         log(f"  [HATA] /ask: {type(ex).__name__}: {guvenli_metin(ex)}")
         return jsonify({"hata": "openai hatasi"}), 503
@@ -1632,13 +1632,13 @@ def ask_text():
     on = _on_kontrol()
     if on:
         return on
-    uygulama_api.robot_goruldu()
     m, e, sic, sevilme, sallanma, ilgisizlik = ruh_hali_oku()
     try:
-        return isle(soru, 0.0, None, m, e, sic, t0, parcali=_parcali_mi(),
-                    sevilme=sevilme, sallanma=sallanma, ilgisizlik=ilgisizlik, oturum=oturum_oku(),
-                    sayaclar=zamanlayici_oku(),
-                    sayac_ekrani_destekli=request.headers.get("X-Sayac-Ekrani") == "1")
+        with uygulama_api.robot_istegi():
+            return isle(soru, 0.0, None, m, e, sic, t0, parcali=_parcali_mi(),
+                        sevilme=sevilme, sallanma=sallanma, ilgisizlik=ilgisizlik, oturum=oturum_oku(),
+                        sayaclar=zamanlayici_oku(),
+                        sayac_ekrani_destekli=request.headers.get("X-Sayac-Ekrani") == "1")
     except Exception as ex:  # noqa: BLE001
         log(f"  [HATA] /ask_text: {type(ex).__name__}: {guvenli_metin(ex)}")
         return jsonify({"hata": "openai hatasi"}), 503
@@ -1682,12 +1682,12 @@ def soyle():
     on = _on_kontrol()
     if on:
         return on
-    uygulama_api.robot_goruldu()
     duygu = _duygu_sec(veri.get("duygu"))
     ekran = ekran_temizle(metin) or ekran_temizle(metin)
     # /soyle: jest yok, devam_dinle false (gövdedeki alan yok sayılır).
-    return _ses_cevabi("", metin, duygu, ekran, 0.0, 0.0, None, None, t0, _parcali_mi(), 0, [],
-                       jest="yok", devam_dinle=False)
+    with uygulama_api.robot_istegi():
+        return _ses_cevabi("", metin, duygu, ekran, 0.0, 0.0, None, None, t0, _parcali_mi(), 0, [],
+                           jest="yok", devam_dinle=False)
 
 
 @app.route("/selam", methods=["POST"])
@@ -1770,7 +1770,6 @@ def audio(kimlik):
     """Eski yol: tüm ses, bir kez indirilince silinir.
     Parçalı yol (?p=n): n. cümle hazır olana kadar bekler; X-Devam üretilen parçaya göre.
     al() zaman aşımı 504 bırakır (kayıt TTL'e kadar durur). Son başarılı parça kaydı siler."""
-    uygulama_api.robot_goruldu()
     p = request.args.get("p")
     with _audio_lock:
         _cache_bak(time.monotonic())
@@ -1779,6 +1778,7 @@ def audio(kimlik):
             _cache_cikar_kilitli(kimlik)
     if kayit is None:
         return jsonify({"hata": "yok"}), 404
+    uygulama_api.robot_goruldu()
     if not isinstance(kayit, SesParcalari):
         return _pcm_cevabi(kayit)
     if p is None:                                   # parçalı kaydın tamamı (hata ayıklama için)

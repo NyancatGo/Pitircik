@@ -20,6 +20,7 @@ import tempfile
 import threading
 import time
 from collections import deque
+from contextlib import contextmanager
 from datetime import datetime, timedelta
 from pathlib import Path
 from urllib.parse import quote
@@ -41,6 +42,7 @@ TESLIM_SONUC_MAX = 128
 NABIZ_KOMUT_MAX = 4
 NABIZ_EYLEM_MAX = 4
 CEVRIMICI_SN = 12.0             # son nabız bu kadar yeniyse robot çevrimiçi (birkaç kaçan nabız ekranı düşürmesin)
+ROBOT_ISTEK_TAVAN_SN = 30.0      # firmware'in HTTP bekleme süresini az bir payla kapsar
 SORU_MAX = 200
 SOYLE_MAX = 200                 # seri satır 255 bayt tavanına sığmalı
 GECMIS_SAAT = 1                 # ruh hâli grafiği: son 1 saat, dakikada bir örnek
@@ -52,6 +54,8 @@ _IPTAL_HEDEFLERI = ("hepsi", "pomodoro", "zamanlayici", "hatirlatma")
 _kilit = threading.RLock()
 _son_durum = None               # son nabız gövdesi (doğrulanmış)
 _son_gorulme = 0.0              # time.monotonic()
+_robot_adres = None              # son geçerli nabzın gerçek TCP eş adresi
+_robot_istekleri = {}            # istek -> (başlangıç, ilk nabız sıra numarası)
 _nabiz_sira = 0                 # yalnız yeni robot durum paketinde artar
 _gecmis = deque()               # (monotonic, m, e, durum) — dakikada bir örnek
 _komutlar = deque()             # (monotonic, satır)
@@ -289,7 +293,8 @@ def _kuyruga_al(alan, deger, **cevap):
 def _robot_bos_mu():
     """Konuşma ve düşünme dışında komut kabul. Üzgün, şaşkın, uykulu ve dinleme de boş sayılır."""
     with _kilit:
-        durum = (_son_durum or {}).get("durum")
+        istekler = _aktif_robot_istekleri_kilitli(_simdi())
+        durum = _robot_durumu_kilitli(istekler)
         return durum not in (None, "THINKING", "TALKING")
 
 
@@ -301,13 +306,43 @@ def robot_goruldu():
     """
     global _son_gorulme
     with _kilit:
-        if _son_durum is not None:
+        if _son_durum is not None and request.remote_addr == _robot_adres:
             _son_gorulme = _simdi()
+
+
+@contextmanager
+def robot_istegi():
+    """HTTP yanıtı hazırlanırken aynı robota ait çalışmayı mobilde görünür tut."""
+    global _son_gorulme
+    istek = object()
+    with _kilit:
+        if _son_durum is not None and request.remote_addr == _robot_adres:
+            _son_gorulme = _simdi()
+            _robot_istekleri[istek] = (_son_gorulme, _nabiz_sira)
+    try:
+        yield
+    finally:
+        with _kilit:
+            _robot_istekleri.pop(istek, None)
+
+
+def _aktif_robot_istekleri_kilitli(simdi):
+    return [sira for bas, sira in _robot_istekleri.values() if simdi - bas < ROBOT_ISTEK_TAVAN_SN]
+
+
+def _robot_durumu_kilitli(istekler):
+    durum = (_son_durum or {}).get("durum")
+    # İstekten sonra gelen gerçek robot durumu her zaman önceliklidir.
+    if durum is not None and durum != "TALKING" and _nabiz_sira in istekler:
+        return "THINKING"
+    return durum
 
 
 def _cevrimici_mi():
     with _kilit:
-        return _son_durum is not None and (_simdi() - _son_gorulme) < CEVRIMICI_SN
+        simdi = _simdi()
+        return _son_durum is not None and (simdi - _son_gorulme < CEVRIMICI_SN
+                                           or bool(_aktif_robot_istekleri_kilitli(simdi)))
 
 
 def _mesgul_kontrol():
@@ -321,7 +356,7 @@ def _mesgul_kontrol():
 
 @bp.route("/robot/nabiz", methods=["POST"])
 def robot_nabiz():
-    global _son_durum, _son_gorulme, _nabiz_sira, _robot_baslangic
+    global _son_durum, _son_gorulme, _nabiz_sira, _robot_baslangic, _robot_adres
     ham = request.get_json(silent=True)
     d = _nabiz_dogrula(ham)
     if d is None:
@@ -331,6 +366,9 @@ def robot_nabiz():
     onay = _teslim_kimligi(ham.get("teslim_onay"))
     uygulandi = ham.get("teslim_uygulandi")
     with _kilit:
+        if _robot_adres != request.remote_addr or _robot_baslangic != baslangic:
+            _robot_istekleri.clear()
+        _robot_adres = request.remote_addr
         _nabiz_sira += 1
         d["nabiz_sira"] = _nabiz_sira
         _son_durum = d
@@ -382,8 +420,11 @@ def uygulama_durum():
     with _kilit:
         simdi = _simdi()
         robot = dict(_son_durum) if _son_durum else None
-        gecen = round(simdi - _son_gorulme, 1) if _son_durum else None
-        cevrimici = robot is not None and gecen is not None and gecen < CEVRIMICI_SN
+        istekler = _aktif_robot_istekleri_kilitli(simdi)
+        gecen = round(simdi - _son_gorulme, 1) if robot else None
+        cevrimici = robot is not None and (simdi - _son_gorulme < CEVRIMICI_SN or bool(istekler))
+        if robot:
+            robot["durum"] = _robot_durumu_kilitli(istekler)
         surum = _sohbet_surum
     return jsonify({
         "robot": (dict(robot, cevrimici=cevrimici, son_gorulme_sn=gecen) if robot else
