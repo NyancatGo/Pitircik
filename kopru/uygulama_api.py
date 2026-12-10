@@ -43,6 +43,7 @@ NABIZ_KOMUT_MAX = 4
 NABIZ_EYLEM_MAX = 4
 CEVRIMICI_SN = 12.0             # son nabız bu kadar yeniyse robot çevrimiçi (birkaç kaçan nabız ekranı düşürmesin)
 ROBOT_ISTEK_TAVAN_SN = 30.0      # firmware'in HTTP bekleme süresini az bir payla kapsar
+UYGULAMA_AKTIF_SN = 8.0         # telefon bu sürede köprüye geldiyse robot sık nabız atar (yoksa seyrek)
 SORU_MAX = 200
 SOYLE_MAX = 200                 # seri satır 255 bayt tavanına sığmalı
 GECMIS_SAAT = 1                 # ruh hâli grafiği: son 1 saat, dakikada bir örnek
@@ -64,6 +65,7 @@ _teslimler = deque()            # (monotonic, robot açılışı, komut paketi)
 _teslim_sonuclari = {}          # kimlik -> (monotonic, sonuç)
 _robot_baslangic = None
 _sohbet_surum = 0
+_uygulama_son = None            # son geçerli anahtarlı uygulama isteği (monotonic)
 
 _kopru = None                   # pitircik_kopru modülü (dairesel import olmasın diye kayıt sırasında verilir)
 
@@ -147,6 +149,9 @@ def _anahtar_kapisi():
     gelen = request.headers.get("X-Uygulama-Anahtari", "")
     if not gelen or not gelen.isascii() or not hmac.compare_digest(gelen, anahtar_al()):
         return _hata("anahtar gecersiz", 401)
+    global _uygulama_son
+    with _kilit:
+        _uygulama_son = _simdi()
     return None
 
 
@@ -290,12 +295,15 @@ def _kuyruga_al(alan, deger, **cevap):
         return jsonify({"ok": True, **cevap})
 
 
-def _robot_bos_mu():
-    """Konuşma ve düşünme dışında komut kabul. Üzgün, şaşkın, uykulu ve dinleme de boş sayılır."""
+def _robot_durumu_simdi():
     with _kilit:
-        istekler = _aktif_robot_istekleri_kilitli(_simdi())
-        durum = _robot_durumu_kilitli(istekler)
-        return durum not in (None, "THINKING", "TALKING")
+        return _robot_durumu_kilitli(_aktif_robot_istekleri_kilitli(_simdi()))
+
+
+def _robot_bos_mu():
+    """Dinleme, düşünme ve konuşma dışında soru/söyletme kabul. Üzgün, şaşkın, uykulu boş sayılır.
+    Dinlerken gelen soru kullanıcının kaydını keserdi (firmware de reddeder)."""
+    return _robot_durumu_simdi() not in (None, "LISTENING", "THINKING", "TALKING")
 
 
 def robot_goruldu():
@@ -392,7 +400,11 @@ def robot_nabiz():
         eylemler = [e for _, e in list(_eylemler)[:NABIZ_EYLEM_MAX]]
         for _ in range(len(eylemler)):
             _eylemler.popleft()
-    cevap = {"komutlar": komutlar, "eylemler": eylemler}
+        # Telefon açık değilse ve bekleyen iş yoksa robot seyrek nabız atar: ağ görevi
+        # bas-konuş kaydına daha az takılır, etkin nokta daha az yorulur.
+        uygulama_aktif = ((_uygulama_son is not None and simdi - _uygulama_son < UYGULAMA_AKTIF_SN)
+                          or bool(_teslimler) or bool(_komutlar) or bool(_eylemler))
+    cevap = {"komutlar": komutlar, "eylemler": eylemler, "uygulama_aktif": uygulama_aktif}
     if teslim:
         cevap["teslim"] = teslim
     return jsonify(cevap)
@@ -607,6 +619,9 @@ def uygulama_oyun():
     tur = str(veri.get("tur") or "").strip().lower()
     if not _cevrimici_mi():
         return _hata("robot cevrimdisi", 503)
+    if _robot_durumu_simdi() == "LISTENING":
+        # Oyun animasyonu dinlemeyi keser; konuşurken/düşünürken ise ekranda gösterilir.
+        return _hata("robot mesgul", 409)
     if tur == "zar":
         sonuc, eylemler = A._zar_at({"adet": veri.get("adet", 1)}, {})
     elif tur == "yazitura":

@@ -100,7 +100,8 @@
 #define LISTEN_SAFETY_MS   9000UL
 #define TALK_SAFETY_MS     45000UL
 #define WIFI_RETRY_MS      30000UL
-#define NABIZ_MS           1000UL          // komut en geç ~1 sn'de alınsın
+#define NABIZ_MS           1000UL          // telefon uygulamasi aciksa: komut en gec ~1 sn'de alinsin
+#define NABIZ_BOS_MS       4000UL          // telefon kapali ve bekleyen is yoksa (ag gorevi bas-konusa daha az takilir)
 #define NABIZ_YAVAS_MS     10000UL          // Wi-Fi yokken
 #define NABIZ_ERKEN_MS     300UL
 #define QUZAK_LEN          6
@@ -113,7 +114,7 @@
 #define UYAN_KIRP_MS       380UL
 #define CIFT_KIRP_ARA_MS   420UL
 #define SICAKLIK_SOGUK_C   18.0f
-#define SICAKLIK_SICAK_C   30.0f
+#define SICAKLIK_SICAK_C   32.0f           // kalibresiz MPU cip sicakligi odadan yuksek okur; yanlis "erime" olmasin
 #define SICAKLIK_ARA_MS    3600000UL
 #define TITREME_MS         2800UL
 #define ERIME_MS           3500UL
@@ -329,6 +330,7 @@ static volatile bool gForceOffline = false;
 static volatile bool gWifiReconfig = false;
 static volatile bool gBridgeOk = false;
 static uint8_t gNabizHata = 0;             // art arda kacan nabiz; 3 olunca kopru yok
+static bool gUygulamaAktif = true;         // kopru: telefon yakinda baglandi / bekleyen is var (yalniz ag gorevi)
 static volatile bool gBridgeOpenai = false;
 static volatile bool gBootNetDone = false;
 #if SOC_USB_SERIAL_JTAG_SUPPORTED
@@ -774,10 +776,15 @@ static bool readMpuAccelG(float *axG, float *ayG, float *azG) {
   return true;
 }
 
+// MPU6050 kendi cipinin sicakligini olcer; kart isindikca oda sicakligindan birkac derece yuksek okur.
+// /sicaklik ofset <C> ile bir kez kalibre edilir (Preferences "sic_ofset").
+static float gSicOfset = 0.0f;
+
 static float currentTempC() {
   float o = gTempOverrideC;
   if (!isnan(o)) return o;
-  return gMpuTempC;
+  float s = gMpuTempC;
+  return isnan(s) ? s : s + gSicOfset;
 }
 
 // --------------------------- ROBOEYES YARDIMCILARI --------------------------
@@ -1965,6 +1972,7 @@ static void robotNabiz() {
     String body = http.getString();
     JsonDocument d;
     if (!deserializeJson(d, body)) {
+      gUygulamaAktif = d["uygulama_aktif"] | true;   // eski kopru alani gondermez: hizli kal
       JsonObject teslim = d["teslim"].as<JsonObject>();
       const char *idMetni = teslim["id"] | "";
       if (strlen(idMetni) == 16 && strspn(idMetni, "0123456789abcdef") == 16) {
@@ -2191,7 +2199,10 @@ static bool oyunAnimBekle(const Answer &a, uint32_t reqId) {
   uint32_t sonNabiz = 0;
   while ((millis() - a.oyunMs) < OYUN_ANIM_MS) {
     if (reqId != gActiveReqId) return false;
-    if (sonNabiz == 0 || (uint32_t)(millis() - sonNabiz) >= NABIZ_MS) {
+    // Nabiz en fazla ~1,5 sn surer; animasyon bitmek uzereyse konusmayi geciktirmesin.
+    uint32_t gecenAnim = millis() - a.oyunMs;
+    bool nabizSigar = gecenAnim + 1600u < OYUN_ANIM_MS;
+    if (nabizSigar && (sonNabiz == 0 || (uint32_t)(millis() - sonNabiz) >= NABIZ_MS)) {
       robotNabiz();
       sonNabiz = millis();
     }
@@ -2637,7 +2648,7 @@ static void doAskText(const NetCmd &c) {
   Answer a{};
   bridgeAsk(false, c.text, 0, c.m, c.e, c.s, c.h, c.i, c.tempC, c.reqId, a);
   if (c.reqId != gActiveReqId) return;
-  robotNabiz();                         // soru surerken biriken tuslar cevaptan once gelsin
+  // Cevaptan once ek nabiz yok: zayif agda cevabi 1,5 sn'ye kadar geciktiriyordu.
   speakAnswer(a, c.reqId, true);
   kutlamaYap(a, c.reqId);
 }
@@ -2651,7 +2662,6 @@ static void doSoyle(const NetCmd &c) {
   memset(&a, 0, sizeof(a));
   bool ok = kopruKonus("/soyle", c.text, c, a);
   if (c.reqId != gActiveReqId) return;
-  robotNabiz();
   if (!ok || !speakAnswer(a, c.reqId, false)) {
     if (c.reqId == gActiveReqId) sendEvt(EVT_ANONS_YOK, 0, c.reqId);
   }
@@ -2664,8 +2674,6 @@ static void doSelam(const NetCmd &c) {
   memset(&a, 0, sizeof(a));
   Serial.printf("[Selam] kopru\r\n");
   bool ok = kopruKonus("/selam", NULL, c, a);
-  if (c.reqId != gActiveReqId) return;
-  robotNabiz();
   if (c.reqId != gActiveReqId) return;
   if (ok && speakAnswer(a, c.reqId, false)) return;
   if (c.reqId != gActiveReqId) return;
@@ -2741,7 +2749,8 @@ static void netTask(void *pv) {
     bool erken = istek != 0 && (int32_t)(simdi - istek) >= 0;
     // Yerel kumanda, yapay zeka cevrimdisi modundayken de normal aralikta calisir.
     // Ikinci alkisi HTTP ile bolme.
-    uint32_t aralik = conn ? NABIZ_MS : NABIZ_YAVAS_MS;
+    // Telefon kapaliyken ve bekleyen is yokken seyrek; durum degisince yine erken nabiz gider.
+    uint32_t aralik = !conn ? NABIZ_YAVAS_MS : (gUygulamaAktif ? NABIZ_MS : NABIZ_BOS_MS);
     bool alkisBekliyor = gAlkisAktif && alkisIkinciBekliyor(gAlkis, simdi);
     if (!agIsi && !alkisBekliyor && (erken || (uint32_t)(simdi - sonNabiz) >= aralik)) {
       if (erken) gNabizIste = 0;
@@ -3253,6 +3262,12 @@ static void sayacKuyrukAl(uint32_t now) {
   bool degisti = false;
   while (xQueueReceive(qEylem, &m, 0) == pdTRUE) {
     if (m.tur == EYLEM_OYUN) {
+      if (m.teslimId != 0 && gState == ST_LISTENING) {
+        // Telefondan gelen oyun, kullanicinin kaydini kesmesin.
+        Serial.println("[Oyun] robot dinliyor; uzak oyun reddedildi");
+        teslimOnayla(m.teslimId, false);
+        continue;
+      }
       gOyunMsg = m;
       gOyunVar = true;
       gOyunReq = gActiveReqId;
@@ -3371,7 +3386,7 @@ static void anonsMetinAscii(char *dst, size_t n) {
 
 static void printHelp() {
   Serial.println("Komutlar: /ssid <ad> | /sifre <sifre> | /kopru <ip> | /baglan | /sor <metin> | /soyle <metin> | /nefes | /ses <0-100> | "
-                 "/cevrimdisi | /cevrimici | /durum | /bulanik S H I | /sicaklik [C|sensor] | "
+                 "/cevrimdisi | /cevrimici | /durum | /bulanik S H I | /sicaklik [C|sensor|ofset <C>] | "
                  "/yuz <ad> | /uyku <sn> | /mik <8-20> | /mikolc <1-6> | /unut | /demo | "
                  "/hmm <ac|kapa> | /yazi <ac|kapa> | /hareket <ac|kapa|kalibre> | /sohbet <ac|kapa> | "
                  "/alkis <ac|kapa> | /canli <ac|kapa> | /sayac [iptal] | /yardim");
@@ -3437,6 +3452,17 @@ static bool uzakKomutIzinli(const char *line) {
   for (size_t k = 0; k < sizeof(izinliler) / sizeof(izinliler[0]); k++) {
     size_t n = strlen(izinliler[k]);
     if (strncmp(line, izinliler[k], n) == 0 && (line[n] == ' ' || line[n] == '\0')) return true;
+  }
+  return false;
+}
+
+// Robot kullaniciyi dinlerken (bas-konus ya da butonsuz) bu uzak komutlar kaydi keserdi:
+// istek kimligini degistirir ya da durumu zorla degistirir. Dinleme bitince yeniden gonderilir.
+static bool uzakDinlemeyiBozar(const char *line) {
+  static const char *const bozanlar[] = { "/sor", "/soyle", "/nefes", "/yuz", "/demo" };
+  for (size_t k = 0; k < sizeof(bozanlar) / sizeof(bozanlar[0]); k++) {
+    size_t n = strlen(bozanlar[k]);
+    if (strncmp(line, bozanlar[k], n) == 0 && (line[n] == ' ' || line[n] == '\0')) return true;
   }
   return false;
 }
@@ -3868,6 +3894,10 @@ static void uiTask(void *pv) {
           Serial.println("[Uzak] komut izin listesi disinda, reddedildi");
           return false;
         }
+        if (gState == ST_LISTENING && uzakDinlemeyiBozar(line)) {
+          Serial.println("[Uzak] robot dinliyor; kaydi kesmemek icin komut reddedildi");
+          return false;
+        }
         Serial.println("[Uzak] izinli komut uygulaniyor");
       }
       while (*line == ' ') line++;
@@ -4024,8 +4054,26 @@ static void uiTask(void *pv) {
           float tv = NAN;
           if (*arg == '\0') {
             float s = gMpuTempC, o = gTempOverrideC;
-            if (isnan(o)) Serial.printf("[Sicaklik] Sensor: %.1f C | Demo degeri: kapali\r\n", s);
-            else Serial.printf("[Sicaklik] Sensor: %.1f C | Demo degeri: %.1f C\r\n", s, o);
+            if (isnan(o)) Serial.printf("[Sicaklik] Sensor ham: %.1f C | ofset %+.1f -> %.1f C | Demo degeri: kapali\r\n",
+                                        s, gSicOfset, s + gSicOfset);
+            else Serial.printf("[Sicaklik] Sensor ham: %.1f C | ofset %+.1f | Demo degeri: %.1f C\r\n", s, gSicOfset, o);
+          } else if (strncmp(arg, "ofset", 5) == 0 && (arg[5] == ' ' || arg[5] == '\0')) {
+            const char *v = arg + 5;
+            while (*v == ' ') v++;
+            float of = NAN;
+            if (*v == '\0') {
+              Serial.printf("[Sicaklik] Ofset: %+.1f C (sensor ham %.1f C -> %.1f C)\r\n",
+                            gSicOfset, gMpuTempC, gMpuTempC + gSicOfset);
+            } else if (sscanf(v, "%f", &of) == 1 && of >= -15.0f && of <= 15.0f) {
+              gSicOfset = of;
+              prefs.putFloat("sic_ofset", of);
+              gSicaklikSonMs = 0;
+              Serial.printf("[Sicaklik] Ofset kaydedildi: %+.1f C (sensor ham %.1f C -> %.1f C)\r\n",
+                            of, gMpuTempC, gMpuTempC + of);
+            } else {
+              Serial.println("Kullanim: /sicaklik ofset -4.5  (oda sicakligi - sensor ham; -15..15)");
+              return false;
+            }
           } else if (strcmp(arg, "sensor") == 0) {
             gTempOverrideC = NAN;
             Serial.println("[Sicaklik] Demo degeri kapatildi, sensor kullaniliyor.");
@@ -4034,7 +4082,7 @@ static void uiTask(void *pv) {
             gSicaklikSonMs = 0;
             Serial.printf("[Sicaklik] Demo degeri: %.1f C\r\n", tv);
           } else {
-            Serial.println("Kullanim: /sicaklik 34 | /sicaklik sensor | /sicaklik");
+            Serial.println("Kullanim: /sicaklik 34 | /sicaklik sensor | /sicaklik ofset -4.5 | /sicaklik");
           }
         } else if (strncmp(line, "/bulanik", 8) == 0) {
           float tS = 0, tH = 0, tI = 0;
@@ -4958,6 +5006,7 @@ void setup() {
   gSohbetAcik = prefs.getBool("sohbet", false);
   gAlkisAcik = prefs.getBool("alkis", true);
   gCanliAcik = prefs.getBool("canli", true);
+  gSicOfset = constrain(prefs.getFloat("sic_ofset", 0.0f), -15.0f, 15.0f);
   gSozGun = prefs.getInt("soz_gun", 0);
   gUykuSn = constrain(prefs.getInt("uyku_sn", 60), 3, 3600);
   gMicShift = constrain(prefs.getInt("mik_shift", 14), 8, 20);

@@ -106,7 +106,8 @@ Bilgiler kartta saklanır (kaynak kodda yok). Wi-Fi bağlanamazsa Pıtırcık ç
 | `/cevrimdisi`, `/cevrimici` | Çevrimdışı modu zorla / kapat |
 | `/durum` | Yüz, M/E/S/H/I, kurallar, sıcaklık, Wi-Fi, IP, köprü, PSRAM/heap boş alanı, yığın |
 | `/bulanik S H I` | Bulanık mantığı elle dene (örn. `/bulanik 8 0 5`) |
-| `/sicaklik [C\|sensor]` | Yapay zekâya giden sıcaklığı elle ver / sensöre dön |
+| `/sicaklik [C\|sensor]` | Yapay zekâya giden sıcaklığı elle ver / sensöre dön. Argümansız: sensörün ham değeri, ofset ve düzeltilmiş değer |
+| `/sicaklik ofset <C>` | Sensör kalibrasyonu (kartta saklanır). Sensör hareket çipinin kendi ısısını ölçtüğü için odadan yüksek okur. Provada telefondaki ya da bir termometredeki oda sıcaklığına bak: **ofset = oda − sensör ham** (örn. oda 22, ham 26,5 → `/sicaklik ofset -4.5`) |
 | `/yuz <ad>` | happy, sad, surprised, dizzy, listening, thinking, sleepy, idle |
 | `/uyku <sn>` | Uykuya geçme süresi (demo için `/uyku 20`) |
 | `/mik <8-20>` | Mikrofonun **en yüksek** kazancı (küçük sayı = daha yüksek tavan; varsayılan 14). Kayıt her seferinde otomatik seviyelenir: yüksek ses kırpılmaz, kısık ses en fazla +12 dB yükseltilir |
@@ -133,7 +134,7 @@ Bilgiler kartta saklanır (kaynak kodda yok). Wi-Fi bağlanamazsa Pıtırcık ç
 - **Eğ:** gözler o yöne bakar. **Yan yatır:** uyur; **dikleştir:** uyanır. **Ters çevir:** şaşırır + "hop". Konuşurken yan yatırılır ya da ters çevrilirse robot işi bitince (3 sn kimse dokunmazsa) tepkisini yine verir.
 - **Sohbet modu:** robot soru sorunca iki kısa nota duyarsın: butona basmadan cevap ver. Konuşmak istemiyorsan bir şey yapma (4,5 sn sonra kendisi bırakır) ya da dokun.
 - **Alkışla çağırma ve irkilme:** boşta, mutlu ya da uykudayken art arda **iki kez alkışlayınca** uyanır, merak ("?") yüzü gösterip iki nota çalar; konuşmak için yine Buton 1'e basılır (`/alkis kapa` ile kapanır). Boştayken çok ani yüksek seste (kapı çarpması) 1,5 sn irkilir (dakikada en fazla bir).
-- **Yüz geçişleri ve sıcaklık tepkisi:** uykuya dalarken gözler ~1 sn'de yavaşça kapanır; uyanınca kırpar; boşta ara sıra çift kırpar. Ortam/çip sıcaklığı 18 °C altındaysa titrer, 30 °C üstündeyse eriyen göz animasyonu gösterir (`/canli kapa` ile kapanır; `/sicaklik 15` ve `/sicaklik 32` ile denenebilir).
+- **Yüz geçişleri ve sıcaklık tepkisi:** uykuya dalarken gözler ~1 sn'de yavaşça kapanır; uyanınca kırpar; boşta ara sıra çift kırpar. Sıcaklık 18 °C altındaysa titrer, 32 °C üstündeyse eriyen göz animasyonu gösterir (`/canli kapa` ile kapanır; `/sicaklik 15` ve `/sicaklik 33` ile denenebilir). Sensör odadan yüksek okur; provada bir kez `/sicaklik ofset` ile kalibre et.
 - Eğme yönü ters çıkarsa: `firmware\pitircik_ana\hareket.h` başındaki `HAREKET_X_ISARET` / `HAREKET_Y_ISARET` / `HAREKET_EKSEN_TAKAS` sabitleri. Robot açılırken dik durmalı (yukarı yönünü öğrenir).
 
 ## 7. Çevrimdışı cümleleri yeniden üretme (`phrases.h`)
