@@ -62,11 +62,12 @@ TESLIM_BITIS_DURUMLARI = {"uygulandi", "reddedildi", "baglanti_degisti", "zaman_
 # --------------------------------------------------------------------------
 # Saf fonksiyonlar (testlenir)
 # --------------------------------------------------------------------------
-def anahtar_oku(kok=None):
+def anahtar_oku(kok=None, *, kayit_klasoru=None):
     """Eşleştirme anahtarı; yoksa/okunamazsa ''. Değer asla yazdırılmaz."""
     kok = PROJE_KOK if kok is None else kok
     try:
-        return (Path(kok) / "kayitlar" / "uygulama_anahtari.txt").read_text(encoding="ascii").strip()
+        klasor = Path(kayit_klasoru) if kayit_klasoru else Path(kok) / "kayitlar"
+        return (klasor / "uygulama_anahtari.txt").read_text(encoding="ascii").strip()
     except (OSError, UnicodeDecodeError):
         return ""
 
@@ -264,7 +265,7 @@ def durum_satiri(kod, d):
 # Koşu
 # --------------------------------------------------------------------------
 def kos(a):
-    anahtar = anahtar_oku()
+    anahtar = anahtar_oku(kayit_klasoru=a.kayit_klasoru)
     if not anahtar:
         print("HATA: kayitlar/uygulama_anahtari.txt bulunamadi (kopru bir kez acilmali).")
         return 2
