@@ -9,12 +9,12 @@ const AYAR_SORGU_MS = 250;
 
 export type AyarDegisikligi =
   | { alan: 'ses' | 'uyku_sn'; deger: number }
-  | { alan: 'sohbet' | 'hmm' | 'yazi' | 'hareket' | 'cevrimdisi' | 'alkis' | 'canli'; deger: boolean };
+  | { alan: 'sohbet' | 'hmm' | 'yazi' | 'hareket' | 'cevrimdisi' | 'alkis' | 'canli' | 'gece'; deger: boolean };
 
 export function komutAyari(ad: string, deger: unknown): AyarDegisikligi | null {
   if (ad === 'ses' && typeof deger === 'number') return { alan: 'ses', deger };
   if (ad === 'uyku' && typeof deger === 'number') return { alan: 'uyku_sn', deger };
-  if ((ad === 'sohbet' || ad === 'hmm' || ad === 'yazi' || ad === 'hareket' || ad === 'cevrimdisi' || ad === 'alkis' || ad === 'canli')
+  if ((ad === 'sohbet' || ad === 'hmm' || ad === 'yazi' || ad === 'hareket' || ad === 'cevrimdisi' || ad === 'alkis' || ad === 'canli' || ad === 'gece')
     && typeof deger === 'boolean') return { alan: ad, deger };
   return null;
 }
@@ -116,6 +116,12 @@ export function durumSec(onceki: DurumCevabi | null, gelen: DurumCevabi): DurumC
     && bayrak(x.hareket) === bayrak(y.hareket)
     && x.alkis === y.alkis
     && x.canli === y.canli
+    && x.gece === y.gece
+    && x.gece_kisik === y.gece_kisik
+    && x.kalici_alarm === y.kalici_alarm
+    && x.uzak_melodi === y.uzak_melodi
+    && x.ilk_yanit_ms === y.ilk_yanit_ms
+    && x.kopru_durum === y.kopru_durum
     && bayrak(x.cevrimdisi) === bayrak(y.cevrimdisi)
     && x.uyku_sn === y.uyku_sn
     && Boolean(onceki.kopru) === Boolean(gelen.kopru)

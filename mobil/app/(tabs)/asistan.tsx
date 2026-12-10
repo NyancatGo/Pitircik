@@ -3,11 +3,19 @@ import { Alert, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 
 
 import { useBaglanti } from '@/src/baglanti/BaglantiContext';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { hataYazisi } from '@/src/api/istemci';
+import { hataYazisi, type TeslimDurumu } from '@/src/api/istemci';
+import { AlarmKarti } from '@/src/components/AlarmKarti';
 import { Kart, Tus } from '@/src/components/Ortak';
 import { useTema } from '@/src/tema/useTema';
 import type { Tema } from '@/src/tema/renkler';
 import { sayacYazisi } from '@/src/veri/ornek';
+
+const TESLIM_METNI: Record<TeslimDurumu, string> = {
+  bekliyor: 'Köprü komutu aldı. Robotun onayı bekleniyor.',
+  uygulandi: 'Pıtırcık komutu uyguladı.',
+  reddedildi: 'Pıtırcık komutu reddetti.',
+  zaman_asimi: 'Robotun komut onayı zamanında gelmedi.',
+};
 
 export default function AsistanEkrani() {
   const { api, durum, ornekMod, yapilacaklar, yapilacakYenile, yapilacakEkle, yapilacakSil, komutGonder } = useBaglanti();
@@ -21,6 +29,7 @@ export default function AsistanEkrani() {
   const [hata, setHata] = useState<string | null>(null);
   const [bilgi, setBilgi] = useState<string | null>(null);
   const [calisiyor, setCalisiyor] = useState(false);
+  const [teslim, setTeslim] = useState<TeslimDurumu | null>(null);
   const insets = useSafeAreaInsets();
   const tema = useTema();
   const robot = durum?.robot;
@@ -34,6 +43,7 @@ export default function AsistanEkrani() {
     setCalisiyor(true);
     setHata(null);
     setBilgi(null);
+    setTeslim(null);
     try {
       await fn();
       setBilgi(basari);
@@ -56,7 +66,7 @@ export default function AsistanEkrani() {
     }
     await islem(async () => { await api.sayac(tur === 'pomodoro'
       ? { tur, calisma_dk: Number(calisma), mola_dk: Number(mola), tur_sayisi: Number(turlar) }
-      : { tur, dakika: n, etiket, mesaj: etiket }); }, 'Sayaç robota gönderildi.');
+      : { tur, dakika: n, etiket, mesaj: etiket }, setTeslim); }, 'Sayaç komutu gönderildi.');
   }
 
   async function oyun(turAdi: 'zar' | 'yazitura' | 'tkm') {
@@ -65,8 +75,7 @@ export default function AsistanEkrani() {
       return;
     }
     await islem(async () => {
-      const cevap = await api.oyun({ tur: turAdi, adet: turAdi === 'zar' ? 2 : undefined, oyuncu: turAdi === 'tkm' ? 'tas' : undefined });
-      setBilgi(JSON.stringify(cevap.sonuc));
+      await api.oyun({ tur: turAdi, adet: turAdi === 'zar' ? 2 : undefined, oyuncu: turAdi === 'tkm' ? 'tas' : undefined }, setTeslim);
     }, 'Oyun robota gönderildi.');
   }
 
@@ -75,7 +84,10 @@ export default function AsistanEkrani() {
       <Text style={[styles.kucukBaslik, { color: tema.vurgu }]}>ASİSTAN</Text>
       <Text style={[styles.baslik, { color: tema.metin }]}>Birlikte planlayalım</Text>
       {hata ? <Text style={[styles.hata, { color: tema.hata }]}>{hata}</Text> : null}
-      {bilgi ? <Text style={[styles.bilgi, { color: tema.basari }]}>{bilgi}</Text> : null}
+      {teslim ? <Text accessibilityLiveRegion="polite"
+        style={[styles.bilgi, { color: teslim === 'uygulandi' ? tema.basari : tema.ikincilMetin }]}>
+        {TESLIM_METNI[teslim]}
+      </Text> : bilgi ? <Text style={[styles.bilgi, { color: tema.basari }]}>{bilgi}</Text> : null}
 
       {robot?.sayaclar?.length ? (
         <Kart tema={tema}>
@@ -118,13 +130,28 @@ export default function AsistanEkrani() {
         <Tus ad={calisiyor ? 'Gönderiliyor…' : 'Sayacı kur'} tema={tema} onPress={sayacKur} disabled={calisiyor} />
       </Kart>
 
+      {api && !ornekMod && robot?.kalici_alarm ? <AlarmKarti key={api.adres} api={api} tema={tema} /> : null}
+
+      {api && !ornekMod && robot?.uzak_melodi ? (
+        <Kart tema={tema}>
+          <Text style={[styles.kartBaslik, { color: tema.metin }]}>Melodiler</Text>
+          {([
+            ['Neşeli ezgi', 'neseli'], ['Doğum günü', 'dogum_gunu'],
+            ['Küçük yıldız', 'kucuk_yildiz'], ['Ninni', 'ninni'],
+          ] as const).map(([ad, melodi]) => (
+            <Tus key={melodi} ad={ad} tema={tema} ikincil disabled={calisiyor || !robot.cevrimici}
+              onPress={() => islem(async () => { await api.melodi(melodi, setTeslim); }, 'Melodi gönderildi.')} />
+          ))}
+        </Kart>
+      ) : null}
+
       <Kart tema={tema}>
         <Text style={[styles.kartBaslik, { color: tema.metin }]}>Küçük oyunlar</Text>
         <View style={styles.ikiTus}>
-          <View style={styles.esnek}><Tus ad="2 zar" tema={tema} ikincil onPress={() => oyun('zar')} /></View>
-          <View style={styles.esnek}><Tus ad="Yazı-tura" tema={tema} ikincil onPress={() => oyun('yazitura')} /></View>
+          <View style={styles.esnek}><Tus ad="2 zar" tema={tema} ikincil disabled={calisiyor} onPress={() => oyun('zar')} /></View>
+          <View style={styles.esnek}><Tus ad="Yazı-tura" tema={tema} ikincil disabled={calisiyor} onPress={() => oyun('yazitura')} /></View>
         </View>
-        <Tus ad="Taş-kâğıt-makas" tema={tema} ikincil onPress={() => oyun('tkm')} />
+        <Tus ad="Taş-kâğıt-makas" tema={tema} ikincil disabled={calisiyor} onPress={() => oyun('tkm')} />
       </Kart>
 
       <Kart tema={tema}>
