@@ -11,3 +11,4 @@ coverage/
 *.aab
 ciktilar/
 *.keystore
+firmware/pitircik_ana/build/
