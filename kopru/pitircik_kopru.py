@@ -33,6 +33,7 @@ from scipy.signal import butter, resample_poly, sosfilt, sosfiltfilt
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import ayarlar  # noqa: E402
 import asistan_araclari  # noqa: E402
+import robot_kimlik  # noqa: E402
 import uygulama_api  # noqa: E402
 from tts_realtime import realtime_pcm_24k  # noqa: E402
 from tts_windows import windows_pcm16k  # noqa: E402
@@ -1058,10 +1059,25 @@ _BIRLER = dict(zip("sifir bir iki uc dort bes alti yedi sekiz dokuz".split(), ra
 _ONLAR = dict(zip("on yirmi otuz kirk elli altmis yetmis seksen doksan".split(), range(10, 100, 10)))
 
 
+def _komut_metni(soru):
+    metin = "".join(_TR_HARITA.get(ch, ch) for ch in unicodedata.normalize("NFC", soru)).lower()
+    return re.sub(r"^pitircik,? ", "", " ".join(metin.split())).rstrip(".?! ")
+
+
+def _komut_sayisi(sure):
+    if sure.lstrip("-").isdigit():
+        return int(sure)
+    ilk, _, ikinci = sure.partition(" ")
+    if ikinci:
+        if ilk in _ONLAR and ikinci in _BIRLER and ikinci != "sifir":
+            return _ONLAR[ilk] + _BIRLER[ikinci]
+        return None
+    return _BIRLER.get(ilk, _ONLAR.get(ilk))
+
+
 def _sayac_ekran_istegi(soru):
     """Yalnız başlı başına bir ekran komutu eşleşirse araca girdi hazırla."""
-    metin = "".join(_TR_HARITA.get(ch, ch) for ch in unicodedata.normalize("NFC", soru)).lower()
-    metin = re.sub(r"^pitircik,? ", "", " ".join(metin.split())).rstrip(".?! ")
+    metin = _komut_metni(soru)
     if _SAYAC_EKRAN_TAM.fullmatch(metin):
         return {"mod": "tam_ekran"}
     if _SAYAC_EKRAN_GIZLE.fullmatch(metin):
@@ -1072,24 +1088,55 @@ def _sayac_ekran_istegi(soru):
     sure, birim = eslesme.group("sayi", "birim")
     if sure is None:
         return {"mod": "sureli"}
-    if sure.lstrip("-").isdigit():
-        sayi = int(sure)
-    else:
-        ilk, _, ikinci = sure.partition(" ")
-        if ikinci:
-            if ilk not in _ONLAR or ikinci not in _BIRLER or ikinci == "sifir":
-                return None
-            sayi = _ONLAR[ilk] + _BIRLER[ikinci]
-        else:
-            sayi = _BIRLER.get(ilk, _ONLAR.get(ilk))
-            if sayi is None:
-                return None
+    sayi = _komut_sayisi(sure)
+    if sayi is None:
+        return None
     return {"mod": "sureli", "sure_sn": sayi * {"saniye": 1, "dakika": 60, "saat": 3600}[birim]}
+
+
+_ZAR_ISTEGI = re.compile(r"(?:(bir|iki|uc|[1-3]) )?zar at(?:ar misin)?")
+_ZAMANLAYICI_ISTEGI = re.compile(r"(\d{1,3}|[a-z]+(?: [a-z]+)?) dakikalik (?:sayac|zamanlayici) kur(?:ar misin)?")
+_MELODI_ISTEKLERI = {
+    "sarki soyle": "neseli", "bir sarki soyle": "neseli", "melodi cal": "neseli",
+    "dogum gunu sarkisi cal": "dogum_gunu", "kucuk yildiz cal": "kucuk_yildiz",
+    "ninni cal": "ninni", "bir ninni cal": "ninni",
+}
+
+
+def _dogrudan_arac(soru, baglam):
+    metin = _komut_metni(soru)
+    if metin in _MELODI_ISTEKLERI:
+        ad, arg = "sarki_soyle", {"ad": _MELODI_ISTEKLERI[metin]}
+    elif metin in ("yazi tura at", "yazi-tura at", "yazi tura atar misin"):
+        ad, arg = "yazi_tura", {}
+    elif eslesme := _ZAR_ISTEGI.fullmatch(metin):
+        ad, arg = "zar_at", {"adet": _komut_sayisi(eslesme[1] or "bir")}
+    elif eslesme := _ZAMANLAYICI_ISTEGI.fullmatch(metin):
+        dakika = _komut_sayisi(eslesme[1])
+        if dakika is None:
+            return None
+        ad, arg = "zamanlayici_kur", {"dakika": dakika, "etiket": ""}
+    else:
+        return None
+
+    sonuc, eylemler = asistan_araclari.arac_calistir(ad, arg, baglam)
+    cevap = sonuc.get("hata")
+    if not cevap:
+        if ad == "zar_at":
+            degerler = ", ".join(map(str, sonuc["sonuclar"]))
+            cevap = f"Zar sonucu: {degerler}."
+        elif ad == "yazi_tura":
+            cevap = "Yazı geldi!" if sonuc["sonuc"] == "yazi" else "Tura geldi!"
+        elif ad == "zamanlayici_kur":
+            cevap = f"{arg['dakika']} dakikalık sayacı kurdum."
+        else:
+            cevap = "Hazır mısın, başlıyorum!"
+    return {"cevap": cevap, "duygu": "notr"}, None, eylemler, {"kutlama": False, "hava": None, "tokenler": None}
 
 
 def llm_cagri(client, soru: str, m: int, e: int, sicaklik, gecmis=None,
               sevilme=None, sallanma=None, ilgisizlik=None, sayaclar=None, arac_kullan=None,
-              gunluk_sohbet=None, gun_dilimi=None, sayac_ekrani_destekli=False):
+              gunluk_sohbet=None, gun_dilimi=None, sayac_ekrani_destekli=False, kalici_alarm=False):
     """(dict, model, eylemler, arac_iz) döner. dict: cevap, duygu, ekran (jest modelden gelir).
     gecmis: [(soru, cevap, duygu, ekran, jest, devam_dinle), ...] (eski 4'lü tur da okunur).
     Araç turu en fazla ARAC_TUR_MAX. Hafızaya araç mesajı yazılmaz; onu çağıran yapar.
@@ -1107,9 +1154,17 @@ def llm_cagri(client, soru: str, m: int, e: int, sicaklik, gecmis=None,
             })
             cevap = sonuc.get("hata") or _SAYAC_EKRAN_ONAY[ekran_istegi["mod"]]
             return {"cevap": cevap, "duygu": "notr"}, None, eylemler, {"kutlama": False, "hava": None, "tokenler": None}
-    temel = [{"role": "system", "content": ayarlar.sistem_talimati_olustur(
+        if ayarlar.HIZLI_YOL:
+            dogrudan = _dogrudan_arac(soru, {"sayaclar": sayaclar or []})
+            if dogrudan is not None:
+                return dogrudan
+    talimat = ayarlar.sistem_talimati_olustur(
         m, e, sicaklik, None, sevilme, sallanma, ilgisizlik, sayaclar=sayaclar,
-        gunluk_sohbet=gunluk_sohbet, gun_dilimi=gun_dilimi)}]
+        gunluk_sohbet=gunluk_sohbet, gun_dilimi=gun_dilimi)
+    temel = [{"role": "system", "content": talimat}]
+    if ayarlar.HIZLI_YOL:
+        temel[0]["content"] = ayarlar.SISTEM_TALIMATI_SABIT
+        temel.append({"role": "system", "content": talimat.removeprefix(ayarlar.SISTEM_TALIMATI_SABIT).lstrip()})
     for tur in (gecmis or ()):
         eski_soru, eski_cevap, eski_duygu, eski_ekran = tur[0], tur[1], tur[2], tur[3]
         eski_jest = tur[4] if len(tur) > 4 else "yok"
@@ -1121,6 +1176,8 @@ def llm_cagri(client, soru: str, m: int, e: int, sicaklik, gecmis=None,
     son_hata = None
     arac_iz = {"kutlama": False, "hava": None, "tokenler": None}
     butce_bas = time.monotonic()
+    alarm_istegi = _komut_metni(soru) if kalici_alarm else ""
+    alarm_isleme_alindi = False
 
     def _yedek(model, eylemler):
         log("  [LLM] arac turu cevapsiz -> kisa yedek")
@@ -1132,6 +1189,7 @@ def llm_cagri(client, soru: str, m: int, e: int, sicaklik, gecmis=None,
         baglam = {
             "sayaclar": [dict(s) for s in (sayaclar or []) if isinstance(s, dict)],
             "sayac_ekrani_destekli": sayac_ekrani_destekli,
+            "kalici_alarm": kalici_alarm,
         }
         sec = dict(_llm_secenek_onbellek.get(model) or {
             "rf": "schema", "tok": "max_completion_tokens", "reasoning": ayarlar.LLM_AKIL_SIRASI[0]})
@@ -1184,7 +1242,22 @@ def llm_cagri(client, soru: str, m: int, e: int, sicaklik, gecmis=None,
                 for cagri in cagrilar:
                     ad = cagri["function"]["name"]
                     arg = cagri["function"]["arguments"]
-                    if arama_verisi and ad in _YAN_ETKI_KELIME and not _soru_yan_etki(soru, ad):
+                    if ad == "alarm_kur" and kalici_alarm:
+                        kur = re.search(r"\b(?:kur(?:ar misin|ulsun)?|uyandir|kaldir|hatirlat|calsin)\b", alarm_istegi)
+                        olumsuz = re.search(r"\b(?:kurma|kurmayi|calmasin|hatirlatma|uyandirma|kaldirma|iptal)\b", alarm_istegi)
+                        if not kur or olumsuz or alarm_isleme_alindi:
+                            sonuc, yeni = {"hata": "Açıkça istenen bir alarmı bu turda bir kez kaydedebilirim."}, []
+                        else:
+                            try:
+                                arg_alarm = json.loads(arg)
+                            except (ValueError, TypeError):
+                                arg_alarm = None
+                            if isinstance(arg_alarm, dict):
+                                gunluk = bool(re.search(r"\b(?:her gun|her sabah|her aksam|gunluk)\b", alarm_istegi))
+                                arg_alarm["her_gun"] = gunluk
+                            sonuc, yeni = asistan_araclari.arac_calistir(ad, arg_alarm, baglam)
+                            alarm_isleme_alindi = sonuc.get("tamam") is True
+                    elif arama_verisi and ad in _YAN_ETKI_KELIME and not _soru_yan_etki(soru, ad):
                         sonuc, yeni = {"hata": _YAN_ETKI_RED}, []
                         log(f"  [ARAC] {ad}(arama sonrasi reddedildi)")
                     else:
@@ -1630,7 +1703,7 @@ def _bos_duyulan(metin: str) -> bool:
 
 def isle(duyulan: str, stt_s: float, stt_model, m, e, sic, t0: float, parcali: bool = False,
          sevilme=None, sallanma=None, ilgisizlik=None, oturum=None, sayaclar=None,
-         sayac_ekrani_destekli=False):
+         sayac_ekrani_destekli=False, kalici_alarm=False):
     """STT sonrası ortak hat: LLM -> temizle -> TTS -> önbellek -> JSON.
     parcali=True: JSON LLM'den hemen sonra döner (pcm_bytes=-1); ses arka planda cümle cümle üretilir,
     ESP32 GET /audio/<id>?p=0,1,... ile alır.
@@ -1652,7 +1725,7 @@ def isle(duyulan: str, stt_s: float, stt_model, m, e, sic, t0: float, parcali: b
         veri, llm_model, eylemler, arac_iz = llm_cagri(
             _client, duyulan, m, e, sic, gecmis, sevilme, sallanma, ilgisizlik, sayaclar=sayaclar,
             gunluk_sohbet=gunluk_sohbet_oku(), gun_dilimi=ayarlar.gun_dilimi_yazi(datetime.now().hour),
-            sayac_ekrani_destekli=sayac_ekrani_destekli)
+            sayac_ekrani_destekli=sayac_ekrani_destekli, kalici_alarm=kalici_alarm)
         llm_s = time.time() - t
         ham_cevap = str(veri.get("cevap", "")).strip()
         cevap = ham_cevap or "Hmm, bir an düşündüm ama söyleyemedim."
@@ -1698,13 +1771,19 @@ def _e413(_e):
 def ping():
     simdi = datetime.now().astimezone()
     fark = simdi.utcoffset()
-    return jsonify({
+    cevap = {
         "ok": True,
         "openai": _client is not None,
         "surum": ayarlar.SURUM,
         "zaman": int(time.time()),
         "utc_fark_sn": int(fark.total_seconds()) if fark is not None else 0,
-    })
+    }
+    try:
+        if robot_kimlik.anahtar():
+            cevap["nabiz_baglami"] = robot_kimlik.BAGLAM
+    except ValueError:
+        pass
+    return jsonify(cevap)
 
 
 @app.route("/ask", methods=["POST"])
@@ -1740,7 +1819,8 @@ def ask():
                 return jsonify({"sessiz": True, "duyulan": ""})
             return isle(duyulan, stt_s, stt_model, m, e, sic, t0, parcali=_parcali_mi(),
                         sevilme=sevilme, sallanma=sallanma, ilgisizlik=ilgisizlik, oturum=oturum,
-                        sayaclar=sayaclar, sayac_ekrani_destekli=request.headers.get("X-Sayac-Ekrani") == "1")
+                        sayaclar=sayaclar, sayac_ekrani_destekli=request.headers.get("X-Sayac-Ekrani") == "1",
+                        kalici_alarm=request.headers.get("X-Kalici-Alarm") == "1")
     except Exception as ex:  # noqa: BLE001
         log(f"  [HATA] /ask: {type(ex).__name__}: {guvenli_metin(ex)}")
         return jsonify({"hata": "openai hatasi"}), 503
@@ -1762,7 +1842,8 @@ def ask_text():
             return isle(soru, 0.0, None, m, e, sic, t0, parcali=_parcali_mi(),
                         sevilme=sevilme, sallanma=sallanma, ilgisizlik=ilgisizlik, oturum=oturum_oku(),
                         sayaclar=zamanlayici_oku(),
-                        sayac_ekrani_destekli=request.headers.get("X-Sayac-Ekrani") == "1")
+                        sayac_ekrani_destekli=request.headers.get("X-Sayac-Ekrani") == "1",
+                        kalici_alarm=request.headers.get("X-Kalici-Alarm") == "1")
     except Exception as ex:  # noqa: BLE001
         log(f"  [HATA] /ask_text: {type(ex).__name__}: {guvenli_metin(ex)}")
         return jsonify({"hata": "openai hatasi"}), 503

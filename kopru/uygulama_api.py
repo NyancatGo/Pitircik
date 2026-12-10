@@ -2,7 +2,7 @@
 """
 Pıtırcık mobil uygulaması API'si (Flask Blueprint).
 
-Robot bu modüle nabız atar (POST /robot/nabiz, anahtarsız, yalnız izinli ağ).
+Robot bu modüle izinli ağdan nabız atar. Robot anahtarı ayarlandığında nabızlar imzalıdır.
 Uygulama X-Uygulama-Anahtari başlığıyla konuşur; anahtar kayitlar/uygulama_anahtari.txt'de
 durur ve yalnızca 127.0.0.1'den açılan /uygulama/eslestir sayfasında QR ile gösterilir.
 
@@ -13,9 +13,11 @@ import hmac
 import io
 import ipaddress
 import json
+import math
 import os
 import re
 import secrets
+import sqlite3
 import tempfile
 import threading
 import time
@@ -23,12 +25,15 @@ from collections import deque
 from contextlib import contextmanager
 from datetime import datetime, timedelta
 from pathlib import Path
+from statistics import median
 from urllib.parse import quote
 
 from flask import Blueprint, Response, jsonify, request
 
 import ayarlar
 import asistan_araclari as A
+import alarmlar
+import robot_kimlik
 
 bp = Blueprint("uygulama", __name__)
 
@@ -225,6 +230,15 @@ def _nabiz_dogrula(ham):
         d["ip"] = ""
     surum = metin_temizle(ham.get("surum"), 16)
     d["surum"] = surum
+    for alan in ("gece", "gece_kisik", "kalici_alarm", "uzak_melodi"):
+        if isinstance(ham.get(alan), bool):
+            d[alan] = ham[alan]
+    yanit_ms = _sayi(ham.get("ilk_yanit_ms"), 0, 120000)
+    if yanit_ms is not None:
+        d["ilk_yanit_ms"] = yanit_ms
+    neden = ham.get("kopru_durum")
+    if neden in ("hazir", "wifi_yok", "kopru_yok", "cevrimdisi", "kimlik"):
+        d["kopru_durum"] = neden
     d["sayaclar"] = _sayaclar_ayristir(ham.get("sayaclar"))
     d["sayaclar_ham"] = metin_temizle(ham.get("sayaclar"), 160)
     return d
@@ -365,12 +379,23 @@ def _mesgul_kontrol():
 @bp.route("/robot/nabiz", methods=["POST"])
 def robot_nabiz():
     global _son_durum, _son_gorulme, _nabiz_sira, _robot_baslangic, _robot_adres
+    if not request.content_length or request.content_length > 8192:
+        return _hata("nabiz boyutu gecersiz", 400)
     ham = request.get_json(silent=True)
     d = _nabiz_dogrula(ham)
     if d is None:
         return _hata("nabiz gecersiz")
     simdi = _simdi()
     baslangic = _teslim_kimligi(ham.get("teslim_baslangic"))
+    imza_sira = request.headers.get("X-Robot-Sira", "")
+    try:
+        robot_anahtari = robot_kimlik.anahtar()
+    except ValueError:
+        return _hata("robot kimligi yapilandirilmamis", 503)
+    if robot_anahtari and not robot_kimlik.dogrula(
+        robot_anahtari, baslangic or "", imza_sira, request.headers.get("X-Robot-Imza", ""), request.get_data()
+    ):
+        return _hata("robot kimligi dogrulanamadi", 401)
     onay = _teslim_kimligi(ham.get("teslim_onay"))
     uygulandi = ham.get("teslim_uygulandi")
     with _kilit:
@@ -407,7 +432,19 @@ def robot_nabiz():
     cevap = {"komutlar": komutlar, "eylemler": eylemler, "uygulama_aktif": uygulama_aktif}
     if teslim:
         cevap["teslim"] = teslim
-    return jsonify(cevap)
+    if d.get("kalici_alarm"):
+        try:
+            cevap["alarm"] = alarmlar.nabiz(int(time.time()), *(
+                _teslim_kimligi(ham.get(alan)) or "" for alan in ("alarm_kurulu", "alarm_caldi", "alarm_denendi")
+            ))
+        except (OSError, sqlite3.Error):
+            # Disk geçici olarak ulaşılamıyorsa robot önceden kurulmuş yuvasını korur.
+            pass
+    yanit = jsonify(cevap)
+    if robot_anahtari:
+        yanit.headers["X-Robot-Imza"] = robot_kimlik.imzala(
+            robot_anahtari, "N2", baslangic, imza_sira, yanit.get_data())
+    return yanit
 
 
 @bp.route("/uygulama/teslim/<kimlik>", methods=["GET"])
@@ -457,10 +494,8 @@ def _sohbet_dosyalari():
             Path(ayarlar.KAYIT_KLASORU) / f"sorular_{bugun:%Y-%m-%d}.jsonl"]
 
 
-def sohbet_oku(limit=50):
-    """Bugün + dün, eskiden yeniye son `limit` tur. Oturum kimliği dışarı çıkmaz."""
-    satirlar = deque(maxlen=max(1, min(int(limit), 200)))
-    for yol in _sohbet_dosyalari():
+def _sohbet_kayitlari(yollar):
+    for yol in yollar:
         try:
             with open(yol, "r", encoding="utf-8") as f:
                 for satir in f:
@@ -473,16 +508,23 @@ def sohbet_oku(limit=50):
                         continue
                     if not isinstance(k, dict) or not k.get("cevap"):
                         continue
-                    satirlar.append({
-                        "zaman": str(k.get("zaman") or ""),
-                        "duyulan": str(k.get("duyulan") or ""),
-                        "cevap": str(k.get("cevap") or ""),
-                        "duygu": str(k.get("duygu") or "notr"),
-                        "jest": str(k.get("jest") or "yok"),
-                        "sureler": k.get("sureler") if isinstance(k.get("sureler"), dict) else {},
-                    })
+                    yield k
         except OSError:
             continue
+
+
+def sohbet_oku(limit=50):
+    """Bugün ve dünden son turlar. İç kullanım ve oturum verileri dışarı çıkmaz."""
+    satirlar = deque(maxlen=max(1, min(int(limit), 200)))
+    for k in _sohbet_kayitlari(_sohbet_dosyalari()):
+        satirlar.append({
+            "zaman": str(k.get("zaman") or ""),
+            "duyulan": str(k.get("duyulan") or ""),
+            "cevap": str(k.get("cevap") or ""),
+            "duygu": str(k.get("duygu") or "notr"),
+            "jest": str(k.get("jest") or "yok"),
+            "sureler": k.get("sureler") if isinstance(k.get("sureler"), dict) else {},
+        })
     return list(satirlar)
 
 
@@ -538,7 +580,7 @@ def _komut_cevir(ad, veri):
     if ad == "ses":
         n = _sayi(veri.get("deger"), 0, 100)
         return (f"/ses {n}", None, None) if n is not None else (None, None, "ses 0-100 olmali")
-    if ad in ("sohbet", "hmm", "yazi", "hareket", "alkis", "canli"):
+    if ad in ("sohbet", "hmm", "yazi", "hareket", "alkis", "canli", "gece"):
         b = _bool(veri.get("deger"))
         return (f"/{ad} {'ac' if b else 'kapa'}", None, None) if b is not None else (None, None, "deger true/false olmali")
     if ad == "uyku":
@@ -577,6 +619,10 @@ def _komut_cevir(ad, veri):
 def uygulama_komut():
     veri = _istek_nesnesi()
     ad = str(veri.get("ad") or "").strip().lower()
+    if ad == "gece":
+        with _kilit:
+            if "gece" not in (_son_durum or {}):
+                return _hata("robot gece ayarini bildirmiyor", 409)
     satir, eylem, hata = _komut_cevir(ad, veri)
     if hata:
         return _hata(hata)
@@ -635,6 +681,47 @@ def uygulama_oyun():
     return _kuyruga_al("eylem", eylemler[0], sonuc=sonuc)
 
 
+@bp.route("/uygulama/melodi", methods=["POST"])
+def uygulama_melodi():
+    if hata := _mesgul_kontrol():
+        return hata
+    with _kilit:
+        if not (_son_durum or {}).get("uzak_melodi"):
+            return _hata("robot dogrudan melodi desteklemiyor", 409)
+    sonuc, eylemler = A._sarki_soyle({"ad": _istek_nesnesi().get("ad")}, {})
+    if "hata" in sonuc:
+        return _hata(sonuc["hata"])
+    return _kuyruga_al("eylem", eylemler[0])
+
+
+@bp.route("/uygulama/alarmlar", methods=["GET", "POST"])
+def uygulama_alarmlar():
+    try:
+        if request.method == "GET":
+            return jsonify({"alarmlar": alarmlar.liste()})
+        with _kilit:
+            if not (_son_durum or {}).get("kalici_alarm"):
+                return _hata("robot kalici alarm desteklemiyor veya henuz gorulmedi", 409)
+        veri = _istek_nesnesi()
+        alarm = alarmlar.kur(veri.get("saat"), veri.get("yarin"), veri.get("her_gun", False))
+        return jsonify({"alarm": alarm}), 201
+    except ValueError as ex:
+        return _hata(str(ex))
+    except (OSError, sqlite3.Error):
+        return _hata("alarm deposu kullanilamiyor", 503)
+
+
+@bp.route("/uygulama/alarmlar/<int:kimlik>", methods=["DELETE"])
+def uygulama_alarm_iptal(kimlik):
+    try:
+        if kimlik > 0xffffffff:
+            return _hata("alarm bulunamadi", 404)
+        alarm = alarmlar.iptal(kimlik)
+        return jsonify({"alarm": alarm}) if alarm else _hata("alarm bulunamadi", 404)
+    except (OSError, sqlite3.Error):
+        return _hata("alarm deposu kullanilamiyor", 503)
+
+
 # --------------------------------------------------------------------------
 # Yapılacaklar (asistan_araclari ile aynı dosya, aynı kilit)
 # --------------------------------------------------------------------------
@@ -672,29 +759,53 @@ def yapilacaklar_sil():
 # --------------------------------------------------------------------------
 @bp.route("/uygulama/istatistik", methods=["GET"])
 def uygulama_istatistik():
-    turlar = [t for t in sohbet_oku(200)
-              if t["zaman"].startswith(datetime.now().strftime("%Y-%m-%d"))]
     duygular = {}
     ilk_ses, toplam = [], []
-    for t in turlar:
-        d = t["duygu"] if t["duygu"] in ("mutlu", "uzgun", "saskin", "notr") else "notr"
-        duygular[d] = duygular.get(d, 0) + 1
-        s = t["sureler"]
-        try:
-            if s.get("ilk_ses") is not None:
-                ilk_ses.append(float(s["ilk_ses"]))
-            if s.get("toplam") is not None:
-                toplam.append(float(s["toplam"]))
-        except (TypeError, ValueError):
+    bugun = datetime.now().strftime("%Y-%m-%d")
+    tokenler = dict.fromkeys(("girdi", "onbellek", "cikti", "cagri"), 0)
+    fiyat_usd = 0.0
+    fiyatlanan = olculen = tur_sayisi = 0
+    for t in _sohbet_kayitlari(_sohbet_dosyalari()[-1:]):
+        if not str(t.get("zaman") or "").startswith(bugun):
             continue
+        tur_sayisi += 1
+        d = t.get("duygu")
+        d = d if d in ("mutlu", "uzgun", "saskin") else "notr"
+        duygular[d] = duygular.get(d, 0) + 1
+        s = t.get("sureler")
+        if isinstance(s, dict):
+            for alan, liste in (("ilk_ses", ilk_ses), ("toplam", toplam)):
+                deger = s.get(alan)
+                if type(deger) in (int, float) and math.isfinite(deger) and deger >= 0:
+                    liste.append(deger)
+        tok = t.get("tokenler")
+        if not isinstance(tok, dict) or any(type(tok.get(k)) is not int or tok[k] < 0 for k in tokenler):
+            continue
+        olculen += 1
+        for alan in tokenler:
+            tokenler[alan] += tok[alan]
+        modeller = t.get("modeller")
+        model = modeller.get("llm") if isinstance(modeller, dict) else None
+        fiyatlar = ayarlar.LLM_FIYATLARI.get(model) if isinstance(model, str) else None
+        if fiyatlar:
+            giris, onbellek, cikis = fiyatlar
+            onb = min(tok["girdi"], tok["onbellek"])
+            fiyat_usd += ((tok["girdi"] - onb) * giris + onb * onbellek + tok["cikti"] * cikis) / 1_000_000
+            fiyatlanan += 1
+    ilk_ses.sort()
     with _kilit:
         simdi = _simdi()
         gecmis = [{"sn": round(simdi - an), "m": m, "e": e, "durum": durum}
                   for an, m, e, durum in _gecmis]
     return jsonify({
-        "bugun_soru": len(turlar),
+        "bugun_soru": tur_sayisi,
         "gunluk_sinir": _kopru.gunluk_sinir() if _kopru else ayarlar.GUNLUK_SINIR,
         "ortalama_ilk_ses_sn": round(sum(ilk_ses) / len(ilk_ses), 2) if ilk_ses else None,
+        "medyan_ilk_ses_sn": round(median(ilk_ses), 2) if ilk_ses else None,
+        "p90_ilk_ses_sn": round(ilk_ses[math.ceil(len(ilk_ses) * 0.9) - 1], 2) if ilk_ses else None,
+        "ilk_ses_ornek": len(ilk_ses),
+        "llm_kullanimi": dict(tokenler, olculen_tur=olculen, fiyatlanan_tur=fiyatlanan,
+                              tahmini_usd=round(fiyat_usd, 6) if fiyatlanan else None),
         "ortalama_toplam_sn": round(sum(toplam) / len(toplam), 2) if toplam else None,
         "duygular": duygular,
         "ruh_gecmisi": gecmis,

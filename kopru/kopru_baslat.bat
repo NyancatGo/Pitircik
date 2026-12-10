@@ -12,6 +12,9 @@ rem (deger hicbir yere yazdirilmaz)
 if not defined OPENAI_API_KEY (
   for /f "tokens=2,*" %%A in ('reg query "HKCU\Environment" /v OPENAI_API_KEY 2^>nul ^| findstr /i "OPENAI_API_KEY"') do set "OPENAI_API_KEY=%%B"
 )
+if not defined PITIRCIK_ROBOT_ANAHTARI (
+  for /f "tokens=2,*" %%A in ('reg query "HKCU\Environment" /v PITIRCIK_ROBOT_ANAHTARI 2^>nul ^| findstr /i "PITIRCIK_ROBOT_ANAHTARI"') do set "PITIRCIK_ROBOT_ANAHTARI=%%B"
+)
 if defined OPENAI_API_KEY (
   echo OPENAI_API_KEY: VAR
 ) else (

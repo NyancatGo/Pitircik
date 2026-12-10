@@ -24,6 +24,7 @@ from urllib.parse import quote, urlencode
 from urllib.request import Request, urlopen
 
 import ayarlar
+import alarmlar
 
 _GEO_URL = "https://geocoding-api.open-meteo.com/v1/search"
 _TAHMIN_URL = "https://api.open-meteo.com/v1/forecast"
@@ -150,16 +151,16 @@ ARAC_SEMALARI = [
           "Bir şehrin şu anki havasını, bugünün ve yarının özetini getirir. Şehir söylenmezse varsayılan şehir kullanılır.",
           {"sehir": _yazi_veya_yok("Şehir adı. Bilinmiyorsa null.")}),
     _sema("zamanlayici_kur",
-          "YENİ bir geri sayım kurar; yalnızca kullanıcı açıkça zamanlayıcı/sayaç kurmanı isterse çağır. Kalan süre ya da sayaç durumu sorulursa ÇAĞIRMA (durum talimattaki 'Robotta kurulu sayaçlar' satırında). Süre dolunca robot metni sesli söyler.",
+          "Yalnızca açık kurma isteğinde yeni sayaç açar. Kalan süre için robot durumunu kullan.",
           {"dakika": _sayi("Süre, dakika. 0'dan büyük, üst sınır ayardaki en uzun süre."),
            "etiket": _yazi("Ne için kurulduğu (çay, ders gibi). Kısa, Türkçe harflerle (ç, ğ, ı, ö, ş, ü) yaz.")}),
     _sema("pomodoro_baslat",
-          "YENİ bir Pomodoro başlatır (çalışma ve mola turları); yalnızca kullanıcı açıkça başlatmanı isterse çağır. Kalan süre sorulursa ÇAĞIRMA. Süreler dakika; null ise varsayılan.",
+          "Yalnızca açık başlatma isteğinde yeni Pomodoro açar. Kalan süre için robot durumunu kullan.",
           {"calisma_dk": _sayi_veya_yok("Çalışma dakikası. Null ise varsayılan."),
            "mola_dk": _sayi_veya_yok("Mola dakikası. Null ise varsayılan."),
            "tur_sayisi": _tam_veya_yok("Tur sayısı (1-12). Null ise varsayılan.")}),
     _sema("hatirlatici_kur",
-          "YENİ bir hatırlatma kurar; yalnızca kullanıcı açıkça hatırlatmanı isterse çağır. Süre dolunca robot 'Hatırlatma: <mesaj>' diye sesli söyler.",
+          "Yalnızca açık istekle belirtilen dakika sonra sesli hatırlatma kurar.",
           {"dakika": _sayi("Kaç dakika sonra hatırlatılacak."),
            "mesaj": _yazi("Robotun sesli söyleyeceği kısa, doğal Türkçe ifade; Türkçe harflerle yaz (ör. 'su içme zamanı', 'annemi arama vakti').")}),
     _sema("sayac_iptal",
@@ -230,12 +231,13 @@ ARAC_SEMALARI = [
           {}),
     _sema("alarm_kur",
           "Belirli bir SAATTE çalacak alarm kurar ('yarın sabah 8'de uyandır', 'saat 15:30'da haber ver'). "
-          "'X dakika sonra' istekleri için hatirlatici_kur kullan. Robot o saatte chime çalıp mesajı sesli söyler; "
-          "robot kapanırsa alarm silinir.",
+          "'X dakika sonra' istekleri için hatirlatici_kur kullan. Her gün istendiyse her_gun true. "
+          "Alarmın kalıcı olup olmadığını araç sonucundan söyle.",
           {"saat": _yazi("24 saat biçiminde HH:MM (ör. '08:00', '15:30')."),
            "yarin": {"type": ["boolean", "null"],
                      "description": "Kullanıcı açıkça 'yarın' dediyse true; null ise saatin bir sonraki gelişi."},
-           "mesaj": _yazi_veya_yok("Alarm çalınca söylenecek kısa Türkçe mesaj; null ise saate uygun hazır mesaj.")}),
+           "mesaj": _yazi_veya_yok("Geçici alarmda okunacak kısa mesaj. Kalıcı alarm hazır zil kullanır."),
+           "her_gun": {"type": ["boolean", "null"], "description": "Yalnız her gün açıkça istendiyse true."}}),
     _sema("sarki_soyle",
           "Robotun hoparlöründen kısa bir melodi çalar, robot gözleriyle dans eder. Kullanıcı şarkı, melodi, müzik ya "
           "da dans isterse çağır. Sözleri sen okuma; tek kısa giriş cümlesi kur, melodiyi robot çalar.",
@@ -1300,28 +1302,32 @@ def _dunya_saati(arg, _baglam):
         return _hata("Saat bilgisi alınamadı.")
 
 
-_ALARM_SAAT_RE = re.compile(r"\s*([01]?\d|2[0-3])[:.]([0-5]\d)\s*")
 _ALARM_EN_UZUN_SN = 48 * 3600
 _MELODILER = {"dogum_gunu": 14, "kucuk_yildiz": 13, "ninni": 12, "neseli": 8}   # yaklaşık süre (sn)
 
 
 def _alarm_kur(arg, baglam, simdi=None):
-    """Saatli alarm: robotun mevcut hatırlatma sayacını kullanır (kalan saniye). Robot kapanırsa silinir."""
+    """Yetenek bildirilmişse köprüye kaydet, eski kartta geçici sayaç kullan."""
+    her_gun = arg.get("her_gun")
+    if her_gun is not None and type(her_gun) is not bool:
+        return _hata("Tekrar bilgisi geçersiz.")
+    if baglam.get("kalici_alarm"):
+        try:
+            alarm = alarmlar.kur(arg.get("saat"), arg.get("yarin"), her_gun is True, simdi)
+        except ValueError as ex:
+            return _hata(str(ex))
+        return {"tamam": True, "kalici": True, "alarm": alarm,
+                "not": "Alarm köprüye kaydedildi. Cihaz yaklaştığında alır. Hazır zil kullanılır."}, []
+    if her_gun:
+        return _hata("Robot günlük alarmı desteklemiyor.")
     if _sayac_dolu(baglam):
         return _hata(f"En fazla {int(ayarlar.SAYAC_MAX)} sayaç aynı anda çalışabilir.")
-    eslesme = _ALARM_SAAT_RE.fullmatch(str(arg.get("saat") or ""))
-    if not eslesme:
-        return _hata("Saat HH:MM biçiminde olmalı (ör. 08:00).")
-    saat, dakika = int(eslesme.group(1)), int(eslesme.group(2))
-    yarin = arg.get("yarin")
-    if yarin is not None and not isinstance(yarin, bool):
-        return _hata("yarin true, false ya da null olmalı.")
     simdi = simdi or datetime.now()
-    hedef = simdi.replace(hour=saat, minute=dakika, second=0, microsecond=0)
-    if yarin:
-        hedef = (simdi + timedelta(days=1)).replace(hour=saat, minute=dakika, second=0, microsecond=0)
-    elif hedef <= simdi:
-        hedef += timedelta(days=1)
+    try:
+        hedef = alarmlar.hedef_saat(arg.get("saat"), arg.get("yarin"), simdi)
+    except ValueError as ex:
+        return _hata(str(ex))
+    saat, dakika = hedef.hour, hedef.minute
     sn = int(round((hedef - simdi).total_seconds()))
     if sn < 30:
         return _hata("Alarm en az 30 saniye sonrası için kurulabilir.")
@@ -1339,7 +1345,7 @@ def _alarm_kur(arg, baglam, simdi=None):
 
 def _sarki_soyle(arg, _baglam):
     ad = arg.get("ad") or "neseli"
-    if ad not in _MELODILER:
+    if not isinstance(ad, str) or ad not in _MELODILER:
         return _hata("Şarkı adı dogum_gunu, kucuk_yildiz, ninni ya da neseli olmalı.")
     return {"tamam": True, "ad": ad, "sure_sn": _MELODILER[ad]}, [{"tur": "melodi", "ad": ad}]
 
