@@ -108,12 +108,15 @@ def jsonl_yeni_kayitlar(kayit_klasoru, bas_tarih, bitis_tarih, bas_satirlar):
 
 
 def test_kayitlarini_sec(kayitlar, kabul_edilen_sorular):
-    """Komut başına en fazla bir soru yanıtı ve ayrı anons kayıtları."""
+    """Ses üreten en fazla bir yanıtı komutla eşleştir, anonsları ayrı tut."""
     kalan = Counter(soru.strip() for soru in kabul_edilen_sorular)
     secilen = []
     for kayit in kayitlar:
         ham = kayit.get("duyulan")
         if not kayit.get("cevap") or not isinstance(ham, str):
+            continue
+        modeller = kayit.get("modeller")
+        if isinstance(modeller, dict) and modeller.get("tts") == "yok":
             continue
         soru = ham.strip()
         if not soru:
