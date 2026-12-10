@@ -1,65 +1,47 @@
-import { SymbolView } from 'expo-symbols';
 import { Tabs } from 'expo-router';
-import { Platform } from 'react-native';
+import { StyleSheet, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { Isaret } from '@/src/components/Ortak';
 import { useTema } from '@/src/tema/useTema';
+
+const sekmeler = [
+  ['index', 'Pıtırcık', 'yuz'],
+  ['sohbet', 'Sohbet', 'sohbet'],
+  ['asistan', 'Asistan', 'liste'],
+  ['ayarlar', 'Ayarlar', 'ayar'],
+] as const;
 
 export default function TabLayout() {
   const tema = useTema();
+  const { bottom } = useSafeAreaInsets();
   return (
-    <Tabs
-      screenOptions={{
-        headerShown: false,
-        tabBarActiveTintColor: tema.vurgu,
-        tabBarInactiveTintColor: tema.ikincilMetin,
-        tabBarStyle: { backgroundColor: tema.yuzey, borderTopColor: tema.kenar, height: Platform.OS === 'ios' ? 86 : 68, paddingBottom: Platform.OS === 'ios' ? 24 : 8, paddingTop: 6 },
-        tabBarLabelStyle: { fontSize: 11 },
-      }}>
-      <Tabs.Screen
-        name="index"
-        options={{
-          title: 'Pıtırcık',
-          tabBarIcon: ({ color }) => (
-            <SymbolView name={{ ios: 'face.smiling', android: 'sentiment_satisfied', web: 'sentiment_satisfied' }} tintColor={color} size={26} />
+    <Tabs screenOptions={{
+      headerShown: false,
+      tabBarActiveTintColor: tema.vurgu,
+      tabBarInactiveTintColor: tema.ikincilMetin,
+      tabBarStyle: {
+        backgroundColor: tema.yuzey, borderTopColor: tema.kenar,
+        height: 65 + bottom, paddingTop: 7, paddingBottom: Math.max(6, bottom),
+      },
+      tabBarItemStyle: { paddingHorizontal: 3 },
+      tabBarLabelStyle: { fontSize: 11, fontWeight: '700', paddingBottom: 3 },
+      tabBarHideOnKeyboard: true,
+    }}>
+      {sekmeler.map(([name, title, simge]) => (
+        <Tabs.Screen key={name} name={name} options={{
+          title,
+          tabBarIcon: ({ focused }) => (
+            <View style={[styles.simge, { backgroundColor: focused ? tema.vurguYumusak : 'transparent' }]}>
+              <Isaret ad={simge} renk={focused ? tema.vurgu : tema.ikincilMetin} boyut={21} />
+            </View>
           ),
-        }}
-      />
-      <Tabs.Screen
-        name="sohbet"
-        options={{
-          title: 'Sohbet',
-          tabBarIcon: ({ color }) => (
-            <SymbolView name={{ ios: 'bubble.left.and.bubble.right', android: 'chat', web: 'chat' }} tintColor={color} size={25} />
-          ),
-        }}
-      />
-      <Tabs.Screen
-        name="asistan"
-        options={{
-          title: 'Asistan',
-          tabBarIcon: ({ color }) => (
-            <SymbolView name={{ ios: 'checklist', android: 'checklist', web: 'checklist' }} tintColor={color} size={25} />
-          ),
-        }}
-      />
-      <Tabs.Screen
-        name="ayarlar"
-        options={{
-          title: 'Ayarlar',
-          tabBarIcon: ({ color }) => (
-            <SymbolView name={{ ios: 'gearshape', android: 'settings', web: 'settings' }} tintColor={color} size={25} />
-          ),
-        }}
-      />
-      <Tabs.Screen
-        name="baglanti"
-        options={{
-          title: 'Bağlantı',
-          tabBarIcon: ({ color }) => (
-            <SymbolView name={{ ios: 'link', android: 'link', web: 'link' }} tintColor={color} size={25} />
-          ),
-        }}
-      />
+        }} />
+      ))}
     </Tabs>
   );
 }
+
+const styles = StyleSheet.create({
+  simge: { width: 50, height: 30, borderRadius: 13, alignItems: 'center', justifyContent: 'center' },
+});
