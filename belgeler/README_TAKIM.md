@@ -211,6 +211,18 @@ Cümle sırası `cumleler.txt`'te: 0–6 çevrimdışı (ekran metniyle aynı s�
 6. Demodan önce bir kez `/cevrimdisi` + soru dene, sonra `/cevrimici`.
 7. Yedek: sorun olursa `/cevrimdisi` ile devam et; Pıtırcık hazır cümlelerle konuşur.
 
+### Geniş sürümün son cihaz provası
+
+Bilgisayar testleri bitince firmware ve Android adayını `ciktilar\aday` altında kullan. Orijinal firmware ve APK geri dönüş için ayrıdır.
+
+1. Robot bağlıyken aday firmware’i mevcut bölüm ayarıyla yükle. Ekranı, mikrofonu ve hoparlörü doğrula. Ethernet veya telefon USB internetini Windows’un 2,4 GHz etkin noktasıyla kullan.
+2. İmzalı nabzı etkinleştirmek için son cihaz oturumunda `.venv\Scripts\python.exe araclar\robot_eslestir.py --port COM5` çalıştır. Komut anahtarı ekrana yazmadan robotun Preferences alanına ve Windows kullanıcı ortamına kaydeder. Sonraki köprü açılışı anahtarı alır.
+3. Gerçek köprüyü yalnız son prova sırasında durdur. Yerel sahte köprü için `.venv\Scripts\python.exe araclar\kabul_koprusu.py --kayit-klasoru ciktilar\aday\t15` çalıştır. Sabit yanıt verir ve OpenAI kullanmaz. İkinci pencerede T15 için `.venv\Scripts\python.exe araclar\dayaniklilik.py --kayit-klasoru ciktilar\aday\t15` çalıştır. 30 dakika, 15 iş ve en az 14 yanıt. Ayrıca alarmı, iptal onayını, gece modunu, melodiyi ve ağ değişimini dene. Sahte köprü kendi eşleştirme anahtarını kullanır.
+4. Sahte köprüyü kapatıp gerçek köprüyü aç. T8 öncesi `/sohbet kapa` uygula. Kullanıcının sesiyle 10 soru ve en az 8 doğru metin hedefle. “Merhaba Pıtırcık” için buton bırakmadan ilk yanıt sesine kadar en fazla 4 saniye hedefle. `[Olcum]` satırı ilk PCM yazımına kadardır. Hoparlörün gerçek süresini ayrıca ölç.
+5. `/tanit` ile yerel BTS421 kartlarını başlat. Buton 1 ile iptali, MOD ekranını ve çevrimdışı cevabı dene. Dört dakika önceki alarm yeniden bağlanınca bir kez çalmalı. Beş dakikayı geçen ve robota hiç teslim edilmemiş alarm “Kaçırıldı” görünmeli.
+
+Hızlı komut yolunu kapatmak için köprüyü `PITIRCIK_HIZLI_YOL=0` ile başlat. İmzalı moddan eski firmware’e dönerken yalnız Windows’taki `PITIRCIK_ROBOT_ANAHTARI` kullanıcı değişkenini kaldır ve köprüyü yeniden aç.
+
 ## 10. Güvenlik notları
 
 - API anahtarı yalnızca `OPENAI_API_KEY` ortam değişkenindedir; kodda, günlükte, seri çıktıda yoktur. Anahtarı sohbete yapıştırma — yapıştırdıysan OpenAI panelinden yenile.
