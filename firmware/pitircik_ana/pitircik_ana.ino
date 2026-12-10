@@ -275,7 +275,7 @@ struct Answer {
 static EylemMsg gOyunMsg;
 static bool gOyunVar = false;
 static volatile uint32_t gOyunReq = 0;         // bu istekte dolgu sozu yok
-static bool gSohbetAcik = true;                // Preferences "sohbet": butonsuz devam dinleme
+static bool gSohbetAcik = false;               // Preferences "sohbet": butonsuz devam dinleme
 static volatile bool gAlkisAcik = true;        // Preferences "alkis": alkisla cagirma
 static bool gCanliAcik = true;                 // Preferences "canli": yuz gecisleri + sicaklik tepkisi
 static volatile uint32_t gAmpSonBitisMs = 0;
@@ -1865,6 +1865,7 @@ static bool eylemleriIsle(JsonDocument &d, bool uygula) {
   for (size_t i = 0; i < arr.size(); i++) {
     JsonObject o = arr[i];
     if (o.isNull()) continue;
+    memset(&m, 0, sizeof(m));
     if (!eylemCoz(o, &m)) {
       if (uygula) {
         const char *tur = o["tur"] | "";
@@ -4370,12 +4371,9 @@ static void uiTask(void *pv) {
           ozel = OY_JEST;
           ozelJest = JEST_MERAK;
           ozelBas = now;
-          ozelSure = ALKIS_EFENDIM_MS;
-          otoSayac = 1;
-          otoIcin = lastInteractMs;
-          otoZaman = now + ALKIS_EFENDIM_MS;
-          if (otoZaman == 0) otoZaman = 1;
-          Serial.println("[Alkis] cift alkis -> efendim + dinleme");
+          ozelSure = JEST_MS;
+          sendCmd(CMD_SFX, SFX_DINLE, 0, NULL);
+          Serial.println("[Alkis] cift alkis -> merak tepkisi");
         }
         continue;
       }
@@ -4957,7 +4955,7 @@ void setup() {
   gHmmAcik = prefs.getBool("hmm", true);
   gKonusmaYazi = prefs.getBool("yazi", false);
   gHareketAcik = prefs.getBool("hareket", true);
-  gSohbetAcik = prefs.getBool("sohbet", true);
+  gSohbetAcik = prefs.getBool("sohbet", false);
   gAlkisAcik = prefs.getBool("alkis", true);
   gCanliAcik = prefs.getBool("canli", true);
   gSozGun = prefs.getInt("soz_gun", 0);
