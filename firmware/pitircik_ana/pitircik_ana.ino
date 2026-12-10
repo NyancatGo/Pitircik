@@ -5,6 +5,7 @@
 
 #include <Arduino.h>
 #include <esp_random.h>
+#include <psa/crypto.h>
 #include <Wire.h>
 #include <WiFi.h>
 #include <esp_wifi.h>
@@ -149,7 +150,8 @@ enum CmdType : uint8_t {
   CMD_MIC_OLC,        // /mikolc: butonsuz olcum, kopruye gitmez
   CMD_SOYLE,          // anons: POST /soyle, sonra konus
   CMD_SELAM,          // acilis: POST /selam (govde yok)
-  CMD_REC_OTO         // sohbet modu: butonsuz dinleme (VAD)
+  CMD_REC_OTO,        // sohbet modu: butonsuz dinleme (VAD)
+  CMD_MELODI
 };
 
 enum SfxId : uint8_t {
@@ -180,7 +182,8 @@ enum EvtType : uint8_t {
   EVT_SESSIZ,         // sohbet modu: duyulan konusma degilmis, sessizce bosa don
   EVT_ALKIS,          // cift alkis -> merak yuzu + butonsuz dinleme
   EVT_IRKILME,        // ani yuksek ses -> 1.5 sn SURPRISED
-  EVT_DANS            // melodi basliyor: duygu alani = melodi no; dans yuzu
+  EVT_DANS,           // melodi basliyor: duygu alani = melodi no; dans yuzu
+  EVT_KALICI_ALARM
 };
 
 // Kopru "eylemler" ogesi. Metinler UTF-8, tampon 200 bayt (sonu 0).
@@ -229,10 +232,17 @@ struct EylemMsg {
   uint8_t veri[4];           // oyun: zar degerleri / tura / robot,oyuncu,sonuc
 };
 
+struct AlarmYuvasi {
+  char olay[17];
+  uint32_t baslaMs;
+  uint32_t sonMs;
+};
+
 struct NetCmd {
   uint8_t  type;
   uint8_t  arg;          // sfx id / phrase idx
   uint32_t reqId;
+  uint64_t teslimId;    // dogrudan melodi baslarken onaylanir
   int16_t  m, e;
   int16_t  s, i;         // S 0-10 dokunma, I 0-120 bosta sn (soru aninda)
   float    h;            // H 0-2 sallama tepesi (soru aninda)
@@ -339,6 +349,14 @@ static volatile bool gForceOffline = false;
 static volatile bool gWifiReconfig = false;
 static volatile bool gBridgeOk = false;
 static uint8_t gNabizHata = 0;             // art arda kacan nabiz; 3 olunca kopru yok
+static volatile bool gNabizKimlikHata = false;
+static char gRobotAnahtari[65] = "";      // xTextMutex; yalniz yerel seri kurulum
+static char gNabizBaglami[17] = "";       // ag gorevi
+static AlarmYuvasi gAlarm = {};           // ag gorevi
+static char gAlarmDenendi[17] = "";
+static char gAlarmCaldi[17] = "";
+static uint32_t gBirakildiMs = 0;
+static uint32_t gIlkYanitMs = 0;           // ag gorevi; buton birakma -> ilk cevap PCM'i
 static bool gUygulamaAktif = true;         // kopru: telefon yakinda baglandi / bekleyen is var (yalniz ag gorevi)
 static volatile bool gBridgeOpenai = false;
 static volatile bool gBootNetDone = false;
@@ -1137,6 +1155,11 @@ static void playMonoRam(const int16_t *pcm, size_t samples, uint32_t reqId) {
   if (!gAmpOk) return;
   if (reqId != gActiveReqId) return;
   ampLock();
+  if (gBirakildiMs && samples && reqId == gActiveReqId) {
+    gIlkYanitMs = millis() - gBirakildiMs;
+    gBirakildiMs = 0;
+    Serial.printf("[Olcum] Birakma -> ilk cevap PCM: %lu ms\r\n", (unsigned long)gIlkYanitMs);
+  }
   int16_t st[512];
   size_t i = 0;
   while (i < samples && reqId == gActiveReqId) {
@@ -1565,7 +1588,7 @@ static void saatKur(JsonDocument &d) {
   }
 }
 
-static bool bridgePing() {
+static bool bridgePingSure(uint16_t timeoutMs) {
   gBridgeOk = false;
   gBridgeOpenai = false;
   if (WiFi.status() != WL_CONNECTED || !bridgeConfigured()) return false;
@@ -1574,8 +1597,8 @@ static bool bridgePing() {
   WiFiClient client;
   HTTPClient http;
   http.setReuse(false);
-  http.setConnectTimeout(4000);
-  http.setTimeout(4000);
+  http.setConnectTimeout(timeoutMs);
+  http.setTimeout(timeoutMs);
   if (!http.begin(client, url)) return false;
   uint32_t t0 = millis();
   int code = http.GET();
@@ -1587,6 +1610,12 @@ static bool bridgePing() {
       gBridgeOk = d["ok"] | false;
       if (gBridgeOk) gNabizHata = 0;
       gBridgeOpenai = d["openai"] | false;
+      const char *baglam = d["nabiz_baglami"] | "";
+      if (strlen(baglam) == 16 && strspn(baglam, "0123456789abcdef") == 16) {
+        memcpy(gNabizBaglami, baglam, sizeof(gNabizBaglami));
+      } else {
+        gNabizBaglami[0] = '\0';
+      }
       saatKur(d);
     }
   }
@@ -1603,6 +1632,8 @@ static bool bridgePing() {
   }
   return gBridgeOk;
 }
+
+static bool bridgePing() { return bridgePingSure(4000); }
 
 static DuyguTipi parseDuygu(const char *s) {
   if (!s) return DUYGU_NOTR;
@@ -2000,8 +2031,71 @@ static void uzakOnayiGonder(uint32_t reqId) {
 }
 
 // Net gorevi bostayken durum bildirir ve uygulama komutlarini alir. OpenAI cagrisi yoktur.
+static bool nabizImza(const char *yon, const uint8_t *anahtar, const char *oturum,
+                      const char *sira, const String &ham, char *hex) {
+  char onek[64];
+  int n = snprintf(onek, sizeof(onek), "%s|%s|%s|%s|", yon, gNabizBaglami, oturum, sira);
+  if (n <= 0 || n >= (int)sizeof(onek)) return false;
+  if (psa_crypto_init() != PSA_SUCCESS) return false;
+  const psa_algorithm_t algoritma = PSA_ALG_HMAC(PSA_ALG_SHA_256);
+  psa_key_attributes_t ozellikler = PSA_KEY_ATTRIBUTES_INIT;
+  psa_set_key_type(&ozellikler, PSA_KEY_TYPE_HMAC);
+  psa_set_key_bits(&ozellikler, 256);
+  psa_set_key_algorithm(&ozellikler, algoritma);
+  psa_set_key_usage_flags(&ozellikler, PSA_KEY_USAGE_SIGN_MESSAGE);
+  mbedtls_svc_key_id_t kimlik = MBEDTLS_SVC_KEY_ID_INIT;
+  if (psa_import_key(&ozellikler, anahtar, 32, &kimlik) != PSA_SUCCESS) return false;
+  psa_mac_operation_t islem = PSA_MAC_OPERATION_INIT;
+  uint8_t imza[32];
+  size_t boyut = 0;
+  bool ok = psa_mac_sign_setup(&islem, kimlik, algoritma) == PSA_SUCCESS
+         && psa_mac_update(&islem, (const uint8_t *)onek, (size_t)n) == PSA_SUCCESS
+         && psa_mac_update(&islem, (const uint8_t *)ham.c_str(), ham.length()) == PSA_SUCCESS
+         && psa_mac_sign_finish(&islem, imza, sizeof(imza), &boyut) == PSA_SUCCESS
+         && boyut == sizeof(imza);
+  psa_mac_abort(&islem);
+  psa_destroy_key(kimlik);
+  if (ok) for (size_t i = 0; i < sizeof(imza); i++) snprintf(hex + i * 2, 3, "%02x", imza[i]);
+  return ok;
+}
+
+static bool nabizEsit(const String &gelen, const char *beklenen) {
+  if (gelen.length() != 64) return false;
+  unsigned fark = 0;
+  for (size_t i = 0; i < 64; i++) fark |= (unsigned char)gelen[i] ^ (unsigned char)beklenen[i];
+  return fark == 0;
+}
+
+static void alarmYuvasiAl(JsonVariantConst veri) {
+  if (veri.isUnbound()) return;           // eski kopru
+  if (veri.isNull()) { gAlarm = {}; return; }
+  const char *olay = veri["olay"] | "";
+  int sn = veri["sn"] | -1;
+  int gecerliSn = veri["gecerli_sn"] | -1;
+  if (strlen(olay) != 16 || strspn(olay, "0123456789abcdef") != 16 ||
+      sn < 0 || sn > 600 || gecerliSn < sn || gecerliSn > 900 ||
+      strcmp(olay, gAlarmDenendi) == 0) return;
+  if (strcmp(olay, gAlarm.olay) == 0) return;
+  memcpy(gAlarm.olay, olay, sizeof(gAlarm.olay));
+  uint32_t now = millis();
+  gAlarm.baslaMs = now + (uint32_t)sn * 1000u;
+  gAlarm.sonMs = now + (uint32_t)gecerliSn * 1000u + 999u;
+}
+
 static void robotNabiz() {
   if (WiFi.status() != WL_CONNECTED || !bridgeConfigured()) return;
+  char hexAnahtar[65];
+  xSemaphoreTake(xTextMutex, portMAX_DELAY);
+  memcpy(hexAnahtar, gRobotAnahtari, sizeof(hexAnahtar));
+  xSemaphoreGive(xTextMutex);
+  bool imzali = hexAnahtar[0] != '\0';
+  if (imzali && !gNabizBaglami[0]) {
+    if (!bridgePingSure(700) || !gNabizBaglami[0]) {
+      gNabizKimlikHata = true;
+      gBridgeOk = false;
+      return;
+    }
+  }
   char url[96];
   bridgeUrl("/robot/nabiz", url, sizeof(url));
   WiFiClient client;
@@ -2013,6 +2107,7 @@ static void robotNabiz() {
 
   JsonDocument rq;
   static char baslangic[17] = "";
+  static uint32_t sonSira = 0;
   static uint64_t sonTeslim = 0;    // Yalniz ag gorevi; tekrar gelen paket ikinci kez kuyruga girmez.
   if (baslangic[0] == '\0') {
     snprintf(baslangic, sizeof(baslangic), "%08x%08x", (unsigned)esp_random(), (unsigned)esp_random());
@@ -2043,6 +2138,16 @@ static void robotNabiz() {
   rq["hareket"] = gHareketAcik;
   rq["alkis"] = gAlkisAcik;
   rq["canli"] = gCanliAcik;
+  rq["gece"] = gGeceAcik;
+  rq["gece_kisik"] = gGeceKis;
+  rq["uzak_melodi"] = true;
+  rq["kalici_alarm"] = true;
+  if (gAlarm.olay[0]) rq["alarm_kurulu"] = gAlarm.olay;
+  if (gAlarmDenendi[0]) rq["alarm_denendi"] = gAlarmDenendi;
+  if (gAlarmCaldi[0]) rq["alarm_caldi"] = gAlarmCaldi;
+  if (gIlkYanitMs != 0) rq["ilk_yanit_ms"] = gIlkYanitMs;
+  rq["kopru_durum"] = gForceOffline ? "cevrimdisi" : gNabizKimlikHata ? "kimlik" :
+                      !gBridgeOk ? "kopru_yok" : "hazir";
   rq["uyku_sn"] = gUykuSn;
   rq["cevrimdisi"] = gForceOffline;
   char sayaclar[128];
@@ -2052,7 +2157,7 @@ static void robotNabiz() {
   rq["ip"] = WiFi.localIP().toString();
   rq["uptime_sn"] = millis() / 1000UL;
   rq["heap"] = ESP.getFreeHeap();
-  rq["surum"] = "2.0";
+  rq["surum"] = "2.1";
   String payload;
   serializeJson(rq, payload);
 
@@ -2060,18 +2165,46 @@ static void robotNabiz() {
   oturumOku(oturum);
   http.addHeader("X-Oturum", oturum);    // koprude loglanmaz, uygulamaya gonderilmez
   http.addHeader("Content-Type", "application/json");
+  char sira[11] = "";
+  uint8_t anahtar[32];
+  if (imzali) {
+    for (size_t i = 0; i < sizeof(anahtar); i++) {
+      char h[] = {hexAnahtar[i * 2], hexAnahtar[i * 2 + 1], '\0'};
+      anahtar[i] = (uint8_t)strtoul(h, nullptr, 16);
+    }
+    snprintf(sira, sizeof(sira), "%lu", (unsigned long)++sonSira);
+    char imza[65];
+    if (!nabizImza("N1", anahtar, baslangic, sira, payload, imza)) { http.end(); return; }
+    http.addHeader("X-Robot-Sira", sira);
+    http.addHeader("X-Robot-Imza", imza);
+    const char *basliklar[] = {"X-Robot-Imza"};
+    http.collectHeaders(basliklar, 1);
+  }
   uint32_t t0 = millis();
   int code = http.POST(payload);
   uint32_t sure = millis() - t0;
   int komutSayisi = 0;
   bool eylemVar = false;
   if (code == 200) {
+    String body = http.getString();
+    if (imzali) {
+      char beklenen[65];
+      if (!nabizImza("N2", anahtar, baslangic, sira, body, beklenen) ||
+          !nabizEsit(http.header("X-Robot-Imza"), beklenen)) {
+        gNabizKimlikHata = true;
+        gBridgeOk = false;
+        gNabizBaglami[0] = '\0';
+        http.end();
+        return;
+      }
+    }
+    gNabizKimlikHata = false;
     gBridgeOk = true;
     gNabizHata = 0;
     if (onay.id != 0) gSonGidenOnay = onay.id;
-    String body = http.getString();
     JsonDocument d;
     if (!deserializeJson(d, body)) {
+      alarmYuvasiAl(d["alarm"].as<JsonVariantConst>());
       gUygulamaAktif = d["uygulama_aktif"] | true;   // eski kopru alani gondermez: hizli kal
       JsonObject teslim = d["teslim"].as<JsonObject>();
       const char *idMetni = teslim["id"] | "";
@@ -2121,7 +2254,11 @@ static void robotNabiz() {
         }
       }
     }
-  } else if (code < 0) {
+  } else if (code == 401) {
+    gNabizBaglami[0] = '\0';
+    gNabizKimlikHata = true;
+    gBridgeOk = false;
+  } else if (code < 0 || code >= 500) {
     // Tek zaman asimi kopruyu yok sayip nabzi 10 sn'ye cikariyordu.
     if (gNabizHata < 3) gNabizHata++;
     if (gNabizHata >= 3) gBridgeOk = false;
@@ -2229,6 +2366,8 @@ static void bridgeAsk(bool isAudio, const char *soru, size_t audioBytes,
   if (gForceOffline) { makeOffline(a, "zorunlu cevrimdisi"); return; }
   if (WiFi.status() != WL_CONNECTED) { makeOffline(a, "Wi-Fi yok"); return; }
   if (!bridgeConfigured()) { makeOffline(a, "kopru IP girilmemis"); return; }
+  if (gNabizKimlikHata) { makeOffline(a, "kopru kimligi dogrulanamadi"); return; }
+  if (gNabizHata >= 3) { makeOffline(a, "kopru nabzi bekleniyor"); return; }
   if (!gBridgeOk && !bridgePing()) { makeOffline(a, "kopru yanit vermiyor"); return; }
 
   char url[96];
@@ -2253,6 +2392,7 @@ static void bridgeAsk(bool isAudio, const char *soru, size_t audioBytes,
     addCommonHeaders(http, m, e, s, h, i, tempC);
     http.addHeader("X-Parcali", "1");
     http.addHeader("X-Sayac-Ekrani", "1");
+    http.addHeader("X-Kalici-Alarm", "1");
     if (isAudio && gOtoIstek) http.addHeader("X-Oto", "1");
     if (isAudio) {
       http.addHeader("Content-Type", "application/octet-stream");
@@ -2437,6 +2577,7 @@ static size_t captureMic(size_t limit, uint32_t guardMs, bool stopOnRelease, boo
   while (count < limit && (millis() - t0) < guardMs) {
     if (stopOnRelease && !gPttHeld) {
       if (released) *released = true;
+      gBirakildiMs = millis();
       break;
     }
     if (vad && reqId != gActiveReqId) {        // buton, dokunus ya da emniyet siniri
@@ -2624,6 +2765,8 @@ static void melodiCal(const Answer &a, uint32_t reqId) {
 // bas-konus kaydi
 static void doRecord(const NetCmd &c) {
   if (c.reqId != gActiveReqId) return;
+  gBirakildiMs = 0;
+  gIlkYanitMs = 0;
   sfxPlay(SFX_REC_START);
   if (!gMicOk) {
     Serial.println("[Kayit] mikrofon yok");
@@ -2636,10 +2779,12 @@ static void doRecord(const NetCmd &c) {
   count = finishMic(count, released, atLimit, false);
 
   if (c.reqId != gActiveReqId) {
+    gBirakildiMs = 0;
     Serial.println("[Kayit] iptal (UI durum degistirdi)");
     return;
   }
   if (count < REC_MIN_SAMPLES) {
+    gBirakildiMs = 0;
     Serial.println("[Kayit] cok kisa (<0,5 sn) -> soru gonderilmedi");
     if (c.reqId != gActiveReqId) return;
     // Amfi bosta ise "duyamadim" cumlesi (konusma yuzu). Doluysa kisa bip.
@@ -2661,6 +2806,7 @@ static void doRecord(const NetCmd &c) {
   Answer a{};
   bridgeAsk(true, NULL, count * 2, c.m, c.e, c.s, c.h, c.i, c.tempC, c.reqId, a);
   speakAnswer(a, c.reqId, true);
+  gBirakildiMs = 0;
   kutlamaYap(a, c.reqId);
   melodiCal(a, c.reqId);
 }
@@ -2821,6 +2967,29 @@ static void doSelam(const NetCmd &c) {
   playPhrase(PHRASE_IDX_ACILIS, c.reqId);
 }
 
+static void alarmDene(uint32_t now) {
+  if (!gAlarm.olay[0]) return;
+  if ((int32_t)(now - gAlarm.sonMs) >= 0) { gAlarm = {}; return; }
+  if ((int32_t)(now - gAlarm.baslaMs) < 0 || !gAmpOk || !ampMusait() || gPttHeld ||
+      uxQueueMessagesWaiting(qCmd) != 0 ||
+      gState == ST_LISTENING || gState == ST_THINKING || gState == ST_TALKING) return;
+
+  // Zilden once kalici olay kaydi: reset olursa ikinci bir zil calmaz.
+  Preferences alarmPrefs;
+  if (!alarmPrefs.begin("alarm", false)) return;
+  size_t yazilan = alarmPrefs.putString("son", gAlarm.olay);
+  alarmPrefs.end();
+  if (!yazilan) return;
+  memcpy(gAlarmDenendi, gAlarm.olay, sizeof(gAlarmDenendi));
+  gAlarm = {};
+  sendEvt(EVT_KALICI_ALARM, 0, 0);
+  gGeceMuaf = true;
+  sfxPlay(SFX_ALARM);
+  gGeceMuaf = false;
+  memcpy(gAlarmCaldi, gAlarmDenendi, sizeof(gAlarmCaldi));
+  erkenNabizIste();
+}
+
 static void netTask(void *pv) {
   (void)pv;
   // acilis: Wi-Fi + ping (en fazla ~12 sn), sonra UI'ye haber
@@ -2883,6 +3052,7 @@ static void netTask(void *pv) {
     }
 
     uint32_t simdi = millis();
+    alarmDene(simdi);
     uint32_t istek = gNabizIste;
     bool erken = istek != 0 && (int32_t)(simdi - istek) >= 0;
     // Yerel kumanda, yapay zeka cevrimdisi modundayken de normal aralikta calisir.
@@ -2959,6 +3129,17 @@ static void netTask(void *pv) {
         case CMD_SFX:        sfxPlay(cmd.arg); break;
         case CMD_SOYLE:      doSoyle(cmd); break;
         case CMD_SELAM:      doSelam(cmd); break;
+        case CMD_MELODI: {
+          bool hazir = cmd.reqId == gActiveReqId && !gPttHeld && gAmpOk && ampMusait() &&
+                       gState != ST_LISTENING && gState != ST_THINKING && gState != ST_TALKING;
+          teslimOnayla(cmd.teslimId, hazir);
+          if (!hazir) break;
+          Answer melodi{};
+          melodi.real = true;
+          melodi.melodi = cmd.arg;
+          melodiCal(melodi, cmd.reqId);
+          break;
+        }
         case CMD_OPENING:
           if (cmd.reqId != gActiveReqId) break;
           xSemaphoreTake(xTextMutex, portMAX_DELAY);
@@ -3399,6 +3580,17 @@ static void sayacKuyrukAl(uint32_t now) {
   static EylemMsg m;                 // yalniz uiTask
   bool degisti = false;
   while (xQueueReceive(qEylem, &m, 0) == pdTRUE) {
+    if (m.tur == EYLEM_MELODI) {
+      bool hazir = gAmpOk && ampMusait() && !gPttHeld &&
+                   (gState == ST_IDLE || gState == ST_HAPPY || gState == ST_SAD || gState == ST_SURPRISED);
+      NetCmd melodi{};
+      melodi.type = CMD_MELODI;
+      melodi.arg = m.hedef;
+      melodi.reqId = gActiveReqId;
+      melodi.teslimId = m.teslimId;
+      if (!hazir || xQueueSend(qCmd, &melodi, 0) != pdTRUE) teslimOnayla(m.teslimId, false);
+      continue;
+    }
     if (m.tur == EYLEM_OYUN) {
       if (m.teslimId != 0 && gState == ST_LISTENING) {
         // Telefondan gelen oyun, kullanicinin kaydini kesmesin.
@@ -3525,7 +3717,7 @@ static void anonsMetinAscii(char *dst, size_t n) {
 static void printHelp() {
   Serial.println("Komutlar: /ssid <ad> | /sifre <sifre> | /kopru <ip> | /baglan | /sor <metin> | /soyle <metin> | /nefes | /ses <0-100> | "
                  "/cevrimdisi | /cevrimici | /durum | /bulanik S H I | /sicaklik [C|sensor|ofset <C>] | "
-                 "/yuz <ad> | /uyku <sn> | /mik <8-20> | /mikolc <1-6> | /unut | /demo | "
+                 "/yuz <ad> | /uyku <sn> | /mik <8-20> | /mikolc <1-6> | /unut | /demo | /tanit | "
                  "/hmm <ac|kapa> | /yazi <ac|kapa> | /hareket <ac|kapa|kalibre> | /sohbet <ac|kapa> | "
                  "/alkis <ac|kapa> | /canli <ac|kapa> | /gece <ac|kapa> | /sayac [iptal] | /yardim");
 }
@@ -3726,7 +3918,8 @@ static void uiTask(void *pv) {
   char talkScreenCopy[160] = "";
 
   // Ozel yuzler (RoboEyes yerine cizilir) ve ritueller
-  enum : uint8_t { OY_YOK = 0, OY_KALP, OY_ESNEME, OY_NEFES, OY_SOZ, OY_OYUN, OY_JEST, OY_TITRE, OY_ERIME, OY_DANS };
+  enum : uint8_t { OY_YOK = 0, OY_KALP, OY_ESNEME, OY_NEFES, OY_SOZ, OY_OYUN, OY_JEST,
+                   OY_TITRE, OY_ERIME, OY_DANS, OY_ALKIS, OY_TANIT, OY_ALARM };
   uint8_t ozel = OY_YOK;
   uint32_t ozelBas = 0, ozelSure = 0;
   uint8_t ozelJest = JEST_YOK;                 // OY_JEST: hangi jest
@@ -4061,6 +4254,33 @@ static void uiTask(void *pv) {
           prefs.putString("pass", gPass);
           gWifiReconfig = true;
           Serial.println("Sifre kaydedildi.");           // asla geri yazdirilmaz
+        } else if (!uzak && strncmp(line, "/robotanahtar ", 14) == 0) {
+          const char *arg = line + 14;
+          bool sil = strcmp(arg, "sil") == 0;
+          if (!sil && (strlen(arg) != 64 || strspn(arg, "0123456789abcdef") != 64)) {
+            Serial.println("Robot anahtari bicimi gecersiz.");
+            return false;
+          }
+          if ((!sil && !prefs.putString("robot_key", arg)) ||
+              (sil && prefs.isKey("robot_key") && !prefs.remove("robot_key"))) {
+            Serial.println("Robot anahtari kaydi basarisiz.");
+            return false;
+          }
+          xSemaphoreTake(xTextMutex, portMAX_DELAY);
+          metinKopya(gRobotAnahtari, sizeof(gRobotAnahtari), sil ? "" : arg);
+          xSemaphoreGive(xTextMutex);
+          erkenNabizIste();
+          Serial.println(sil ? "Robot anahtari silindi." : "Robot anahtari kaydedildi.");
+        } else if (!uzak && strcmp(line, "/tanit") == 0) {
+          if (gState != ST_IDLE && gState != ST_HAPPY) return false;
+          logStateTransition(ST_IDLE, gLastM, gLastE);
+          ozel = OY_TANIT;
+          ozelBas = now;
+          ozelSure = 15000;
+          otoZaman = 0;
+          modOverlay = false;
+          lastInteractMs = now;
+          sendCmd(CMD_SFX, SFX_NOTA, 0, NULL);
         } else if (strncmp(line, "/kopru", 6) == 0 && (line[6] == ' ' || line[6] == '\0')) {
           const char *arg = line + 6;
           while (*arg == ' ') arg++;
@@ -4569,11 +4789,10 @@ static void uiTask(void *pv) {
           modOverlay = false;
           modTekBas = 0;
           if (gState != ST_IDLE) logStateTransition(ST_IDLE, gLastM, gLastE);
-          ozel = OY_JEST;
-          ozelJest = JEST_MERAK;
+          ozel = OY_ALKIS;
           ozelBas = now;
           ozelSure = JEST_MS;
-          sendCmd(CMD_SFX, SFX_DINLE, 0, NULL);
+          sendCmd(CMD_SFX, SFX_NOTA, 0, NULL);
           Serial.println("[Alkis] cift alkis -> merak tepkisi");
         }
         continue;
@@ -4588,6 +4807,17 @@ static void uiTask(void *pv) {
           otoSayac = 0;
           lastInteractMs = now;
           Serial.println("[Dans] melodi + dans yuzu");
+        }
+        continue;
+      }
+      if (ev.type == EVT_KALICI_ALARM) {
+        if (gState != ST_LISTENING && gState != ST_THINKING && gState != ST_TALKING) {
+          logStateTransition(ST_IDLE, gLastM, gLastE);
+          ozel = OY_ALARM;
+          ozelBas = now;
+          ozelSure = ANONS_EKRAN_MS;
+          modOverlay = false;
+          lastInteractMs = now;
         }
         continue;
       }
@@ -4966,7 +5196,15 @@ static void uiTask(void *pv) {
       // Tepki klibi: konusma agzi. Gunun sozu yazisi (OY_SOZ) ekranda kalir.
       bool tepkiYuz = gTepkiCal && ozel != OY_SOZ
           && gState != ST_LISTENING && gState != ST_THINKING && gState != ST_TALKING;
-      if (aktifSayac) {
+      if (ozel == OY_TANIT) {
+        uint32_t sayfa = (now - ozelBas) / 5000u;
+        drawTalkScreen(sayfa == 0 ? "PITIRCIK\nBTS421" :
+                       sayfa == 1 ? "Dokunma ve hareket\nMPU6050" : "Bulanik mantik\nRuh hali ekranda");
+      } else if (ozel == OY_ALARM) {
+        drawTalkScreen("ALARM\nSaat geldi!");
+      } else if (ozel == OY_ALKIS) {
+        drawTalkScreen("Konusmak icin\nBUTON 1");
+      } else if (aktifSayac) {
         sayacEkraniCiz(*aktifSayac, now);
       } else if (tepkiYuz) {
         if (!tepkiCizildi) talkFaceReset();
@@ -5186,6 +5424,12 @@ void setup() {
   gAlkisAcik = prefs.getBool("alkis", true);
   gCanliAcik = prefs.getBool("canli", true);
   gGeceAcik = prefs.getBool("gece", true);
+  prefs.getString("robot_key", gRobotAnahtari, sizeof(gRobotAnahtari));
+  Preferences alarmPrefs;
+  if (alarmPrefs.begin("alarm", true)) {
+    alarmPrefs.getString("son", gAlarmDenendi, sizeof(gAlarmDenendi));
+    alarmPrefs.end();
+  }
   gSicOfset = constrain(prefs.getFloat("sic_ofset", 0.0f), -15.0f, 15.0f);
   gSozGun = prefs.getInt("soz_gun", 0);
   gUykuSn = constrain(prefs.getInt("uyku_sn", 60), 3, 3600);
