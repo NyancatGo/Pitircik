@@ -18,6 +18,7 @@ Her adımın yanında konuşmacı için tek cümlelik açıklama var.
 | 9b | 4:55 | "Bugün ne yapsam bilemedim." → robot bir soruyla biter, iki nota çalar → **butona basmadan** cevap ver ("Biraz yorgunum") | "Sohbet modu: soru sorunca butonsuz dinliyor; konuşmanın bittiğini kendisi anlıyor." |
 | 9b2 | 5:10 | Robot boştayken iki kez alkışla → merak ("?") yüzü + iki nota → "Saat kaç?" diye sor | "Butona dokunmadan iki alkışla çağırabiliyorsun; konuşma ve müzikte yanlış tetiklenmiyor." |
 | 9c | 5:15 | "Taş kâğıt makas oynayalım, ben taş!" (ya da "İki zar at") → ekranda animasyon, sonra sonuç ve jest yüzü | "Sonuç gerçekten rastgele; önce ekranda oynuyor, sonra söylüyor. Cevaptan sonra yüzüyle jest yapıyor." |
+| 9d | 5:35 | (İsteğe bağlı) "Pıtırcık, bize neşeli bir şarkı çal!" → giriş cümlesi, ardından ~6 sn melodi ve dans eden gözler | "Melodiyi internetsiz, kendi hoparlöründe üretiyor; gözleri müzikle dans ediyor." |
 | 10 | 5:40 | Seri monitörde `/cevrimdisi` yaz, bir soru daha sor | "İnternet giderse Pıtırcık susmuyor; flash'taki hazır cümlelerle çevrimdışı konuşuyor." |
 | 11 | 6:10 | `/cevrimici` yaz; Buton 2'ye çift tıkla → 3 nefeslik egzersiz (isteğe bağlı, 24 sn) | "Sınav öncesi sakinleşmek için gözleriyle nefes egzersizi yaptırıyor." |
 | 12 | 6:50 | Robotu yan yatır → uyur (Zzz); dikleştir → uyanır. Kapanış | "Pıtırcık, yalnız çalışan öğrenciye masada arkadaşlık eden, sevilen ve tepki veren bir robot." |

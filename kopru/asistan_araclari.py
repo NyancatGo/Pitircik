@@ -228,6 +228,20 @@ ARAC_SEMALARI = [
           "Günün kısa özeti: tarih, varsayılan şehrin havası, yapılacaklar ve robottaki sayaçlar. 'Bugün neler var', "
           "'günüm nasıl', 'sabah özeti' gibi isteklerde kullan.",
           {}),
+    _sema("alarm_kur",
+          "Belirli bir SAATTE çalacak alarm kurar ('yarın sabah 8'de uyandır', 'saat 15:30'da haber ver'). "
+          "'X dakika sonra' istekleri için hatirlatici_kur kullan. Robot o saatte chime çalıp mesajı sesli söyler; "
+          "robot kapanırsa alarm silinir.",
+          {"saat": _yazi("24 saat biçiminde HH:MM (ör. '08:00', '15:30')."),
+           "yarin": {"type": ["boolean", "null"],
+                     "description": "Kullanıcı açıkça 'yarın' dediyse true; null ise saatin bir sonraki gelişi."},
+           "mesaj": _yazi_veya_yok("Alarm çalınca söylenecek kısa Türkçe mesaj; null ise saate uygun hazır mesaj.")}),
+    _sema("sarki_soyle",
+          "Robotun hoparlöründen kısa bir melodi çalar, robot gözleriyle dans eder. Kullanıcı şarkı, melodi, müzik ya "
+          "da dans isterse çağır. Sözleri sen okuma; tek kısa giriş cümlesi kur, melodiyi robot çalar.",
+          {"ad": {"type": ["string", "null"], "enum": ["dogum_gunu", "kucuk_yildiz", "ninni", "neseli", None],
+                  "description": "dogum_gunu: doğum günü şarkısı; kucuk_yildiz: Parla parla küçük yıldız; "
+                                 "ninni: Brahms ninnisi; neseli: Pıtırcık'ın neşeli şarkısı. Null ise neseli."}}),
 ]
 
 _ARAC_ADLARI = {s["function"]["name"] for s in ARAC_SEMALARI}
@@ -1286,6 +1300,50 @@ def _dunya_saati(arg, _baglam):
         return _hata("Saat bilgisi alınamadı.")
 
 
+_ALARM_SAAT_RE = re.compile(r"\s*([01]?\d|2[0-3])[:.]([0-5]\d)\s*")
+_ALARM_EN_UZUN_SN = 48 * 3600
+_MELODILER = {"dogum_gunu": 14, "kucuk_yildiz": 13, "ninni": 12, "neseli": 8}   # yaklaşık süre (sn)
+
+
+def _alarm_kur(arg, baglam, simdi=None):
+    """Saatli alarm: robotun mevcut hatırlatma sayacını kullanır (kalan saniye). Robot kapanırsa silinir."""
+    if _sayac_dolu(baglam):
+        return _hata(f"En fazla {int(ayarlar.SAYAC_MAX)} sayaç aynı anda çalışabilir.")
+    eslesme = _ALARM_SAAT_RE.fullmatch(str(arg.get("saat") or ""))
+    if not eslesme:
+        return _hata("Saat HH:MM biçiminde olmalı (ör. 08:00).")
+    saat, dakika = int(eslesme.group(1)), int(eslesme.group(2))
+    yarin = arg.get("yarin")
+    if yarin is not None and not isinstance(yarin, bool):
+        return _hata("yarin true, false ya da null olmalı.")
+    simdi = simdi or datetime.now()
+    hedef = simdi.replace(hour=saat, minute=dakika, second=0, microsecond=0)
+    if yarin:
+        hedef = (simdi + timedelta(days=1)).replace(hour=saat, minute=dakika, second=0, microsecond=0)
+    elif hedef <= simdi:
+        hedef += timedelta(days=1)
+    sn = int(round((hedef - simdi).total_seconds()))
+    if sn < 30:
+        return _hata("Alarm en az 30 saniye sonrası için kurulabilir.")
+    if sn > _ALARM_EN_UZUN_SN:
+        return _hata("Alarm en fazla 48 saat sonrası için kurulabilir.")
+    mesaj = _kisa(arg.get("mesaj"), 160)
+    if not mesaj:
+        mesaj = "Günaydın, kalkma vakti!" if 4 <= saat < 11 else "Alarm zamanı geldi!"
+    metin = f"Saat {saat:02d}:{dakika:02d}. {mesaj}"
+    gun = "bugün" if hedef.date() == simdi.date() else "yarın"
+    eylem = {"tur": "hatirlatma", "sn": sn, "metin": metin}
+    return {"tamam": True, "saat": f"{saat:02d}:{dakika:02d}", "gun": gun, "kalan_dk": round(sn / 60),
+            "metin": metin, "not": "Robot kapanırsa ya da yeniden başlarsa alarm silinir."}, [eylem]
+
+
+def _sarki_soyle(arg, _baglam):
+    ad = arg.get("ad") or "neseli"
+    if ad not in _MELODILER:
+        return _hata("Şarkı adı dogum_gunu, kucuk_yildiz, ninni ya da neseli olmalı.")
+    return {"tamam": True, "ad": ad, "sure_sn": _MELODILER[ad]}, [{"tur": "melodi", "ad": ad}]
+
+
 def _gunun_ozeti(_arg, baglam):
     simdi = datetime.now()
     sonuc = {
@@ -1346,6 +1404,8 @@ _ARAC_FN = {
     "doviz_kuru": _doviz_kuru,
     "dunya_saati": _dunya_saati,
     "gunun_ozeti": _gunun_ozeti,
+    "alarm_kur": _alarm_kur,
+    "sarki_soyle": _sarki_soyle,
 }
 
 

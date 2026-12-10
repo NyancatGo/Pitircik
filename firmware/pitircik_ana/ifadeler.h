@@ -552,3 +552,26 @@ static void yuzAcilis(Adafruit_SSD1306 &d, float t01) {
   d.setTextSize(1);
   d.display();
 }
+
+// Dans (melodi calarken): mutlu yay gozler sirayla ziplar, iki yanda yukari suzulen notalar.
+static void ifadeNota(Adafruit_SSD1306 &d, int x, int y) {
+  d.fillCircle(x, y, 3, SSD1306_WHITE);
+  d.drawFastVLine(x + 3, y - 11, 11, SSD1306_WHITE);
+  d.drawLine(x + 3, y - 11, x + 7, y - 8, SSD1306_WHITE);
+  d.drawLine(x + 3, y - 10, x + 7, y - 7, SSD1306_WHITE);
+}
+
+static void yuzDans(Adafruit_SSD1306 &d, uint32_t now) {
+  float faz = (float)(now % 600u) / 600.0f * 6.2832f;
+  int zSol = (int)lroundf(4.0f * sinf(faz));
+  int zSag = (int)lroundf(4.0f * sinf(faz + 3.1416f));
+  d.clearDisplay();
+  ifadeYay(d, CIZ_SOL_X, CIZ_GOZ_Y + 4 + zSol, 14, 0x1 | 0x2, 3);
+  ifadeYay(d, CIZ_SAG_X, CIZ_GOZ_Y + 4 + zSag, 14, 0x1 | 0x2, 3);
+  ifadeDAgiz(d, 64, 44 + (zSol - zSag) / 3, 16, 12, 3);
+  int y1 = 62 - (int)((now / 25u) % 52u);
+  int y2 = 62 - (int)(((now / 25u) + 26u) % 52u);
+  ifadeNota(d, 6, y1);
+  ifadeNota(d, 114, y2);
+  d.display();
+}

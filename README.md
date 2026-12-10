@@ -49,7 +49,7 @@ tüm geçmiş: [`belgeler/CLAUDE_DEVIR_BAGLAMI.md`](belgeler/CLAUDE_DEVIR_BAGLAM
 cd mobil && npx tsc --noEmit && npx jest
 ```
 
-10 Aralık sonuçları: köprü 475/475, asistan araçları 45/45, dayanıklılık aracı 28/28, alkış algılayıcı 11/11,
+10 Aralık sonuçları: köprü 475/475, asistan araçları 57/57, dayanıklılık aracı 28/28, alkış algılayıcı 11/11,
 mobil tip kontrolü temiz ve 28/28; robot yazılımı uyarısız derleniyor (flash %82).
 
 ## Açık işler (sunum: 24 Aralık)
