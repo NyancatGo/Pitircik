@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
 """Pıtırcık köprüsü ayarları. API anahtarı BURADA YOKTUR (yalnızca OPENAI_API_KEY ortam değişkeni)."""
+import os
 from pathlib import Path
 
 SURUM = "1.0.0"
@@ -24,6 +25,8 @@ GUNLUK_SINIR = 300              # env: PITIRCIK_GUNLUK_SINIR ile ezilebilir
 STT_MODELLER = ["gpt-transcribe", "gpt-4o-mini-transcribe"]
 LLM_MODELLER = ["gpt-6-luna", "gpt-5.4-nano", "gpt-5-mini"]
 TTS_MODEL = "gpt-4o-mini-tts"   # 6 Ocak 2027'de kapanacak; demo öncesi kullanılır
+TTS_REALTIME_MODEL = "gpt-realtime-2.1-mini"
+TTS_REALTIME_ONCELIKLI = os.getenv("PITIRCIK_TTS_SAGLAYICI", "").strip().lower() == "realtime"
 TTS_SES = "sage"
 TTS_HIZ = 1.15
 TTS_ALTERNATIF_SESLER = ["coral", "nova", "shimmer", "sage"]
