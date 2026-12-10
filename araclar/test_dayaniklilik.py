@@ -10,6 +10,8 @@ from contextlib import redirect_stdout
 from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import patch
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import dayaniklilik as D  # noqa: E402
@@ -187,9 +189,78 @@ def uctan_uca():
         kontrol("ozet T15 PASS yaziyor", "SONUC: T15 PASS" in cikti)
 
 
+def ara_komut_teslim_testi():
+    print("\n== ara komut robot onayi (sahte sunucu) ==")
+    with tempfile.TemporaryDirectory() as t:
+        kayit = Path(t)
+        yol = kayit / f"sorular_{datetime.now():%Y-%m-%d}.jsonl"
+        komutlar = []
+        yoklamalar = []
+
+        class TeslimSunucusu(Sahte):
+            def do_POST(self):
+                govde = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+                if self.path == "/uygulama/sor":
+                    with yol.open("a", encoding="utf-8") as f:
+                        f.write(json.dumps({"duyulan": govde["metin"], "cevap": "tamam"}) + "\n")
+                    self._yaz(200, {"ok": True})
+                    return
+                kimlik = f"{len(komutlar) + 1:016x}"
+                komutlar.append(kimlik)
+                cevap = {"ok": True}
+                if len(komutlar) != 4:
+                    cevap["teslim_id"] = kimlik
+                self._yaz(200, cevap)
+
+            def do_GET(self):
+                if not self.path.startswith("/uygulama/teslim/"):
+                    super().do_GET()
+                    return
+                kimlik = self.path.rsplit("/", 1)[1]
+                yoklamalar.append(kimlik)
+                if kimlik == komutlar[0]:
+                    if yoklamalar.count(kimlik) == 1:
+                        self._yaz(503, {})
+                        return
+                    durum = "uygulandi"
+                elif kimlik == komutlar[1]:
+                    durum = "reddedildi"
+                else:
+                    durum = "bekliyor"
+                self._yaz(200, {"durum": durum})
+
+        saniye = 0.0
+
+        def bekle(sure):
+            nonlocal saniye
+            saniye += sure
+
+        tampon = io.StringIO()
+        with ThreadingHTTPServer(("127.0.0.1", 0), TeslimSunucusu) as sunucu:
+            threading.Thread(target=sunucu.serve_forever, daemon=True).start()
+            saat = SimpleNamespace(monotonic=lambda: saniye, sleep=bekle)
+            try:
+                with patch.object(D, "anahtar_oku", return_value=GIZLI), patch.object(D, "time", saat), redirect_stdout(tampon):
+                    kod = D.main(["--sure-dk", "5", "--soru-sayisi", "13", "--soru-aralik-sn", "10",
+                                  "--url", f"http://127.0.0.1:{sunucu.server_port}", "--kayit-klasoru", t])
+            finally:
+                sunucu.shutdown()
+        cikti = tampon.getvalue()
+        csv_metin = next(kayit.glob("dayaniklilik_*.csv")).read_text(encoding="utf-8")
+        kontrol("HTTP 503 sonrasi ayni ara komut onayi yeniden sorgulanir",
+                len(komutlar) == 4 and yoklamalar.count(komutlar[0]) == 2 and "ara_komut_uygulandi" in csv_metin)
+        kontrol("HTTP 200 ile kabul edilen ama robotun reddettigi komut T15 FAIL",
+                kod == 1 and "cevaplanan 13" in cikti and "ara_komut_reddedildi" in csv_metin)
+        kontrol("bekleyen ara komut zaman sinirinda onaysiz kaydedilir",
+                "ara_komut_onay_alinamadi" in csv_metin and "Ara komut robot onayi: 1/4" in cikti)
+        kontrol("eski protokol uygulandi sayilmaz ve teslim kimligi gunluge girmez",
+                "Eski protokol, uygulama onayi yok: 1" in cikti and all(k not in cikti + csv_metin for k in komutlar))
+
+
 if __name__ == "__main__":
     saf_testler()
     uctan_uca()
+    ara_komut_teslim_testi()
     gecen = sum(1 for _, k in SONUCLAR if k)
     print(f"\nSONUC: {gecen}/{len(SONUCLAR)} PASS")
     for ad, k in SONUCLAR:
