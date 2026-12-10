@@ -55,11 +55,13 @@ def saf_testler():
 
     secilen = D.test_kayitlarini_sec([
         {"duyulan": "sesli deneme", "cevap": "test disi"},
+        {"duyulan": "sabit soru", "cevap": "ses uretilemedi", "modeller": {"tts": "yok"}},
+        {"duyulan": "", "cevap": "sessiz anons", "modeller": {"tts": "yok"}},
         {"duyulan": "sabit soru", "cevap": "ilk yanit"},
         {"duyulan": "sabit soru", "cevap": "yinelenen yanit"},
         {"duyulan": "", "cevap": "anons"},
     ], ["sabit soru"])
-    kontrol("yalniz kabul edilen test sorusu bir kez sayilir, anons ayridir",
+    kontrol("yalniz kabul edilen sesli test yaniti bir kez sayilir, sesli anons ayridir",
             [k["cevap"] for k in secilen] == ["ilk yanit", "anons"])
 
     dus = [ornek(200000, 100), ornek(199000, 110), ornek(198000, 5)]
