@@ -723,6 +723,56 @@ def _eslestirme_adresi():
     return f"127.0.0.1:{ayarlar.PORT}"
 
 
+_TAILSCALE_AG = ipaddress.ip_network("100.64.0.0/10")
+
+
+def _tailscale_ip():
+    """Bu laptopun Tailscale IPv4 adresi (100.64.0.0/10); Tailscale kapalı ya da kurulu değilse None.
+    Önce arayüz adreslerine, bulunamazsa tailscale komutuna bakar."""
+    if _kopru is not None:
+        try:
+            ipler, _ = _kopru.yerel_ipler()
+            for ip in ipler:
+                try:
+                    if ipaddress.ip_address(ip) in _TAILSCALE_AG:
+                        return ip
+                except ValueError:
+                    continue
+        except Exception:
+            pass
+    import shutil
+    import subprocess
+    komut = shutil.which("tailscale")
+    if not komut:
+        return None
+    try:
+        ek = {"creationflags": subprocess.CREATE_NO_WINDOW} if os.name == "nt" else {}
+        sonuc = subprocess.run([komut, "ip", "-4"], capture_output=True, text=True, timeout=3, **ek)
+        for satir in sonuc.stdout.split():
+            if ipaddress.ip_address(satir.strip()) in _TAILSCALE_AG:
+                return satir.strip()
+    except Exception:
+        pass
+    return None
+
+
+def _eslestirme_secenekleri():
+    """[(başlık, açıklama, adres)]. Elle ?adres= verilirse yalnız o; Tailscale açıksa önce o."""
+    istenen = request.args.get("adres", "").strip()
+    yerel = _eslestirme_adresi()
+    if re.fullmatch(r"\d{1,3}(?:\.\d{1,3}){3}", istenen):
+        return [("Seçilen adres", "Elle seçilen köprü adresi.", yerel)]
+    secenekler = []
+    ts = _tailscale_ip()
+    if ts:
+        secenekler.append(("Her yerden (Tailscale)",
+                           "Telefonda Tailscale açıkken mobil veride ya da başka bir Wi-Fi'da da çalışır. "
+                           "Önerilen budur.", f"{ts}:{ayarlar.PORT}"))
+    secenekler.append(("Aynı ağ (etkin nokta)",
+                       "Telefon laptopun Mobil Etkin Noktasına bağlıyken çalışır.", yerel))
+    return secenekler
+
+
 def _qr_svg(metin):
     import qrcode
     import qrcode.image.svg
@@ -743,27 +793,42 @@ h1{{color:#FFC94D;font-size:24px}} p{{color:#A1A1AA;line-height:1.5}}
 .qr{{background:#fff;border-radius:16px;padding:12px;display:inline-block;margin:12px 0}}
 code{{background:#26262F;padding:2px 6px;border-radius:6px;font-size:13px}}
 .uyari{{font-size:12px;color:#71717A;margin-top:16px}}
+h2{{font-size:18px;margin:22px 0 4px}} .secenek+.secenek{{border-top:1px solid #26262F;margin-top:18px}}
 </style></head><body><div class="kart">
 <h1>Pıtırcık'ı eşleştir</h1>
-<p>Telefonun laptopun etkin noktasına bağlı olsun. Uygulamada <b>QR ile eşleştir</b>'i açıp bu kodu okut.</p>
-<div class="qr">{qr}</div>
-<p>Kod çalışmazsa uygulamada elle gir:<br>Adres: <code>{adres}</code></p>
+<p>Uygulamada <b>QR ile eşleştir</b>'i açıp aşağıdaki kodlardan birini okut.</p>
+{bloklar}
+{ipucu}
 <p class="uyari">Bu sayfa yalnızca bu bilgisayardan açılabilir. Anahtarı kimseyle paylaşma.</p>
 </div></body></html>"""
+
+_ESLESIR_BLOK = """<div class="secenek"><h2>{baslik}</h2><p>{aciklama}</p>
+<div class="qr">{qr}</div>
+<p>Kod çalışmazsa uygulamada elle gir:<br>Adres: <code>{adres}</code></p></div>"""
+
+_ESLESIR_TAILSCALE_IPUCU = ("<p class=\"uyari\">Telefonu aynı ağda olmadan bağlamak için laptopa ve telefona "
+                            "Tailscale kurup aynı hesapla giriş yap, sonra bu sayfayı yenile "
+                            "(ayrıntı: belgeler/README_TAKIM.md).</p>")
 
 
 @bp.route("/uygulama/eslestir", methods=["GET"])
 def uygulama_eslestir():
     if not _yerel_mi():
         return _hata("yalniz yerel erisim", 403)
-    adres = _eslestirme_adresi()
     anahtar = anahtar_al()
-    icerik = f"pitircik://eslestir?adres={quote(adres, safe='')}&anahtar={quote(anahtar, safe='')}"
-    try:
-        qr = _qr_svg(icerik)
-    except Exception:
-        qr = "<p>QR üretilemedi; adresi elle gir.</p>"
-    html = _ESLESIR_HTML.format(qr=qr, adres=adres)
+    secenekler = _eslestirme_secenekleri()
+    bloklar = []
+    for baslik, aciklama, adres in secenekler:
+        icerik = f"pitircik://eslestir?adres={quote(adres, safe='')}&anahtar={quote(anahtar, safe='')}"
+        try:
+            qr = _qr_svg(icerik)
+        except Exception:
+            qr = "<p>QR üretilemedi; adresi elle gir.</p>"
+        bloklar.append(_ESLESIR_BLOK.format(baslik=baslik, aciklama=aciklama, qr=qr, adres=adres))
+    tailscale_var = any(b.startswith("Her yerden") for b, _, _ in secenekler)
+    elle_secildi = len(secenekler) == 1 and secenekler[0][0] == "Seçilen adres"
+    ipucu = "" if (tailscale_var or elle_secildi) else _ESLESIR_TAILSCALE_IPUCU
+    html = _ESLESIR_HTML.format(bloklar="\n".join(bloklar), ipucu=ipucu)
     resp = Response(html, mimetype="text/html; charset=utf-8")
     resp.headers["Cache-Control"] = "no-store"
     resp.headers["X-Robots-Tag"] = "noindex"

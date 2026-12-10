@@ -2976,6 +2976,50 @@ def uygulama_testleri():
             govde = c.get("/uygulama/eslestir").get_data(as_text=True)
             kontrol("etkin nokta yokken mevcut varsayılan adres kullanılır",
                     "<code>192.0.2.12:5000</code>" in govde)
+
+        print("\n-- Tailscale (telefon her yerden) --")
+        ts = {"environ_base": {"REMOTE_ADDR": "100.101.102.103"}}
+        anahtarli = {"X-Uygulama-Anahtari": U.anahtar_al()}
+        kontrol("Tailscale'den uygulama uçları anahtarla açık",
+                c.get("/uygulama/durum", headers=anahtarli, **ts).status_code == 200)
+        kontrol("Tailscale'den anahtarsız uygulama ucu 401", c.get("/uygulama/durum", **ts).status_code == 401)
+        kontrol("Tailscale'den /ping açık (bağlantı denemesi)", c.get("/ping", **ts).status_code == 200)
+        kontrol("Tailscale'den robot, soru ve ses uçları kapalı (OpenAI kredisi dışarıdan harcanamaz)",
+                c.post("/robot/nabiz", json=nabiz, **ts).status_code == 403
+                and c.post("/ask_text", json={"soru": "x"}, **ts).status_code == 403
+                and c.post("/ask", data=b"\x01\x00" * 100, content_type="application/octet-stream", **ts).status_code == 403
+                and c.post("/soyle", json={"metin": "x"}, **ts).status_code == 403
+                and c.post("/selam", **ts).status_code == 403
+                and c.get("/audio/abc?p=0", **ts).status_code == 403)
+        kontrol("Tailscale'den eşleştirme ve anahtar yenileme kapalı",
+                c.get("/uygulama/eslestir", **ts).status_code == 403
+                and c.post("/uygulama/anahtar_yenile", **ts).status_code == 403)
+        kontrol("Tailscale dışındaki yabancı ağ yine 403",
+                c.get("/uygulama/durum", headers=anahtarli,
+                      environ_base={"REMOTE_ADDR": "203.0.113.9"}).status_code == 403)
+        eski_uzak = os.environ.get("PITIRCIK_UZAK_AGLAR")
+        os.environ["PITIRCIK_UZAK_AGLAR"] = "yok"
+        try:
+            kontrol("PITIRCIK_UZAK_AGLAR=yok Tailscale erişimini kapatır",
+                    c.get("/uygulama/durum", headers=anahtarli, **ts).status_code == 403)
+        finally:
+            if eski_uzak is None:
+                os.environ.pop("PITIRCIK_UZAK_AGLAR", None)
+            else:
+                os.environ["PITIRCIK_UZAK_AGLAR"] = eski_uzak
+        with patch.object(K, "yerel_ipler",
+                          return_value=(["192.0.2.12", "192.168.137.1", "100.101.102.103"], "192.0.2.12")):
+            govde = c.get("/uygulama/eslestir").get_data(as_text=True)
+            kontrol("eşleştirme: önce Tailscale QR'ı, ardından etkin nokta QR'ı",
+                    "<code>100.101.102.103:5000</code>" in govde and "<code>192.168.137.1:5000</code>" in govde
+                    and govde.index("100.101.102.103:5000") < govde.index("192.168.137.1:5000")
+                    and govde.count("<svg") >= 2 and "Tailscale kurup" not in govde)
+        with patch.object(K, "yerel_ipler", return_value=(["192.168.137.1"], "192.168.137.1")), \
+                patch("shutil.which", return_value=None):
+            govde = c.get("/uygulama/eslestir").get_data(as_text=True)
+            kontrol("Tailscale yokken tek QR + kurulum ipucu",
+                    "Her yerden (Tailscale)" not in govde and "Tailscale kurup" in govde
+                    and "<code>192.168.137.1:5000</code>" in govde)
         eski = U.anahtar_al()
         kontrol("anahtar yenileme yerelden çalışır", c.post("/uygulama/anahtar_yenile").status_code == 200)
         yeni = U.anahtar_al()

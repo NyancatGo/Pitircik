@@ -1849,10 +1849,12 @@ def _pcm_cevabi(pcm: bytes) -> Response:
     return resp
 
 
-def _izinli_aglar():
-    """Env doluysa o liste, değilse ayarlar.IZINLI_AGLAR. Bozuk CIDR yok sayılır."""
-    ham = os.environ.get("PITIRCIK_IZINLI_AGLAR", "").strip()
-    parcalar = [p.strip() for p in ham.split(",") if p.strip()] if ham else list(ayarlar.IZINLI_AGLAR or [])
+def _ag_listesi(env_adi, varsayilan):
+    """Env doluysa o liste ("yok" = boş), değilse varsayılan. Bozuk CIDR yok sayılır."""
+    ham = os.environ.get(env_adi, "").strip()
+    if ham.lower() == "yok":
+        return []
+    parcalar = [p.strip() for p in ham.split(",") if p.strip()] if ham else list(varsayilan or [])
     aglar = []
     for parca in parcalar:
         try:
@@ -1862,19 +1864,42 @@ def _izinli_aglar():
     return aglar
 
 
-def _ip_izinli(ip) -> bool:
+def _izinli_aglar():
+    """Env doluysa o liste, değilse ayarlar.IZINLI_AGLAR. Bozuk CIDR yok sayılır."""
+    return _ag_listesi("PITIRCIK_IZINLI_AGLAR", ayarlar.IZINLI_AGLAR)
+
+
+def _uzak_aglar():
+    """Telefonun her yerden geldiği ağlar (Tailscale). Yalnız uygulama uçları açılır."""
+    return _ag_listesi("PITIRCIK_UZAK_AGLAR", getattr(ayarlar, "UZAK_AGLAR", []))
+
+
+def _ip_aglarda(ip, aglar) -> bool:
     try:
         adres = ipaddress.ip_address(str(ip or "").strip())
     except ValueError:
         return False
-    return any(adres in ag for ag in _izinli_aglar())
+    return any(adres in ag for ag in aglar)
+
+
+def _ip_izinli(ip) -> bool:
+    return _ip_aglarda(ip, _izinli_aglar())
+
+
+def _uzak_yol_mu(yol: str) -> bool:
+    return (any(yol.startswith(on) for on in getattr(ayarlar, "UZAK_YOLLAR", ()))
+            or yol in getattr(ayarlar, "UZAK_TEK_YOLLAR", ()))
 
 
 @app.before_request
 def _ag_kapisi():
-    """İzinli ağ dışındaki istek 403. Her IP bir kez loglanır."""
+    """İzinli ağ dışındaki istek 403. Tailscale (uzak ağ) yalnız telefon uygulama uçlarına ve /ping'e
+    girebilir; robot, soru ve ses uçları (OpenAI kredisi harcayanlar) dışarıdan kapalıdır.
+    Her IP bir kez loglanır."""
     ip = request.remote_addr or ""
     if _ip_izinli(ip):
+        return None
+    if _uzak_yol_mu(request.path) and _ip_aglarda(ip, _uzak_aglar()):
         return None
     with _izinsiz_kilit:
         if ip not in _izinsiz_log:
