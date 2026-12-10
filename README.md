@@ -29,8 +29,10 @@ Bu klasör projenin **tek ve en güncel sürümüdür** (git dalı `main`, 10 Ar
    arduino-cli upload -p COM5 --fqbn esp32:esp32:esp32s3:FlashMode=qio,FlashSize=16M,PSRAM=opi,PartitionScheme=app3M_fat9M_16MB,USBMode=hwcdc,CDCOnBoot=cdc firmware\pitircik_ana
    ```
 3. **Telefon:** `ciktilar\Pitircik-Android-arm64.apk` paketini Android telefona kur ya da geliştirme için
-   `cd mobil` → `npx expo start --lan`. Telefon laptopun Mobil Etkin Noktasına (2,4 GHz) bağlı olmalı.
-   Eşleştirme: laptopta `http://127.0.0.1:5000/uygulama/eslestir` sayfasındaki QR'ı uygulamadan okut.
+   `cd mobil` → `npx expo start --lan`. Eşleştirme: laptopta `http://127.0.0.1:5000/uygulama/eslestir`
+   sayfasındaki QR'ı uygulamadan okut. Telefon laptopun Mobil Etkin Noktasına bağlı olmalı; **ya da** iki cihaza
+   Tailscale kurulursa telefon mobil veride/başka Wi-Fi'da da bağlanır (bkz. `belgeler/README_TAKIM.md`,
+   "Telefonu her yerden bağlama").
 4. **Sunumdan önce** robotun seri portundan `/demo` yaz (ses 85, hafıza ve sayaçlar sıfır, sohbet modu açık) ve
    bir kez `/sicaklik ofset <oda − sensör>` ile sıcaklık sensörünü kalibre et.
 
@@ -47,7 +49,7 @@ tüm geçmiş: [`belgeler/CLAUDE_DEVIR_BAGLAMI.md`](belgeler/CLAUDE_DEVIR_BAGLAM
 cd mobil && npx tsc --noEmit && npx jest
 ```
 
-10 Aralık sonuçları: köprü 466/466, asistan araçları 45/45, dayanıklılık aracı 28/28, alkış algılayıcı 11/11,
+10 Aralık sonuçları: köprü 475/475, asistan araçları 45/45, dayanıklılık aracı 28/28, alkış algılayıcı 11/11,
 mobil tip kontrolü temiz ve 28/28; robot yazılımı uyarısız derleniyor (flash %82).
 
 ## Açık işler (sunum: 24 Aralık)

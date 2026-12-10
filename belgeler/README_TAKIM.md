@@ -137,6 +137,30 @@ Bilgiler kartta saklanır (kaynak kodda yok). Wi-Fi bağlanamazsa Pıtırcık ç
 - **Yüz geçişleri ve sıcaklık tepkisi:** uykuya dalarken gözler ~1 sn'de yavaşça kapanır; uyanınca kırpar; boşta ara sıra çift kırpar. Sıcaklık 18 °C altındaysa titrer, 32 °C üstündeyse eriyen göz animasyonu gösterir (`/canli kapa` ile kapanır; `/sicaklik 15` ve `/sicaklik 33` ile denenebilir). Sensör odadan yüksek okur; provada bir kez `/sicaklik ofset` ile kalibre et.
 - Eğme yönü ters çıkarsa: `firmware\pitircik_ana\hareket.h` başındaki `HAREKET_X_ISARET` / `HAREKET_Y_ISARET` / `HAREKET_EKSEN_TAKAS` sabitleri. Robot açılırken dik durmalı (yukarı yönünü öğrenir).
 
+### Telefonu her yerden bağlama (Tailscale)
+
+Telefon uygulaması robotla değil, laptoptaki köprüyle konuşur. Normalde telefonun laptopun etkin noktasına bağlı
+olması gerekir. **Tailscale** ile telefon mobil veride ya da başka bir Wi-Fi'dayken de bağlanır: iki cihaz internet
+üzerinden şifreli, yalnız sana ait özel bir ağ kurar; köprü internete açılmaz, port açmak gerekmez.
+Robot yine laptopun etkin noktasında kalır; laptop açık ve köprü çalışıyor olmalı.
+
+Bir kez yapılacaklar:
+1. Laptopa Tailscale'i kur (resmî sayfa: `tailscale.com/download`, Windows) ve giriş yap.
+2. Telefona Google Play'den **Tailscale** uygulamasını kur, **aynı hesapla** giriş yap, bağlantıyı aç.
+3. Köprüyü başlat (`kopru_baslat.bat`), laptopta `http://127.0.0.1:5000/uygulama/eslestir` sayfasını aç.
+   Sayfada artık iki QR görünür: **"Her yerden (Tailscale)"** ve "Aynı ağ (etkin nokta)". Uygulamadan
+   **Her yerden** QR'ını okut. Bu adres hem evde hem dışarıda çalışır; telefonda Tailscale açık kalsın.
+
+Güvenlik: Tailscale üzerinden yalnız telefon uygulamasının anahtarlı uçları (`/uygulama/...`) ve `/ping` açıktır.
+Soru, ses ve robot uçları (OpenAI kredisi harcayanlar) yalnız etkin nokta ağından çalışır. Tailscale erişimini
+kapatmak için köprüyü `PITIRCIK_UZAK_AGLAR=yok` ortam değişkeniyle başlat.
+
+Bağlanmıyorsa:
+- İki cihazda da Tailscale "Connected" mı? Telefonun tarayıcısında `http://<laptopun Tailscale adresi>:5000/ping`
+  aç (adres eşleştirme sayfasında yazar). `{"ok": true ...}` görünüyorsa ağ tamam, sorun eşleştirmededir.
+- `/ping` açılmıyorsa Windows Güvenlik Duvarı Tailscale ağını engelliyor olabilir: Ayarlar → Ağ ve İnternet →
+  Tailscale ağının profilini **Özel** yap (köprünün Python izni özel ağlar içindir).
+
 ## 7. Çevrimdışı cümleleri yeniden üretme (`phrases.h`)
 
 Köprüyle aynı ses için (OPENAI_API_KEY gerekir):

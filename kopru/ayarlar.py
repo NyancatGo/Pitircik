@@ -10,6 +10,12 @@ PORT = 5000
 # Köprüyü kullanabilen ağlar. Dışı 403. Env PITIRCIK_IZINLI_AGLAR (virgülle CIDR) listeyi ezer.
 # 192.168.137.0/24 Windows mobil erişim noktası, 172.20.10.0/28 iPhone, 192.168.43.0/24 Android.
 IZINLI_AGLAR = ["127.0.0.0/8", "192.168.137.0/24", "172.20.10.0/28", "192.168.43.0/24"]
+# Telefonun her yerden (mobil veri, başka Wi-Fi) bağlanması için Tailscale ağı. Bu ağlardan YALNIZ telefon
+# uygulamasının anahtarlı uçları (/uygulama/...) ve /ping açıktır; robot, soru ve ses uçları (OpenAI kredisi
+# harcayanlar) yalnız IZINLI_AGLAR'dan. Env PITIRCIK_UZAK_AGLAR (virgülle CIDR) listeyi ezer; "yok" kapatır.
+UZAK_AGLAR = ["100.64.0.0/10", "fd7a:115c:a1e0::/48"]
+UZAK_YOLLAR = ("/uygulama/",)
+UZAK_TEK_YOLLAR = ("/ping",)
 
 MAX_CONTENT_LENGTH = 256 * 1024
 MAX_ASK_BYTES = 192000          # 6 sn @ 16 kHz s16le mono
