@@ -29,7 +29,10 @@ GUNLUK_SINIR = 300              # env: PITIRCIK_GUNLUK_SINIR ile ezilebilir
 
 # Model adları (sırayla denenir; bulunamazsa sıradakine geçilir)
 STT_MODELLER = ["gpt-transcribe", "gpt-4o-mini-transcribe"]
-LLM_MODELLER = ["gpt-6-luna", "gpt-5.4-nano", "gpt-5-mini"]
+LLM_MODELLER = ["gpt-6-luna", "gpt-5.4-nano"]
+HIZLI_YOL = os.getenv("PITIRCIK_HIZLI_YOL", "1").strip() != "0"
+# Standart USD/milyon token: giriş, önbellek okuma, çıkış.
+LLM_FIYATLARI = {"gpt-6-luna": (0.20, 0.02, 1.00), "gpt-5.4-nano": (0.20, 0.02, 1.25)}
 TTS_MODEL = "gpt-4o-mini-tts"   # 6 Ocak 2027'de kapanacak; demo öncesi kullanılır
 TTS_REALTIME_MODEL = "gpt-realtime-2.1-mini"
 TTS_REALTIME_ONCELIKLI = os.getenv("PITIRCIK_TTS_SAGLAYICI", "").strip().lower() == "realtime"

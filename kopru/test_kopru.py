@@ -78,7 +78,7 @@ class SahteOpenAI:
         self.cagrilar.append(("llm", kw["model"], dict(kw)))
         if self.llm_hata:
             raise self.llm_hata
-        if kw["model"] in ("gpt-6-luna", "gpt-5.4-nano"):
+        if kw["model"] == "gpt-6-luna":
             raise Exception("Error code: 404 - model_not_found")
         if "temperature" in kw:
             raise Exception("temperature gonderilmemeli")
@@ -220,14 +220,14 @@ def offline_testler():
     llm_cagrilari = [x for x in sahte.cagrilar if x[0] == "llm"]
     son = llm_cagrilari[-1][2]
     kontrol("LLM: temperature gönderilmedi", "temperature" not in son)
-    kontrol("LLM: yedek modele geçildi (gpt-5-mini)", son["model"] == "gpt-5-mini")
+    kontrol("LLM: güncel yedek modele geçildi", son["model"] == "gpt-5.4-nano")
     kontrol("LLM: max_completion_tokens=200", son.get("max_completion_tokens") == 200)
     kontrol("LLM: sistem talimatında M/E/sıcaklık", "Ruh hâlin: mutlusun" in son["messages"][0]["content"] and "31 °C" in son["messages"][0]["content"])
     kontrol("LLM: json_schema", son["response_format"]["type"] == "json_schema")
     kontrol("LLM: ilk deneme reasoning_effort=none", llm_cagrilari[0][2].get("reasoning_effort") == "none")
     kontrol("LLM: 'none' desteklenmeyince 'low'a geçildi", son.get("reasoning_effort") == "low")
     kontrol("LLM: 2. çağrıdan itibaren seçenekler önbellekte (ilk istekten sonra yalnız 1 deneme)",
-            len([x for x in llm_cagrilari if x[1] == "gpt-5-mini"]) < len(llm_cagrilari))
+            len([x for x in llm_cagrilari if x[1] == "gpt-5.4-nano"]) < len(llm_cagrilari))
 
     print("\n== /ask (sahte STT) ==")
     sahte.transcript = "Bugün hava nasıl"
@@ -974,7 +974,7 @@ def offline_testler():
             if not self.bos:
                 return super()._llm(**kw)
             self.cagrilar.append(("llm", kw["model"], dict(kw)))
-            if kw["model"] in ("gpt-6-luna", "gpt-5.4-nano"):
+            if kw["model"] == "gpt-6-luna":
                 raise Exception("Error code: 404 - model_not_found")
             if kw.get("reasoning_effort") in ("minimal", "none"):
                 raise Exception("Unsupported value: reasoning_effort")
@@ -3374,13 +3374,36 @@ def canli_testler():
             kontrol(f"ses örneği {ses}", False, K.guvenli_metin(e))
 
 
+def hizli_yol_testi():
+    with patch.object(ayarlar, "HIZLI_YOL", True):
+        for soru, tur in (("Pıtırcık, iki zar at.", "zar"), ("Yazı tura at", "yazitura"),
+                          ("Bir dakikalık sayaç kur.", "zamanlayici"), ("Ninni çal.", "melodi")):
+            _, model, eylemler, _ = K.llm_cagri(None, soru, 50, 50, None)
+            kontrol(f"doğrudan {tur}", model is None and [e["tur"] for e in eylemler] == [tur])
+        for soru in ("Zar atma", "Zar at ve havaya bak", "Bir de yarın?", "Sayaç ne kadar kaldı?"):
+            kontrol(f"LLM gerektiren istek: {soru}", K._dogrudan_arac(soru, {}) is None)
+        _, _, eylemler, _ = K.llm_cagri(None, "1 dakikalık sayaç kur", 50, 50, None,
+                                         sayaclar=[{}] * ayarlar.SAYAC_MAX)
+        kontrol("doğrudan komut sayaç sınırını korur", not eylemler)
+        sahte = SahteOpenAI()
+        K.llm_cagri(sahte, "Bugün hava nasıl?", 50, 50, 22)
+        mesajlar = [k[2]["messages"] for k in sahte.cagrilar if k[0] == "llm"][-1]
+        kontrol("sabit ve değişken talimat ayrı", mesajlar[0]["content"] == ayarlar.SISTEM_TALIMATI_SABIT
+                and "22 °C" in mesajlar[1]["content"] and mesajlar[1]["role"] == "system")
+
+
 if __name__ == "__main__":
     offline = "--offline" in sys.argv
     canli = not offline and bool(os.environ.get("OPENAI_API_KEY", "").strip())
     if not offline and not canli:
         print("OPENAI_API_KEY yok -> yalnızca çevrimdışı (sahte) testler çalışıyor.")
-    with patch.object(K, "windows_pcm16k", return_value=None):
+    with tempfile.TemporaryDirectory(prefix="pitircik_test_wav_") as wav_klasoru, \
+            patch.object(ayarlar, "HIZLI_YOL", False), patch.object(K, "windows_pcm16k", return_value=None):
+        eski_kayit = KAYIT
+        KAYIT = Path(wav_klasoru)
         offline_testler()
+        KAYIT = eski_kayit
+    hizli_yol_testi()
     if canli:
         canli_testler()
     uygulama_testleri()
