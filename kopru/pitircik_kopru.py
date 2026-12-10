@@ -35,6 +35,7 @@ import ayarlar  # noqa: E402
 import asistan_araclari  # noqa: E402
 import uygulama_api  # noqa: E402
 from tts_realtime import realtime_pcm_24k  # noqa: E402
+from tts_windows import windows_pcm16k  # noqa: E402
 
 app = Flask(__name__)
 app.config["MAX_CONTENT_LENGTH"] = ayarlar.MAX_CONTENT_LENGTH
@@ -203,7 +204,7 @@ def postprocess_pcm16k(samples: np.ndarray, target_dbfs: float = ayarlar.NORMALI
 
 
 def _edge_tts_pcm16k(metin: str):
-    """Edge-TTS -> ffmpeg -> 16 kHz s16le mono. Başarısızsa None."""
+    """Edge-TTS ve ffmpeg ortak süre içinde 16 kHz s16le mono üretir."""
     ffmpeg = shutil.which("ffmpeg")
     if not ffmpeg:
         log("  [TTS] ffmpeg yok: Edge-TTS yedegi devre disi")
@@ -221,10 +222,14 @@ def _edge_tts_pcm16k(metin: str):
             await edge_tts.Communicate(metin, ayarlar.EDGE_TTS_SES).save(mp3)
 
         try:
-            asyncio.run(uret())
+            bitis = time.monotonic() + ayarlar.EDGE_TTS_TOPLAM_SN
+            asyncio.run(asyncio.wait_for(uret(), timeout=ayarlar.EDGE_TTS_TOPLAM_SN))
+            kalan = bitis - time.monotonic()
+            if kalan <= 0:
+                return None
             r = subprocess.run(
                 [ffmpeg, "-y", "-loglevel", "error", "-i", mp3, "-ar", "16000", "-ac", "1", "-f", "s16le", raw],
-                capture_output=True, timeout=30)
+                capture_output=True, timeout=kalan)
             if r.returncode != 0:
                 log("  [TTS] ffmpeg hatasi")
                 return None
@@ -287,10 +292,16 @@ def _tts_talimat(ton_ipucu: str = "") -> str:
     return f"{ayarlar.TTS_TALIMAT.rstrip()} {ek}"
 
 
+_SAYAC_EKRAN_ONAY = {
+    "sureli": "Sayacı ekranda gösteriyorum.",
+    "tam_ekran": "Sayacı tam ekranda tutuyorum.",
+    "gizle": "Sayaç görünümünü gizliyorum.",
+}
+
 # Yalnız sabit robot replikleri. Kullanıcının metni ve serbest asistan cevapları tutulmaz.
 _TTS_SABIT_METINLER = frozenset(
     cumle for secenekler in asistan_araclari.POMODORO_METINLERI.values() for cumle in secenekler
-) | frozenset(asistan_araclari.zamanlayici_metin_secenekleri("")) | {ayarlar.SESSIZ_CEVAP}
+).union(asistan_araclari.zamanlayici_metin_secenekleri(""), [ayarlar.SESSIZ_CEVAP], _SAYAC_EKRAN_ONAY.values())
 _TTS_SABIT_MAX_OGE = 24
 _TTS_SABIT_MAX_BAYT = 192_000
 _tts_sabit_kilit = threading.Lock()
@@ -424,6 +435,16 @@ def tts_cumleleri(cumleler: list, client, bosluk_ms: int = ayarlar.TTS_CUMLE_ARA
         ex.shutdown(wait=False, cancel_futures=True)
 
 
+def _tts_yedek_uret(metin: str):
+    pcm = windows_pcm16k(metin)
+    if pcm is not None and pcm.size:
+        return postprocess_pcm16k(pcm, ayarlar.NORMALIZE_TARGET_DBFS), "windows"
+    pcm = _edge_tts_pcm16k(metin)
+    if pcm is not None and pcm.size:
+        return postprocess_pcm16k(pcm, ayarlar.NORMALIZE_TARGET_DBFS), "edge"
+    return b"", "yok"
+
+
 def tts_uret(metin: str, client, ton_ipucu: str = ""):
     """(pcm16k_bytes, kaynak) döner; hiçbiri çalışmazsa (b'', 'yok').
     ton_ipucu boşsa talimat değişmez."""
@@ -433,11 +454,8 @@ def tts_uret(metin: str, client, ton_ipucu: str = ""):
             if pcm:
                 return pcm, "openai"
         except Exception as e:  # noqa: BLE001
-            log(f"  [TTS] OpenAI TTS hatasi ({type(e).__name__}): {guvenli_metin(e)} -> Edge-TTS")
-    ed = _edge_tts_pcm16k(metin)
-    if ed is not None and ed.size:
-        return postprocess_pcm16k(ed, ayarlar.NORMALIZE_TARGET_DBFS), "edge"
-    return b"", "yok"
+            log(f"  [TTS] OpenAI TTS hatasi ({type(e).__name__}): {guvenli_metin(e)} -> ses yedeği")
+    return _tts_yedek_uret(metin)
 
 
 # --------------------------------------------------------------------------
@@ -1020,6 +1038,49 @@ def _llm_json_oku(mesaj):
     return veri
 
 
+_SAYAC_EKRAN_NESNE = r"(?:sayaci|zamanlayiciyi|geri sayimi)"
+_SAYAC_EKRAN_GOSTER = re.compile(
+    _SAYAC_EKRAN_NESNE + r"(?: ekranda)?(?: (?P<sayi>-?[0-9]{1,6}|[a-z]+(?: [a-z]+)?) (?P<birim>saniye|dakika|saat)"
+    r"(?: boyunca)?)?(?: ekranda)? goster(?:ir misin)?"
+)
+_SAYAC_EKRAN_TAM = re.compile(
+    _SAYAC_EKRAN_NESNE + r"(?: ben soyleyene kadar)? tam ekranda (?:tut|goster)"
+    r"|(?:sayac|zamanlayici|geri sayim) tam ekranda kalsin"
+)
+_SAYAC_EKRAN_GIZLE = re.compile(_SAYAC_EKRAN_NESNE + r"(?: ekrandan)? gizle(?:r misin)?")
+_BIRLER = dict(zip("sifir bir iki uc dort bes alti yedi sekiz dokuz".split(), range(10)))
+_ONLAR = dict(zip("on yirmi otuz kirk elli altmis yetmis seksen doksan".split(), range(10, 100, 10)))
+
+
+def _sayac_ekran_istegi(soru):
+    """Yalnız başlı başına bir ekran komutu eşleşirse araca girdi hazırla."""
+    metin = "".join(_TR_HARITA.get(ch, ch) for ch in unicodedata.normalize("NFC", soru)).lower()
+    metin = re.sub(r"^pitircik,? ", "", " ".join(metin.split())).rstrip(".?! ")
+    if _SAYAC_EKRAN_TAM.fullmatch(metin):
+        return {"mod": "tam_ekran"}
+    if _SAYAC_EKRAN_GIZLE.fullmatch(metin):
+        return {"mod": "gizle"}
+    eslesme = _SAYAC_EKRAN_GOSTER.fullmatch(metin)
+    if not eslesme:
+        return None
+    sure, birim = eslesme.group("sayi", "birim")
+    if sure is None:
+        return {"mod": "sureli"}
+    if sure.lstrip("-").isdigit():
+        sayi = int(sure)
+    else:
+        ilk, _, ikinci = sure.partition(" ")
+        if ikinci:
+            if ilk not in _ONLAR or ikinci not in _BIRLER or ikinci == "sifir":
+                return None
+            sayi = _ONLAR[ilk] + _BIRLER[ikinci]
+        else:
+            sayi = _BIRLER.get(ilk, _ONLAR.get(ilk))
+            if sayi is None:
+                return None
+    return {"mod": "sureli", "sure_sn": sayi * {"saniye": 1, "dakika": 60, "saat": 3600}[birim]}
+
+
 def llm_cagri(client, soru: str, m: int, e: int, sicaklik, gecmis=None,
               sevilme=None, sallanma=None, ilgisizlik=None, sayaclar=None, arac_kullan=None,
               gunluk_sohbet=None, gun_dilimi=None, sayac_ekrani_destekli=False):
@@ -1031,6 +1092,15 @@ def llm_cagri(client, soru: str, m: int, e: int, sicaklik, gecmis=None,
     gunluk_sohbet / gun_dilimi: sistem talimatına kısa bağlam (None = satır yok)."""
     if arac_kullan is None:
         arac_kullan = bool(ayarlar.ARACLAR_ACIK)
+    tavan = max(0, int(ayarlar.ARAC_TUR_MAX))
+    if arac_kullan and tavan > 0:
+        ekran_istegi = _sayac_ekran_istegi(soru)
+        if ekran_istegi is not None:
+            sonuc, eylemler = asistan_araclari.arac_calistir("sayac_ekrani", ekran_istegi, {
+                "sayaclar": sayaclar or [], "sayac_ekrani_destekli": sayac_ekrani_destekli,
+            })
+            cevap = sonuc.get("hata") or _SAYAC_EKRAN_ONAY[ekran_istegi["mod"]]
+            return {"cevap": cevap, "duygu": "notr"}, None, eylemler, {"kutlama": False, "hava": None, "tokenler": None}
     temel = [{"role": "system", "content": ayarlar.sistem_talimati_olustur(
         m, e, sicaklik, None, sevilme, sallanma, ilgisizlik, sayaclar=sayaclar,
         gunluk_sohbet=gunluk_sohbet, gun_dilimi=gun_dilimi)}]
@@ -1043,7 +1113,6 @@ def llm_cagri(client, soru: str, m: int, e: int, sicaklik, gecmis=None,
             eski_cevap, eski_duygu, eski_ekran, eski_jest, eski_devam)})
     temel.append({"role": "user", "content": soru})
     son_hata = None
-    tavan = max(0, int(ayarlar.ARAC_TUR_MAX))
     arac_iz = {"kutlama": False, "hava": None, "tokenler": None}
     butce_bas = time.monotonic()
 
@@ -1477,7 +1546,7 @@ def _kayit(b: dict, tts_s: float, tts_kaynak: str, ilk_ses=None):
 
 def _parcali_ses_uret(kayit: SesParcalari, cumleler: list, b: dict):
     """Arka plan: cümle sesleri hazır oldukça kayda ekler.
-    Sonraki cümle düşerse kalan metin bir kez Edge-TTS ile son parça olur."""
+    Sonraki cümle düşerse kalan metin yedek ses yoluyla son parça olur."""
     t = time.time()
     ilk_ses = None
     kaynak = "openai"
@@ -1491,17 +1560,17 @@ def _parcali_ses_uret(kayit: SesParcalari, cumleler: list, b: dict):
             uretilen = len(kayit.parcalar)
         kalan = [c for c in cumleler[uretilen:] if str(c).strip()]
         log(f"  [TTS] OpenAI TTS hatasi ({type(e).__name__}): {guvenli_metin(e)} -> "
-            + ("Edge-TTS" if kalan else "cevap kisa kesildi"))
+            + ("ses yedeği" if kalan else "cevap kisa kesildi"))
         if kalan:
             with kayit.kosul:
                 kayit.toplam = uretilen + 1
-            ed = _edge_tts_pcm16k(" ".join(kalan))
-            if ed is not None and ed.size:
-                kayit.ekle(postprocess_pcm16k(ed, ayarlar.NORMALIZE_TARGET_DBFS))
+            pcm, yedek_kaynak = _tts_yedek_uret(" ".join(kalan))
+            if pcm:
+                kayit.ekle(pcm)
                 if ilk_ses is None:
                     ilk_ses = time.time() - b["t0"]
                 if uretilen == 0:
-                    kaynak = "edge"
+                    kaynak = yedek_kaynak
             elif uretilen == 0:
                 kaynak = "yok"
         elif uretilen == 0:
