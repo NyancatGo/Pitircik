@@ -277,10 +277,22 @@ def offline_testler():
     kontrol("başlıksız eski istemci hâlâ tek parça alır",
             c.post("/ask_text", json={"soru": "Merhaba"}).get_json().get("pcm_bytes", 0) > 0)
     K._client = SahteOpenAI(tts_hata=True)
-    j4 = c.post("/ask_text", json={"soru": "Merhaba"}, headers={"X-Parcali": "1"}).get_json()
-    a = c.get(f"/audio/{j4['id']}?p=0")
+    with patch.object(K, "_edge_tts_pcm16k", return_value=np.full(8000, 1200, "<i2")) as edge:
+        j4 = c.post("/ask_text", json={"soru": "Merhaba"}, headers={"X-Parcali": "1"}).get_json()
+        a = c.get(f"/audio/{j4['id']}?p=0")
     kontrol("parçalı + OpenAI TTS hatası -> Edge-TTS tek parça",
-            a.status_code == 200 and a.headers.get("X-Devam") == "0" and len(a.data) > 8000)
+            a.status_code == 200 and a.headers.get("X-Devam") == "0" and len(a.data) == 16_000
+            and edge.call_count == 1)
+
+    async def ag_takildi(_yol):
+        await K.asyncio.Event().wait()
+
+    edge_modulu = SimpleNamespace(Communicate=lambda *_: SimpleNamespace(save=ag_takildi))
+    with patch.dict(sys.modules, {"edge_tts": edge_modulu}), \
+            patch.object(ayarlar, "EDGE_TTS_TOPLAM_SN", 0.02), \
+            patch.object(K.shutil, "which", return_value="ffmpeg"), patch.object(K.subprocess, "run") as ffmpeg:
+        kontrol("yanıtsız Edge-TTS süre sınırında bırakılır ve ffmpeg başlamaz",
+                K._edge_tts_pcm16k("Deneme.") is None and not ffmpeg.called)
 
     class IlkParcaSahte(SahteOpenAI):
         def __init__(self):
@@ -731,17 +743,16 @@ def offline_testler():
         K._stt_ipucu_onbellek.clear()
         K._stt_ipucu_onbellek.update(eski_ipucu)
 
-    print("\n== Edge-TTS yedeği (gerçek) ==")
+    print("\n== Edge-TTS yedeği (sahte ses) ==")
     s_iki = SahteOpenAI(tts_zaman_asimi=2)
-    _, kaynak = K.tts_uret("Tek cümlelik bir cevap bu.", s_iki)
-    kontrol("iki kez zaman aşımı -> Edge-TTS yedeği", kaynak == "edge")
     sahte_tts_hata = SahteOpenAI(tts_hata=True)
-    t = time.time()
-    pcm_e, kaynak = K.tts_uret("Merhaba, ben Pıtırcık!", sahte_tts_hata)
-    sure = len(pcm_e) / 32000.0
-    kontrol("OpenAI TTS hata -> Edge-TTS devreye girdi", kaynak == "edge" and len(pcm_e) > 8000, f"{sure:.2f} sn, {time.time()-t:.1f} sn sürdü")
+    with patch.object(K, "_edge_tts_pcm16k", return_value=np.full(8000, 1200, "<i2")) as edge:
+        _, kaynak = K.tts_uret("Tek cümlelik bir cevap bu.", s_iki)
+        kontrol("iki kez zaman aşımı -> Edge-TTS yedeği", kaynak == "edge")
+        pcm_e, kaynak = K.tts_uret("Merhaba, ben Pıtırcık!", sahte_tts_hata)
+    kontrol("OpenAI TTS hata -> Edge-TTS devreye girdi",
+            kaynak == "edge" and len(pcm_e) == 16_000 and edge.call_count == 2)
     if pcm_e:
-        wav_kaydet(KAYIT / "test_edge_ornek.wav", pcm_e)
         xe = np.frombuffer(pcm_e, "<i2").astype(np.float32)
         kontrol(f"Edge çıktısı {ayarlar.NORMALIZE_TARGET_DBFS} dBFS",
                 abs(20 * np.log10(np.max(np.abs(xe)) / 32768.0) - ayarlar.NORMALIZE_TARGET_DBFS) < 0.3)
@@ -1471,16 +1482,17 @@ def arac_testleri(c, gecici):
                 and asistan.get("cevap") == "Kurulum tamam." and "tool" not in roller)
 
         ekran_baslik = {"X-Sayac-Ekrani": "1", "X-Zamanlayici": "Z=120"}
-        s = hazir(PlanliSahte([("arac", [("sayac_ekrani", {"mod": "sureli", "sure_sn": 20})])]))
+        s = hazir(PlanliSahte([]))
         s.transcript = "Sayacı 20 saniye ekranda göster."
         pcm = (np.sin(np.arange(16000) / 16000 * 2 * np.pi * 300) * 8000).astype("<i2").tobytes()
         r = c.post("/ask", data=pcm, content_type="application/octet-stream", headers=ekran_baslik)
         j = r.get_json() or {}
-        kontrol("sesli komut OLED'i 20 saniye açar", r.status_code == 200
+        kontrol("sesli komut model çağırmadan OLED'i 20 saniye açar", r.status_code == 200
                 and j.get("duyulan") == s.transcript
-                and j.get("eylemler") == [{"tur": "sayac_ekrani", "mod": "sureli", "sn": 20}])
+                and j.get("eylemler") == [{"tur": "sayac_ekrani", "mod": "sureli", "sn": 20}]
+                and not _llm_kayitlari(s))
 
-        hazir(PlanliSahte([("arac", [
+        s = hazir(PlanliSahte([("arac", [
             ("zamanlayici_kur", {"dakika": 5, "etiket": "çay"}),
             ("sayac_ekrani", {"mod": "tam_ekran", "sure_sn": None}),
         ])]))
@@ -1489,21 +1501,40 @@ def arac_testleri(c, gecici):
         eylemler = (r.get_json() or {}).get("eylemler", [])
         kontrol("yeni sayaçla aynı istekte tam ekran", r.status_code == 200
                 and len(eylemler) == 2 and eylemler[0].get("sn") == 300
-                and eylemler[1] == {"tur": "sayac_ekrani", "mod": "tam_ekran"})
+                and eylemler[1] == {"tur": "sayac_ekrani", "mod": "tam_ekran"}
+                and len(_llm_kayitlari(s)) == 2)
 
-        hazir(PlanliSahte([("arac", [("sayac_ekrani", {"mod": "gizle", "sure_sn": None})])]))
-        r = c.post("/ask_text", json={"soru": "Sayacı gizle."}, headers=ekran_baslik)
-        kontrol("gizle yalnız ekran eylemi üretir", r.status_code == 200
-                and (r.get_json() or {}).get("eylemler") == [{"tur": "sayac_ekrani", "mod": "gizle"}])
-
-        for aciklama, baslik, hata in (
-            ("çalışan sayaç yokken OLED açılmaz", {"X-Sayac-Ekrani": "1"}, "çalışan bir sayaç yok"),
-            ("eski firmware'e OLED eylemi gönderilmez", {"X-Zamanlayici": "Z=120"}, "yazılımı güncellenmeli"),
+        for soru, eylem in (
+            ("Sayacı gizle.", {"mod": "gizle"}),
+            ("Sayaç tam ekranda kalsın.", {"mod": "tam_ekran"}),
+            ("Sayacı ben söyleyene kadar tam ekranda tut.", {"mod": "tam_ekran"}),
+            ("Sayacı göster.", {"mod": "sureli", "sn": 10}),
+            ("Pıtırcık, zamanlayıcıyı ekranda yirmi beş saniye gösterir misin?", {"mod": "sureli", "sn": 25}),
+            ("Geri sayımı iki dakika göster.", {"mod": "sureli", "sn": 120}),
         ):
-            s = hazir(PlanliSahte([("arac", [("sayac_ekrani", {"mod": "sureli", "sure_sn": None})])]))
-            r = c.post("/ask_text", json={"soru": "Sayacı göster."}, headers=baslik)
-            kontrol(aciklama, r.status_code == 200 and (r.get_json() or {}).get("eylemler") == []
-                    and any(hata in m["content"] for m in son_kw(s)["messages"] if m["role"] == "tool"))
+            s = hazir(PlanliSahte([]))
+            r = c.post("/ask_text", json={"soru": soru}, headers=ekran_baslik)
+            kontrol(f"yerel ekran komutu: {soru}", r.status_code == 200
+                    and (r.get_json() or {}).get("eylemler") == [{"tur": "sayac_ekrani", **eylem}]
+                    and not _llm_kayitlari(s))
+
+        s = hazir(PlanliSahte([]))
+        for soru in ('"Sayacı gizle" ne demek?', "Sayacı gizleme.", "Sayacı gizle ve hava nasıl söyle."):
+            r = c.post("/ask_text", json={"soru": soru}, headers=ekran_baslik)
+            kontrol(f"ekran komutu olarak uygulanmaz: {soru}", r.status_code == 200
+                    and (r.get_json() or {}).get("eylemler") == [])
+        kontrol("alıntı, olumsuz ve birleşik istekler normal sohbet yoluna bırakılır", len(_llm_kayitlari(s)) == 3)
+
+        for aciklama, baslik, soru, hata in (
+            ("çalışan sayaç yokken OLED açılmaz", {"X-Sayac-Ekrani": "1"}, "Sayacı göster.", "çalışan bir sayaç yok"),
+            ("eski firmware'e OLED eylemi gönderilmez", {"X-Zamanlayici": "Z=120"}, "Sayacı göster.", "yazılımı güncellenmeli"),
+            ("eksi süre OLED'i açmaz", ekran_baslik, "Sayacı -20 saniye göster.", "arasında olmalı"),
+        ):
+            s = hazir(PlanliSahte([]))
+            r = c.post("/ask_text", json={"soru": soru}, headers=baslik)
+            j = r.get_json() or {}
+            kontrol(aciklama, r.status_code == 200 and j.get("eylemler") == []
+                    and hata in j.get("cevap", "") and not _llm_kayitlari(s))
 
         ekran_baglam = {"sayac_ekrani_destekli": True, "sayaclar": [{"tur": "zamanlayici"}]}
         _, e = A.arac_calistir("sayac_ekrani", {"mod": "sureli", "sure_sn": None}, ekran_baglam)
@@ -3155,6 +3186,16 @@ def sabit_ses_onbellek_testleri():
     K._tts_sabit_sesler.clear()
 
 
+def windows_tts_yedek_testi():
+    print("\n== Windows yerel ses yedeği ==")
+    ham = np.full(8000, 1200, "<i2")
+    with patch.object(K, "windows_pcm16k", return_value=ham) as windows, \
+            patch.object(K, "_edge_tts_pcm16k") as edge:
+        pcm, kaynak = K.tts_uret("Sayaç görünümünü gizliyorum.", SahteOpenAI(tts_hata=True))
+        kontrol("OpenAI sesi yoksa yerel Türkçe ses Edge isteğini önler", kaynak == "windows"
+                and len(pcm) == 16_000 and windows.call_count == 1 and not edge.called)
+
+
 def token_onbellek_testleri(c, gecici):
     """Token ve önbellek ölçümü + önek kararlılığı testleri."""
     print("\n== Token ve önbellek ölçümü ==")
@@ -3276,19 +3317,19 @@ def canli_testler():
 
 if __name__ == "__main__":
     offline = "--offline" in sys.argv
-    if offline:
-        offline_testler()
-    elif os.environ.get("OPENAI_API_KEY", "").strip():
-        offline_testler()
-        canli_testler()
-    else:
+    canli = not offline and bool(os.environ.get("OPENAI_API_KEY", "").strip())
+    if not offline and not canli:
         print("OPENAI_API_KEY yok -> yalnızca çevrimdışı (sahte) testler çalışıyor.")
+    with patch.object(K, "windows_pcm16k", return_value=None):
         offline_testler()
+    if canli:
+        canli_testler()
     uygulama_testleri()
     uygulama_teslim_testleri()
     uygulama_uzun_istek_testleri()
     realtime_tts_testleri()
     sabit_ses_onbellek_testleri()
+    windows_tts_yedek_testi()
     gecen = sum(1 for _, ok in SONUCLAR if ok)
     print(f"\nSONUC: {gecen}/{len(SONUCLAR)} PASS")
     for ad, ok in SONUCLAR:

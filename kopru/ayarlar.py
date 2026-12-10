@@ -45,6 +45,7 @@ TTS_TON_IPUCU = {
 }
 
 EDGE_TTS_SES = "tr-TR-EmelNeural"
+EDGE_TTS_TOPLAM_SN = 8.0        # yedek sentez ve PCM dönüşümü için ortak bütçe
 TTS_ZAMAN_ASIMI = 6.0           # tek cümlelik TTS isteği (sn); aşılırsa bir kez daha denenir
 TTS_CUMLE_ARASI_MS = 100        # cümle cümle üretilen sesin arasına eklenen ek sessizlik
 PARCA_BEKLEME_SN = 15.0         # GET /audio/<id>?p=n: parça hazır olana kadar en fazla bu kadar bekle
