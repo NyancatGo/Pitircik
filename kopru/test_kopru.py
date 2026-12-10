@@ -2750,7 +2750,16 @@ def uygulama_testleri():
                  "uptime_sn": 85, "heap": 201256, "surum": "2.0"}
         r = c.post("/robot/nabiz", json=nabiz)
         j = r.get_json()
-        kontrol("nabız 200, boş kuyruk", r.status_code == 200 and j == {"komutlar": [], "eylemler": []})
+        kontrol("nabız 200, boş kuyruk, telefon az önce baktı -> hızlı nabız",
+                r.status_code == 200 and j == {"komutlar": [], "eylemler": [], "uygulama_aktif": True})
+        eski_uyg = U._uygulama_son
+        U._uygulama_son = U._simdi() - U.UYGULAMA_AKTIF_SN - 1
+        j = c.post("/robot/nabiz", json=nabiz).get_json()
+        kontrol("telefon uzun süredir bakmıyor ve iş yok -> seyrek nabız", j.get("uygulama_aktif") is False)
+        U._uygulama_son = None
+        j = c.post("/robot/nabiz", json=nabiz).get_json()
+        kontrol("telefon hiç bağlanmadı -> seyrek nabız", j.get("uygulama_aktif") is False)
+        U._uygulama_son = eski_uyg
         r = get("/uygulama/durum")
         robot = r.get_json()["robot"]
         kontrol("durum son nabızı taşır",
@@ -2844,6 +2853,11 @@ def uygulama_testleri():
         kontrol("robot meşgulken sor 409", post("/uygulama/sor", {"metin": "merhaba"}).status_code == 409)
         kontrol("robot meşgulken söyle 409", post("/uygulama/soyle", {"metin": "merhaba"}).status_code == 409)
         kontrol("meşgulken ayar komutu kabul", post("/uygulama/komut", {"ad": "ses", "deger": 80}).status_code == 200)
+        c.post("/robot/nabiz", json=dict(nabiz, durum="LISTENING"))
+        kontrol("robot dinlerken sor/söyle/oyun 409 (kullanıcının kaydı kesilmesin)",
+                post("/uygulama/sor", {"metin": "merhaba"}).status_code == 409
+                and post("/uygulama/soyle", {"metin": "merhaba"}).status_code == 409
+                and post("/uygulama/oyun", {"tur": "zar"}).status_code == 409)
         U._son_gorulme = U._simdi() - 20
         kontrol("robot çevrimdışıyken sor 503", post("/uygulama/sor", {"metin": "merhaba"}).status_code == 503)
         c.post("/robot/nabiz", json=nabiz)
