@@ -234,7 +234,47 @@ def talimat_testleri():
         kontrol(f"Talimatta '{ad}' geçiyor", ad in metin)
 
 
+def alarm_sarki_testleri():
+    print("\n== Saatli alarm ve şarkı ==")
+    for ad in ("alarm_kur", "sarki_soyle"):
+        kontrol(f"{ad}: şema ve dağıtıcı kayıtlı",
+                ad in A._ARAC_FN and any(s["function"]["name"] == ad for s in A.ARAC_SEMALARI))
+    aksam = datetime(2026, 12, 10, 22, 15, 0)
+    sonuc, eylemler = A._alarm_kur({"saat": "08:00", "yarin": None, "mesaj": None}, {}, simdi=aksam)
+    kontrol("akşam 08:00 -> yarın sabah, kalan doğru, hatırlatma eylemi",
+            sonuc.get("gun") == "yarın" and eylemler and eylemler[0]["tur"] == "hatirlatma"
+            and eylemler[0]["sn"] == (9 * 3600 + 45 * 60) and "Günaydın" in eylemler[0]["metin"]
+            and eylemler[0]["metin"].startswith("Saat 08:00."), str(sonuc))
+    sonuc, eylemler = A._alarm_kur({"saat": "23:30", "yarin": None, "mesaj": "ilaç zamanı"}, {}, simdi=aksam)
+    kontrol("aynı gün ileri saat -> bugün, mesaj korunur",
+            sonuc.get("gun") == "bugün" and eylemler[0]["sn"] == 75 * 60
+            and eylemler[0]["metin"] == "Saat 23:30. ilaç zamanı", str(sonuc))
+    sabah = datetime(2026, 12, 10, 9, 0, 0)
+    sonuc, eylemler = A._alarm_kur({"saat": "15:00", "yarin": True, "mesaj": None}, {}, simdi=sabah)
+    kontrol("'yarın 15:00' bugün ileride olsa da yarına kurulur",
+            sonuc.get("gun") == "yarın" and eylemler[0]["sn"] == 30 * 3600, str(sonuc))
+    kontrol("bozuk saat reddedilir",
+            "hata" in A._alarm_kur({"saat": "25:00", "yarin": None, "mesaj": None}, {}, simdi=sabah)[0]
+            and "hata" in A._alarm_kur({"saat": "sabah", "yarin": None, "mesaj": None}, {}, simdi=sabah)[0])
+    kontrol("30 sn'den yakın alarm reddedilir",
+            "hata" in A._alarm_kur({"saat": "09:00", "yarin": None, "mesaj": None}, {},
+                                   simdi=datetime(2026, 12, 10, 8, 59, 45))[0])
+    dolu = {"sayaclar": [{"tur": "zamanlayici", "kalan_sn": 60}] * int(ayarlar.SAYAC_MAX)}
+    kontrol("sayaç tablosu doluysa alarm reddedilir",
+            "hata" in A._alarm_kur({"saat": "08:00", "yarin": None, "mesaj": None}, dolu, simdi=aksam)[0])
+    sonuc, eylemler = A.arac_calistir("sarki_soyle", {"ad": None}, {})
+    kontrol("şarkı: ad yoksa neşeli, melodi eylemi", sonuc.get("ad") == "neseli"
+            and eylemler == [{"tur": "melodi", "ad": "neseli"}])
+    sonuc, eylemler = A.arac_calistir("sarki_soyle", {"ad": "dogum_gunu"}, {})
+    kontrol("şarkı: doğum günü", eylemler == [{"tur": "melodi", "ad": "dogum_gunu"}])
+    sonuc, eylemler = A.arac_calistir("sarki_soyle", {"ad": "bilinmeyen"}, {})
+    kontrol("şarkı: bilinmeyen ad reddedilir", "hata" in sonuc and not eylemler)
+    metin = ayarlar.SISTEM_TALIMATI_SABIT
+    kontrol("talimat yeni araçları anlatıyor", "alarm_kur" in metin and "sarki_soyle" in metin)
+
+
 def main():
+    alarm_sarki_testleri()
     sema_testleri()
     tarih_testleri()
     doviz_testleri()

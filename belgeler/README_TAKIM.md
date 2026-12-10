@@ -119,6 +119,7 @@ Bilgiler kartta saklanır (kaynak kodda yok). Wi-Fi bağlanamazsa Pıtırcık ç
 | `/sohbet <ac\|kapa>` | Sohbet modu: robot soruyla bitirince butonsuz dinler (varsayılan kapalı; kartta saklanır). Argümansız yazınca durumu söyler |
 | `/alkis <ac\|kapa>` | Alkışla çağırma ve ani seste irkilme (varsayılan açık; kartta saklanır). Argümansız yazınca durumu söyler |
 | `/canli <ac\|kapa>` | Yumuşak yüz geçişleri (uyku, uyanma, çift kırpma) ve sıcaklık tepkisi (varsayılan açık; kartta saklanır) |
+| `/gece <ac\|kapa>` | Gece modu: 23:00–07:00 arası ekran kısılır, ses yarıya iner; alarm ve sayaç anonsları yine tam seste (varsayılan açık; kartta saklanır) |
 | `/unut` | Konuşma hafızasını sıfırlar (yeni oturum kimliği). Sunumda baştan başlamak için |
 | `/demo` | Robot boştayken sunum profiline geçer. Sesi 85, uyku süresini 60 saniye yapar. Hafızayı ve sayaçları sıfırlar, sohbeti ve düşünme sesini açar, konuşma yazısını kapatır. Seri portta bağlantıyı, amfiyi, mikrofonu ve OLED’i özetler. |
 | `/yardim` | Komut listesi. `/tx` ve `/proto` çalışır ama bu listede yazmaz |
@@ -134,6 +135,9 @@ Bilgiler kartta saklanır (kaynak kodda yok). Wi-Fi bağlanamazsa Pıtırcık ç
 - **Eğ:** gözler o yöne bakar. **Yan yatır:** uyur; **dikleştir:** uyanır. **Ters çevir:** şaşırır + "hop". Konuşurken yan yatırılır ya da ters çevrilirse robot işi bitince (3 sn kimse dokunmazsa) tepkisini yine verir.
 - **Sohbet modu:** robot soru sorunca iki kısa nota duyarsın: butona basmadan cevap ver. Konuşmak istemiyorsan bir şey yapma (4,5 sn sonra kendisi bırakır) ya da dokun.
 - **Alkışla çağırma ve irkilme:** boşta, mutlu ya da uykudayken art arda **iki kez alkışlayınca** uyanır, merak ("?") yüzü gösterip iki nota çalar; konuşmak için yine Buton 1'e basılır (`/alkis kapa` ile kapanır). Boştayken çok ani yüksek seste (kapı çarpması) 1,5 sn irkilir (dakikada en fazla bir).
+- **Şarkı ve dans:** "Şarkı söyle", "Doğum günü şarkısı çal", "Bir ninni çalar mısın?" → kısa bir giriş cümlesinden sonra robot melodiyi çalar, gözleri dans eder (neşeli ezgi ~6 sn, doğum günü ~10 sn, küçük yıldız ~13 sn, ninni ~13,5 sn). Melodiler robotta üretilir (eski, telifsiz parçalar + özgün ezgi); Buton 1 keser.
+- **Saatli alarm:** "Yarın sabah 8'de beni uyandır", "Saat 15:30'da ilacımı hatırlat" → robot o saatte chime çalıp mesajı söyler (gece modunda da tam ses). 48 saate kadar. Robot kapanırsa ya da yeniden başlarsa alarm silinir.
+- **Gece modu:** 23:00–07:00 arası ekran kısılır ve ses yarıya iner (oda arkadaşını uyandırmasın); alarmlar ve sayaç anonsları tam seste kalır. `/gece kapa` ile kapanır.
 - **Yüz geçişleri ve sıcaklık tepkisi:** uykuya dalarken gözler ~1 sn'de yavaşça kapanır; uyanınca kırpar; boşta ara sıra çift kırpar. Sıcaklık 18 °C altındaysa titrer, 32 °C üstündeyse eriyen göz animasyonu gösterir (`/canli kapa` ile kapanır; `/sicaklik 15` ve `/sicaklik 33` ile denenebilir). Sensör odadan yüksek okur; provada bir kez `/sicaklik ofset` ile kalibre et.
 - Eğme yönü ters çıkarsa: `firmware\pitircik_ana\hareket.h` başındaki `HAREKET_X_ISARET` / `HAREKET_Y_ISARET` / `HAREKET_EKSEN_TAKAS` sabitleri. Robot açılırken dik durmalı (yukarı yönünü öğrenir).
 
