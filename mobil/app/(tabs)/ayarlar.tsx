@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react';
 import { Alert, ScrollView, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
 import Slider from '@react-native-community/slider';
+import { router } from 'expo-router';
 
 import { useBaglanti } from '@/src/baglanti/BaglantiContext';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { hataYazisi } from '@/src/api/istemci';
-import { Kart, Tus } from '@/src/components/Ortak';
+import { Kart, SayfaBasligi, Tus } from '@/src/components/Ortak';
 import { useTema } from '@/src/tema/useTema';
 
 export default function AyarlarEkrani() {
@@ -67,8 +68,7 @@ export default function AyarlarEkrani() {
 
   return (
     <ScrollView style={[styles.ekran, { backgroundColor: tema.zemin }]} contentContainerStyle={[styles.icerik, { paddingTop: insets.top + 16, paddingBottom: insets.bottom + 30 }]} keyboardShouldPersistTaps="handled">
-      <Text style={[styles.kucukBaslik, { color: tema.vurgu }]} maxFontSizeMultiplier={2.2}>AYARLAR</Text>
-      <Text style={[styles.baslik, { color: tema.metin }]}>Pıtırcık’ı kişiselleştir</Text>
+      <SayfaBasligi ad="Ayarlar" tema={tema} />
       {hata ? <Text style={[styles.hata, { color: tema.hata }]}>{hata}</Text> : null}
       {bilgi ? <Text style={[styles.bilgi, { color: tema.basari }]}>{bilgi}</Text> : null}
       {calisiyor ? <Text style={[styles.bilgi, { color: tema.ikincilMetin }]}>Robotun yanıtı bekleniyor…</Text> : null}
@@ -120,6 +120,7 @@ export default function AyarlarEkrani() {
 
       <Kart tema={tema}>
         <Text style={[styles.kartBaslik, { color: tema.metin }]}>Robot ve bağlantı</Text>
+        <Tus ad="Bağlantı ayarları" simge="baglanti" tema={tema} ikincil onPress={() => router.push('/baglanti')} />
         <Tus ad="Nefes egzersizi" tema={tema} ikincil disabled={calisiyor} onPress={() => { if (!ornekMod) islem(() => komutGonder('nefes'), 'Nefes egzersizi komutu gönderildi.'); }} />
         <Tus ad="Mutlu yüzü göster" tema={tema} ikincil disabled={calisiyor} onPress={() => { if (!ornekMod) islem(() => komutGonder('yuz', { deger: 'happy' }), 'Yüz önizlemesi gönderildi.'); }} />
         <Tus ad="Bağlantıyı yenile" tema={tema} ikincil onPress={yenile} />
@@ -154,7 +155,6 @@ export default function AyarlarEkrani() {
         {istatistik ? <Text style={[styles.kucuk, { color: tema.ikincilMetin }]}>Duygular: {Object.entries(istatistik.duygular).map(([ad, n]) => `${ad} ${n}`).join(' · ') || 'Henüz kayıt yok'}</Text> : null}
       </Kart>
 
-      <Text style={[styles.hakkinda, { color: tema.ikincilMetin }]}>Pıtırcık · Yerel köprüyle çalışır. Eşleştirme anahtarı yalnız telefonunda saklanır.</Text>
     </ScrollView>
   );
 }
@@ -172,9 +172,7 @@ function RuhGrafigi({ noktalar, renk }: { noktalar: { sn: number; m: number; e: 
 
 const styles = StyleSheet.create({
   ekran: { flex: 1 },
-  icerik: { padding: 20, paddingTop: 56, paddingBottom: 40, gap: 18 },
-  kucukBaslik: { fontSize: 13, fontWeight: '800', letterSpacing: 2 },
-  baslik: { fontSize: 30, fontWeight: '800', marginTop: -12 },
+  icerik: { padding: 20, paddingTop: 56, paddingBottom: 40, gap: 16, maxWidth: 620, width: '100%', alignSelf: 'center' },
   hata: { fontSize: 14, lineHeight: 20 },
   bilgi: { fontSize: 14, lineHeight: 20 },
   kartBaslik: { fontSize: 19, fontWeight: '700' },
@@ -186,5 +184,4 @@ const styles = StyleSheet.create({
   uykuGirdi: { flex: 1, minHeight: 46, borderWidth: 1, borderRadius: 12, paddingHorizontal: 10, fontSize: 16 },
   grafik: { height: 90, flexDirection: 'row', alignItems: 'flex-end', gap: 4 },
   cubuk: { flex: 1, borderRadius: 3, minWidth: 3 },
-  hakkinda: { fontSize: 13, lineHeight: 20, textAlign: 'center' },
 });

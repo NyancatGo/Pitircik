@@ -5,7 +5,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useBaglanti } from '@/src/baglanti/BaglantiContext';
 import { adresiNormalizeEt } from '@/src/api/istasyon';
 import { hataYazisi } from '@/src/api/istemci';
-import { Kart, Tus } from '@/src/components/Ortak';
+import { Kart, SayfaBasligi, Tus } from '@/src/components/Ortak';
 import { useTema } from '@/src/tema/useTema';
 
 export default function BaglantiEkrani() {
@@ -32,14 +32,15 @@ export default function BaglantiEkrani() {
   return (
     <KeyboardAvoidingView style={styles.esnek} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
       <ScrollView style={[styles.ekran, { backgroundColor: tema.zemin }]} contentContainerStyle={[styles.icerik, { paddingTop: insets.top + 16, paddingBottom: insets.bottom + 30 }]} keyboardShouldPersistTaps="handled">
-        <Text style={[styles.kucukBaslik, { color: tema.vurgu }]}>BAĞLANTI</Text>
-        <Text style={[styles.baslik, { color: tema.metin }]}>Pıtırcık’la eşleş</Text>
-        <Text style={[styles.aciklama, { color: tema.ikincilMetin }]}>Köprü adresi ve eşleştirme anahtarı yalnızca telefonunda şifreli olarak saklanır.</Text>
+        <View style={styles.geriSatiri}>
+          <Tus ad="Geri" tema={tema} ikincil onPress={() => router.canGoBack() ? router.back() : router.replace('/')} />
+        </View>
+        <SayfaBasligi ad="Bağlantı" aciklama={baglanti ? 'Eşleştirme kayıtlı.' : 'Pıtırcık’ı laptop köprüsüyle eşleştir.'} tema={tema} />
 
         <Kart tema={tema}>
           <Text style={[styles.kartBaslik, { color: tema.metin }]}>QR ile eşleştir</Text>
           <Text style={[styles.aciklama, { color: tema.ikincilMetin }]}>Laptoptaki eşleştirme sayfasındaki QR kodu telefonunla okut.</Text>
-          <Tus ad="Kamerayı aç" tema={tema} onPress={() => router.push('/eslestir')} />
+          <Tus ad="QR kodu okut" simge="baglanti" tema={tema} onPress={() => router.push('/eslestir')} />
         </Kart>
 
         <Kart tema={tema}>
@@ -73,7 +74,7 @@ export default function BaglantiEkrani() {
         </Kart>
 
         <View style={styles.ikiTus}>
-          <View style={styles.esnek}><Tus ad="Örnek mod" tema={tema} ikincil onPress={() => ornekSec(!ornekMod)} /></View>
+          <View style={styles.esnek}><Tus ad={ornekMod ? 'Örnek modu kapat' : 'Örnek mod'} tema={tema} ikincil onPress={() => { ornekSec(!ornekMod); router.replace('/'); }} /></View>
           <View style={styles.esnek}><Tus ad="Yenile" tema={tema} ikincil onPress={yenile} /></View>
         </View>
         {baglanti ? <Tus ad="Bağlantıyı kes" tema={tema} ikincil onPress={baglantiyiKes} /> : null}
@@ -85,10 +86,9 @@ export default function BaglantiEkrani() {
 const styles = StyleSheet.create({
   esnek: { flex: 1 },
   ekran: { flex: 1 },
-  icerik: { padding: 22, paddingTop: 60, paddingBottom: 40, gap: 20 },
-  kucukBaslik: { fontSize: 13, fontWeight: '800', letterSpacing: 2 },
-  baslik: { fontSize: 32, fontWeight: '800', marginTop: -12 },
-  aciklama: { fontSize: 15, lineHeight: 22, marginTop: -12 },
+  icerik: { padding: 20, paddingTop: 60, paddingBottom: 40, gap: 16, maxWidth: 620, width: '100%', alignSelf: 'center' },
+  geriSatiri: { alignItems: 'flex-start' },
+  aciklama: { fontSize: 15, lineHeight: 22 },
   kartBaslik: { fontSize: 18, fontWeight: '700' },
   etiket: { fontSize: 14, fontWeight: '600' },
   girdi: { minHeight: 48, borderWidth: 1, borderRadius: 13, paddingHorizontal: 13, fontSize: 16 },

@@ -1,46 +1,57 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { FlatList, KeyboardAvoidingView, Platform, StyleSheet, Text, TextInput, View } from 'react-native';
-import { useFocusEffect } from 'expo-router';
+import { FlatList, KeyboardAvoidingView, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { router, useFocusEffect } from 'expo-router';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useBaglanti } from '@/src/baglanti/BaglantiContext';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { hataYazisi } from '@/src/api/istemci';
-import { Tus } from '@/src/components/Ortak';
+import { Isaret, PitiSimge } from '@/src/components/Ortak';
 import { useTema } from '@/src/tema/useTema';
 import type { Tema } from '@/src/tema/renkler';
 import type { SohbetTuru } from '@/src/types/robot';
+
+const ornekSorular = ['Kendini tanıtır mısın?', 'PWM nedir?', 'İki zar at'];
 
 function Mesaj({ tur, tema }: { tur: SohbetTuru; tema: Tema }) {
   const saat = tur.zaman.includes('T') ? tur.zaman.slice(11, 16) : tur.zaman.slice(-8, -3);
   return (
     <View style={styles.tur}>
-      <View style={[styles.balon, styles.kullanici, { backgroundColor: tema.vurgu }]}>
-        <Text style={styles.kullaniciMetin}>{tur.duyulan}</Text>
-        <Text style={styles.saat}>{saat}</Text>
-      </View>
-      <View style={[styles.balon, { backgroundColor: tema.yuzey, borderColor: tema.kenar }]}>
-        <Text style={[styles.robotMetin, { color: tema.metin }]}>{tur.cevap}</Text>
-        <Text style={[styles.kucuk, { color: tema.ikincilMetin }]}>Pıtırcık · {tur.duygu}{tur.jest !== 'yok' ? ` · ${tur.jest}` : ''}</Text>
+      {tur.duyulan ? (
+        <View style={[styles.balon, styles.kullanici, { backgroundColor: tema.anaEylem }]}>
+          <Text selectable style={[styles.mesaj, { color: tema.eylemMetin }]}>{tur.duyulan}</Text>
+          {saat ? <Text style={[styles.saat, { color: tema.eylemMetin }]}>{saat}</Text> : null}
+        </View>
+      ) : null}
+      <View style={styles.robotSatiri}>
+        <PitiSimge boyut={29} />
+        <View style={styles.robotGovde}>
+          <Text style={[styles.mesajSahibi, { color: tema.ikincilMetin }]}>Pıtırcık</Text>
+          <View style={[styles.balon, styles.robotBalonu, { backgroundColor: tema.yuzey, borderColor: tema.kenar }]}>
+            <Text selectable style={[styles.mesaj, { color: tema.metin }]}>{tur.cevap}</Text>
+          </View>
+        </View>
       </View>
     </View>
   );
 }
 
 export default function SohbetEkrani() {
-  const { durum, sohbet, sorGonder, sohbetYenile, ornekMod } = useBaglanti();
+  const { durum, sohbet, sorGonder, sohbetYenile, ornekMod, baglanti } = useBaglanti();
   const [metin, setMetin] = useState('');
   const [gonderiliyor, setGonderiliyor] = useState(false);
   const [hata, setHata] = useState<string | null>(null);
   const [yenilemeHatasi, setYenilemeHatasi] = useState<string | null>(null);
   const liste = useRef<FlatList<SohbetTuru>>(null);
+  const girdi = useRef<React.ComponentRef<typeof TextInput>>(null);
   const insets = useSafeAreaInsets();
   const tema = useTema();
   const robot = durum?.robot;
   const kopru = durum?.kopru;
   const sohbetSurumu = durum?.sohbet_surum;
   const cevrimdisi = !ornekMod && !robot?.cevrimici;
-  const mesgul = !ornekMod && ['THINKING', 'TALKING'].includes(robot?.durum ?? '');
+  const mesgul = !ornekMod && ['LISTENING', 'THINKING', 'TALKING'].includes(robot?.durum ?? '');
   const gunlukDoldu = !ornekMod && Boolean(kopru && kopru.gunluk_istek >= kopru.gunluk_sinir);
+  const engelli = gonderiliyor || cevrimdisi || mesgul || gunlukDoldu;
 
   useFocusEffect(useCallback(() => {
     if (ornekMod || sohbetSurumu === undefined) return;
@@ -52,13 +63,14 @@ export default function SohbetEkrani() {
   }, [ornekMod, sohbetSurumu, sohbetYenile]));
 
   useEffect(() => {
+    if (sohbet.turlar.length === 0) return;
     const zaman = setTimeout(() => liste.current?.scrollToEnd({ animated: true }), 100);
     return () => clearTimeout(zaman);
   }, [sohbet.turlar.length]);
 
   async function gonder() {
     const soru = metin.trim();
-    if (!soru || gonderiliyor || cevrimdisi || mesgul || gunlukDoldu) return;
+    if (!soru || engelli) return;
     setGonderiliyor(true);
     setHata(null);
     setMetin('');
@@ -72,65 +84,104 @@ export default function SohbetEkrani() {
     }
   }
 
+  const altBaslik = ornekMod ? 'Örnek mod' : cevrimdisi ? 'Robot çevrimdışı'
+    : mesgul ? 'Robot meşgul' : 'Yanıtı robot seslendirir';
+  const ipucu = gunlukDoldu ? 'Günlük soru sınırı doldu' : cevrimdisi ? 'Robot çevrimdışı' : mesgul ? 'Pıtırcık meşgul…' : 'Bir soru yaz…';
+
   return (
-    <KeyboardAvoidingView style={[styles.ekran, { backgroundColor: tema.zemin, paddingTop: insets.top + 8, paddingBottom: insets.bottom }]} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-      <View style={styles.ust}>
-        <View>
-          <Text style={[styles.kucukBaslik, { color: tema.vurgu }]}>SOHBET</Text>
-          <Text style={[styles.baslik, { color: tema.metin }]}>Pıtırcık’la konuş</Text>
+    <KeyboardAvoidingView style={[styles.ekran, { backgroundColor: tema.zemin }]} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+      <View style={[styles.icerik, { paddingTop: insets.top + 10 }]}>
+        <View style={[styles.ust, { borderBottomColor: tema.kenar }]}>
+          <PitiSimge boyut={45} />
+          <View style={styles.ustYazi}>
+            <Text accessibilityRole="header" style={[styles.baslik, { color: tema.metin }]}>Sohbet</Text>
+            <Text style={[styles.altBaslik, { color: tema.ikincilMetin }]}>{altBaslik}</Text>
+          </View>
+          {kopru && !ornekMod ? (
+            <Text accessibilityLabel={kopru.gunluk_istek + ' / ' + kopru.gunluk_sinir + ' günlük soru'}
+              style={[styles.gunluk, { color: gunlukDoldu ? tema.hata : tema.ikincilMetin, backgroundColor: tema.yuzey2 }]}>
+              {kopru.gunluk_istek}/{kopru.gunluk_sinir}
+            </Text>
+          ) : null}
         </View>
-        <Text style={[styles.gunluk, { color: gunlukDoldu ? tema.hata : tema.ikincilMetin }]}>
-          {kopru ? `${kopru.gunluk_istek}/${kopru.gunluk_sinir}` : ''}
-        </Text>
-      </View>
-      <Text style={[styles.durum, { color: tema.ikincilMetin }]}>
-        {ornekMod ? 'Örnek sohbet modu' : cevrimdisi ? 'Pıtırcık çevrimdışı.' : mesgul ? 'Pıtırcık şu an meşgul…' : 'Sorun robotta sesli yanıtlanır.'}
-      </Text>
-      {hata ? <Text style={[styles.hata, { color: tema.hata }]}>{hata}</Text> : null}
-      {yenilemeHatasi && !ornekMod ? <Text style={[styles.hata, { color: tema.hata }]}>{yenilemeHatasi}</Text> : null}
-      <FlatList
-        ref={liste}
-        data={sohbet.turlar}
-        keyExtractor={(tur, n) => `${tur.zaman}-${n}`}
-        renderItem={({ item }) => <Mesaj tur={item} tema={tema} />}
-        contentContainerStyle={styles.liste}
-        ListEmptyComponent={<Text style={[styles.bos, { color: tema.ikincilMetin }]}>İlk sorunu yaz, Pıtırcık sesli cevaplasın.</Text>}
-      />
-      <View style={[styles.yazma, { backgroundColor: tema.yuzey, borderColor: tema.kenar }]}>
-        <TextInput
-          value={metin}
-          onChangeText={setMetin}
-          onSubmitEditing={gonder}
-          placeholder={gunlukDoldu ? 'Günlük soru sınırı doldu' : cevrimdisi ? 'Robot çevrimdışı' : mesgul ? 'Pıtırcık meşgul…' : 'Bir soru yaz…'}
-          placeholderTextColor={tema.ikincilMetin}
-          style={[styles.girdi, { color: tema.metin, borderColor: tema.kenar, backgroundColor: tema.zemin }]}
-          maxLength={200}
-          editable={!gonderiliyor && !cevrimdisi && !mesgul && !gunlukDoldu}
-          accessibilityLabel="Pıtırcık’a soru"
+
+        <FlatList
+          ref={liste}
+          data={sohbet.turlar}
+          keyExtractor={(tur, n) => tur.zaman + '-' + n}
+          renderItem={({ item }) => <Mesaj tur={item} tema={tema} />}
+          keyboardShouldPersistTaps="handled"
+          contentContainerStyle={[styles.liste, sohbet.turlar.length === 0 && styles.bosListe]}
+          ListEmptyComponent={(
+            <View style={styles.bos}>
+              <PitiSimge boyut={58} />
+              <Text style={[styles.bosBaslik, { color: tema.metin }]}>{cevrimdisi ? 'Pıtırcık’la eşleş' : 'İlk sorunu sor'}</Text>
+              {cevrimdisi ? (
+                <Pressable accessibilityRole="button" onPress={() => router.push('/baglanti')} style={styles.baglan}>
+                  <Text style={[styles.ornekMetin, { color: tema.vurgu }]}>{baglanti ? 'Bağlantıyı kontrol et' : 'Eşleştirmeyi aç'}</Text>
+                  <Isaret ad="ok" renk={tema.vurgu} boyut={15} />
+                </Pressable>
+              ) : (
+                <View style={styles.ornekler}>
+                  {ornekSorular.map((soru) => (
+                    <Pressable key={soru} accessibilityRole="button" disabled={engelli}
+                      onPress={() => { setMetin(soru); girdi.current?.focus(); }}
+                      style={[styles.ornek, { backgroundColor: tema.yuzey, borderColor: tema.kenar, opacity: engelli ? 0.6 : 1 }]}>
+                      <Text style={[styles.ornekMetin, { color: tema.metin }]}>{soru}</Text>
+                    </Pressable>
+                  ))}
+                </View>
+              )}
+            </View>
+          )}
         />
-        <Tus ad={gonderiliyor ? 'Gönderiliyor…' : 'Gönder'} tema={tema} onPress={gonder} disabled={gonderiliyor || cevrimdisi || mesgul || gunlukDoldu || !metin.trim()} />
+
+        {hata || yenilemeHatasi ? (
+          <Text accessibilityLiveRegion="polite" style={[styles.hata, { color: tema.hata }]}>{hata || yenilemeHatasi}</Text>
+        ) : null}
+        {gonderiliyor ? <Text accessibilityLiveRegion="polite" style={[styles.hata, { color: tema.ikincilMetin }]}>Robotun onayı bekleniyor…</Text> : null}
+        <View style={[styles.yazma, { backgroundColor: tema.yuzey, borderColor: tema.kenar }]}>
+          <TextInput ref={girdi} value={metin} onChangeText={setMetin} onSubmitEditing={gonder} returnKeyType="send"
+            placeholder={ipucu} placeholderTextColor={tema.ikincilMetin} style={[styles.girdi, { color: tema.metin }]}
+            maxLength={200} editable={!engelli} accessibilityLabel="Pıtırcık’a soru" />
+          <Pressable accessibilityRole="button" accessibilityLabel="Soruyu gönder" accessibilityState={{ disabled: engelli || !metin.trim() }}
+            disabled={engelli || !metin.trim()} onPress={gonder}
+            style={({ pressed }) => [styles.gonder, { backgroundColor: tema.anaEylem, opacity: engelli || !metin.trim() ? 0.45 : pressed ? 0.7 : 1 }]}>
+            <Isaret ad="gonder" renk={tema.eylemMetin} boyut={21} />
+          </Pressable>
+        </View>
       </View>
     </KeyboardAvoidingView>
   );
 }
 
 const styles = StyleSheet.create({
-  ekran: { flex: 1, padding: 18 },
-  ust: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  kucukBaslik: { fontSize: 13, fontWeight: '800', letterSpacing: 2 },
-  baslik: { fontSize: 28, fontWeight: '800', marginTop: 3 },
-  gunluk: { fontSize: 14, fontWeight: '600' },
-  durum: { fontSize: 14, marginTop: 8 },
-  hata: { fontSize: 14, marginTop: 8 },
-  liste: { gap: 18, paddingVertical: 20, flexGrow: 1 },
-  tur: { gap: 8 },
-  balon: { maxWidth: '88%', borderRadius: 18, padding: 13, borderWidth: 1, borderColor: 'transparent' },
-  kullanici: { alignSelf: 'flex-end', borderBottomRightRadius: 5 },
-  kullaniciMetin: { color: '#181818', fontSize: 16, lineHeight: 22 },
-  robotMetin: { fontSize: 16, lineHeight: 23 },
-  saat: { color: '#4A4A4A', fontSize: 11, alignSelf: 'flex-end', marginTop: 4 },
-  kucuk: { fontSize: 12, marginTop: 6 },
-  bos: { textAlign: 'center', marginTop: 80, fontSize: 16, lineHeight: 24 },
-  yazma: { borderRadius: 18, borderWidth: 1, padding: 10, gap: 9 },
-  girdi: { minHeight: 48, borderWidth: 1, borderRadius: 12, paddingHorizontal: 12, fontSize: 16 },
+  ekran: { flex: 1 },
+  icerik: { flex: 1, width: '100%', maxWidth: 620, alignSelf: 'center', paddingHorizontal: 20, paddingBottom: 12 },
+  ust: { flexDirection: 'row', alignItems: 'center', gap: 11, paddingBottom: 13, borderBottomWidth: 1 },
+  ustYazi: { flex: 1, gap: 2 },
+  baslik: { fontSize: 28, fontWeight: '800', letterSpacing: -1.1 },
+  altBaslik: { fontSize: 13, lineHeight: 18, fontWeight: '500' },
+  gunluk: { fontSize: 12, fontWeight: '700', paddingVertical: 7, paddingHorizontal: 10, borderRadius: 14, fontVariant: ['tabular-nums'] },
+  hata: { fontSize: 13, marginBottom: 8 },
+  liste: { gap: 17, paddingVertical: 16, flexGrow: 1 },
+  bosListe: { justifyContent: 'center' },
+  tur: { gap: 11 },
+  balon: { borderRadius: 19, paddingHorizontal: 14, paddingVertical: 10, borderWidth: 1, borderColor: 'transparent' },
+  kullanici: { maxWidth: '86%', alignSelf: 'flex-end', borderBottomRightRadius: 5 },
+  robotSatiri: { gap: 8, flexDirection: 'row', alignItems: 'flex-end', maxWidth: '90%' },
+  robotGovde: { flexShrink: 1, gap: 4 },
+  robotBalonu: { borderBottomLeftRadius: 5 },
+  mesaj: { fontSize: 15, lineHeight: 22 },
+  mesajSahibi: { fontSize: 11, fontWeight: '700', marginLeft: 4 },
+  saat: { fontSize: 10, alignSelf: 'flex-end', marginTop: 3, opacity: 0.72 },
+  bos: { alignItems: 'center', gap: 14, paddingVertical: 28, paddingHorizontal: 10 },
+  bosBaslik: { textAlign: 'center', fontSize: 24, lineHeight: 30, fontWeight: '800', letterSpacing: -0.8 },
+  ornekler: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: 7 },
+  ornek: { minHeight: 44, borderRadius: 20, borderWidth: 1, paddingHorizontal: 12, justifyContent: 'center' },
+  ornekMetin: { fontSize: 13, fontWeight: '700' },
+  baglan: { minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 5 },
+  yazma: { borderRadius: 21, borderWidth: 1, padding: 6, flexDirection: 'row', gap: 4, alignItems: 'center' },
+  girdi: { flex: 1, minHeight: 46, minWidth: 0, paddingHorizontal: 11, fontSize: 16 },
+  gonder: { width: 46, height: 46, borderRadius: 15, alignItems: 'center', justifyContent: 'center' },
 });
