@@ -39,6 +39,12 @@ export interface Robot {
   hareket?: boolean;
   alkis?: boolean;
   canli?: boolean;
+  gece?: boolean;
+  gece_kisik?: boolean;
+  kalici_alarm?: boolean;
+  uzak_melodi?: boolean;
+  ilk_yanit_ms?: number;
+  kopru_durum?: 'hazir' | 'wifi_yok' | 'kopru_yok' | 'cevrimdisi' | 'kimlik';
   uyku_sn?: number;
   cevrimdisi?: boolean;
   sayaclar?: Sayac[];
@@ -100,8 +106,28 @@ export interface Istatistik {
   gunluk_sinir: number;
   ortalama_ilk_ses_sn: number | null;
   ortalama_toplam_sn: number | null;
+  medyan_ilk_ses_sn?: number | null;
+  p90_ilk_ses_sn?: number | null;
+  ilk_ses_ornek?: number;
+  llm_kullanimi?: {
+    girdi: number; onbellek: number; cikti: number; cagri: number;
+    olculen_tur: number; fiyatlanan_tur: number; tahmini_usd: number | null;
+  };
   duygular: Record<string, number>;
   ruh_gecmisi: RuhNoktasi[];
+}
+
+export type AlarmDurumu = 'bekliyor' | 'gonderildi' | 'kuruldu' | 'caldi' | 'kacirildi'
+  | 'belirsiz' | 'iptal_bekliyor' | 'iptal';
+
+export interface Alarm {
+  id: number;
+  saat: string;
+  her_gun: boolean;
+  hedef: number;
+  durum: AlarmDurumu;
+  son_durum: AlarmDurumu | null;
+  son_hedef: number | null;
 }
 
 export type KomutVerisi = Record<string, unknown>;
@@ -138,6 +164,9 @@ export function durumYazisi(robot: Robot): string {
     case 'SLEEPY':
       return 'Pıtırcık uyukluyor…';
     default:
+      if (robot.kopru_durum === 'cevrimdisi') return 'Pıtırcık yerel modda.';
+      if (robot.kopru_durum === 'kopru_yok') return 'Pıtırcık köprü bağlantısını bekliyor.';
+      if (robot.kopru_durum === 'kimlik') return 'Robot ile köprü eşleştirmesini kontrol et.';
       return 'Pıtırcık yanında.';
   }
 }

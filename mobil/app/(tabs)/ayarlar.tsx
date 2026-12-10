@@ -48,7 +48,7 @@ export default function AyarlarEkrani() {
     setSesGirdi(null);
   }
 
-  function anahtar(ad: 'sohbet' | 'hmm' | 'yazi' | 'hareket' | 'alkis' | 'canli', deger: boolean) {
+  function anahtar(ad: 'sohbet' | 'hmm' | 'yazi' | 'hareket' | 'alkis' | 'canli' | 'gece', deger: boolean) {
     if (!ornekMod) islem(() => komutGonder(ad, { deger }), 'Ayar robotta doğrulandı.');
   }
 
@@ -62,6 +62,7 @@ export default function AyarlarEkrani() {
     ['Hareketler', 'hareket', robot?.hareket],
     ['Alkış tepkisi', 'alkis', robot?.alkis],
     ['Canlı yüz geçişleri', 'canli', robot?.canli],
+    [robot?.gece_kisik ? 'Gece modu (etkin)' : 'Gece modu', 'gece', robot?.gece],
   ] as const;
 
   return (
@@ -133,6 +134,22 @@ export default function AyarlarEkrani() {
         <Text style={[styles.kartBaslik, { color: tema.metin }]}>Bugünkü istatistik</Text>
         <Text style={[styles.metin, { color: tema.metin }]}>{istatistikSatir}</Text>
         <Text style={[styles.metin, { color: tema.ikincilMetin }]}>Günlük sınır: {kopru?.gunluk_sinir ?? istatistik?.gunluk_sinir ?? 300}</Text>
+        {istatistik?.medyan_ilk_ses_sn != null && istatistik.p90_ilk_ses_sn != null ? (
+          <Text style={[styles.kucuk, { color: tema.ikincilMetin }]}>
+            Köprü ilk sesi · medyan {istatistik.medyan_ilk_ses_sn} sn · p90 {istatistik.p90_ilk_ses_sn} sn ({istatistik.ilk_ses_ornek ?? 0})
+          </Text>
+        ) : null}
+        {robot?.cevrimici && robot.ilk_yanit_ms != null ? (
+          <Text style={[styles.kucuk, { color: tema.ikincilMetin }]}>Robotun son sesli yanıtı · {(robot.ilk_yanit_ms / 1000).toFixed(2)} sn</Text>
+        ) : null}
+        {istatistik?.llm_kullanimi && istatistik.llm_kullanimi.olculen_tur > 0 ? (
+          <Text style={[styles.kucuk, { color: tema.ikincilMetin }]}>
+            Model · {istatistik.llm_kullanimi.cagri} çağrı · {istatistik.llm_kullanimi.girdi} giriş · {istatistik.llm_kullanimi.onbellek} önbellek · {istatistik.llm_kullanimi.cikti} çıkış
+            {istatistik.llm_kullanimi.tahmini_usd != null
+              ? ' · Tahmini ' + istatistik.llm_kullanimi.tahmini_usd.toFixed(4) + ' USD (ölçülen metin çağrıları)'
+              : ''}
+          </Text>
+        ) : null}
         {istatistik?.ruh_gecmisi.length ? <RuhGrafigi noktalar={istatistik.ruh_gecmisi} renk={tema.vurgu} /> : null}
         {istatistik ? <Text style={[styles.kucuk, { color: tema.ikincilMetin }]}>Duygular: {Object.entries(istatistik.duygular).map(([ad, n]) => `${ad} ${n}`).join(' · ') || 'Henüz kayıt yok'}</Text> : null}
       </Kart>

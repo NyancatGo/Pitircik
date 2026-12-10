@@ -1,5 +1,6 @@
 import { adresiNormalizeEt } from './istasyon';
 import type {
+  Alarm,
   BaglantiBilgisi,
   DurumCevabi,
   Istatistik,
@@ -34,6 +35,9 @@ interface TeslimCevabi {
   teslim_id?: string;
 }
 
+export type TeslimDurumu = 'bekliyor' | 'uygulandi' | 'reddedildi' | 'zaman_asimi';
+type TeslimBildirimi = (durum: TeslimDurumu) => void;
+
 export class PitircikApi {
   readonly adres: string;
   private readonly anahtar: string;
@@ -48,11 +52,14 @@ export class PitircikApi {
     this.oturumSinyali = sinyal;
   }
 
-  private async teslimliIstek<T extends TeslimCevabi>(yol: string, govde: unknown, sinyal = this.oturumSinyali) {
+  private async teslimliIstek<T extends TeslimCevabi>(
+    yol: string, govde: unknown, sinyal = this.oturumSinyali, bildir?: TeslimBildirimi,
+  ) {
     const cevap = await this.istek<T>(yol, { method: 'POST', govde, deneme: 0, sinyal });
     const kimlik = cevap.teslim_id;
     if (kimlik === undefined) return cevap; // Eski köprü ve firmware.
     if (!/^[0-9a-f]{16}$/.test(kimlik)) throw new ApiHatasi('gecersiz', 'Köprü geçersiz komut kimliği döndürdü.');
+    bildir?.('bekliyor');
     const denetleyici = new AbortController();
     const iptal = () => denetleyici.abort();
     const zaman = setTimeout(iptal, 32_000);
@@ -65,8 +72,14 @@ export class PitircikApi {
             deneme: 0, sinyal: denetleyici.signal,
           });
           if (denetleyici.signal.aborted) break;
-          if (sonuc.durum === 'uygulandi') return cevap;
-          if (sonuc.durum === 'reddedildi') throw new ApiHatasi('gecersiz', 'Pıtırcık komutu uygulayamadı.');
+          if (sonuc.durum === 'uygulandi') {
+            bildir?.('uygulandi');
+            return cevap;
+          }
+          if (sonuc.durum === 'reddedildi') {
+            bildir?.('reddedildi');
+            throw new ApiHatasi('gecersiz', 'Pıtırcık komutu uygulayamadı.');
+          }
           if (sonuc.durum !== 'bekliyor') break;
         } catch (hata) {
           if (!(hata instanceof ApiHatasi) || !['baglanti', 'zaman_asimi', 'sunucu'].includes(hata.tur)) throw hata;
@@ -74,6 +87,7 @@ export class PitircikApi {
         }
         if (!denetleyici.signal.aborted) await new Promise((resolve) => setTimeout(resolve, 500));
       }
+      if (!sinyal?.aborted) bildir?.('zaman_asimi');
       throw new ApiHatasi('gecersiz', sinyal?.aborted
         ? 'Bağlantı değişti, komutun sonucu doğrulanamadı.'
         : 'Komut için Pıtırcık’tan onay alınamadı.');
@@ -168,12 +182,32 @@ export class PitircikApi {
     return this.teslimliIstek<TeslimCevabi & { nabiz_sira?: number }>('/uygulama/komut', { ...veri, ad }, sinyal);
   }
 
-  sayac(veri: KomutVerisi) {
-    return this.teslimliIstek<TeslimCevabi & { eylem?: unknown }>('/uygulama/sayac', veri);
+  sayac(veri: KomutVerisi, bildir?: TeslimBildirimi) {
+    return this.teslimliIstek<TeslimCevabi & { eylem?: unknown }>('/uygulama/sayac', veri, undefined, bildir);
   }
 
-  oyun(veri: KomutVerisi) {
-    return this.teslimliIstek<TeslimCevabi & { sonuc: Record<string, unknown> }>('/uygulama/oyun', veri);
+  oyun(veri: KomutVerisi, bildir?: TeslimBildirimi) {
+    return this.teslimliIstek<TeslimCevabi & { sonuc: Record<string, unknown> }>('/uygulama/oyun', veri, undefined, bildir);
+  }
+
+  melodi(ad: 'neseli' | 'dogum_gunu' | 'kucuk_yildiz' | 'ninni', bildir?: TeslimBildirimi) {
+    return this.teslimliIstek<TeslimCevabi>('/uygulama/melodi', { ad }, undefined, bildir);
+  }
+
+  alarmlar(sinyal = this.oturumSinyali) {
+    return this.istek<{ alarmlar: Alarm[] }>('/uygulama/alarmlar', { deneme: 0, sinyal });
+  }
+
+  alarmKur(saat: string, herGun: boolean) {
+    return this.istek<{ alarm: Alarm }>('/uygulama/alarmlar', {
+      method: 'POST', govde: { saat, her_gun: herGun }, deneme: 0, sinyal: this.oturumSinyali,
+    });
+  }
+
+  alarmIptal(id: number) {
+    return this.istek<{ alarm: Alarm }>('/uygulama/alarmlar/' + id, {
+      method: 'DELETE', deneme: 0, sinyal: this.oturumSinyali,
+    });
   }
 
   yapilacaklar(sinyal = this.oturumSinyali) {
