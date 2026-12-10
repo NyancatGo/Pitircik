@@ -3062,6 +3062,76 @@ def uygulama_uzun_istek_testleri():
             U._gecmis.clear()
 
 
+def realtime_tts_testleri():
+    import base64
+    from contextlib import asynccontextmanager
+    from tts_realtime import realtime_pcm_24k
+
+    print("\n== Realtime ses yedeği ==")
+    pcm = sine24k()
+    olaylar = [
+        SimpleNamespace(type="response.output_audio.delta", delta=base64.b64encode(pcm[:4]).decode()),
+        SimpleNamespace(type="response.output_audio.delta", delta=base64.b64encode(pcm[4:]).decode()),
+        SimpleNamespace(type="response.done", response=SimpleNamespace(status="completed")),
+    ]
+    giden = []
+
+    class Baglanti:
+        def __init__(self):
+            self.response = SimpleNamespace(create=self.create)
+            self.session = SimpleNamespace(update=self.update)
+
+        async def update(self, *, session):
+            giden.append(session)
+
+        async def create(self, *, response):
+            giden.append(response)
+
+        async def __aiter__(self):
+            for olay in olaylar:
+                yield olay
+
+    @asynccontextmanager
+    async def baglan(**secenek):
+        giden.append(secenek)
+        yield Baglanti()
+
+    @asynccontextmanager
+    async def async_istemci(**_):
+        yield SimpleNamespace(realtime=SimpleNamespace(connect=baglan))
+
+    client = SimpleNamespace(api_key="test", base_url=None, websocket_base_url=None, organization=None, project=None)
+    model = ayarlar.TTS_REALTIME_MODEL
+    with patch("openai.AsyncOpenAI", async_istemci):
+        sonuc = realtime_pcm_24k(client, model, "Merhaba.", "sage", 1.15, "Doğal Türkçe.", 1)
+        cikti = giden[1]["audio"]["output"]
+        kontrol("Realtime 24 kHz mono PCM parçalarını sırayla birleştirir",
+                sonuc == pcm and giden[0]["model"] == model and cikti == {
+                    "format": {"type": "audio/pcm", "rate": 24000}, "voice": "sage", "speed": 1.15,
+                } and giden[2]["tool_choice"] == "none" and giden[2]["conversation"] == "none")
+        olaylar[-1].response.status = "incomplete"
+        try:
+            realtime_pcm_24k(client, model, "Merhaba.", "sage", 1.15, "", 1)
+        except RuntimeError:
+            kontrol("kesik Realtime çıktısı kullanılmaz", True)
+        else:
+            kontrol("kesik Realtime çıktısı kullanılmaz", False)
+
+    sahte = SahteOpenAI()
+    with patch.object(ayarlar, "TTS_REALTIME_ONCELIKLI", False), \
+            patch.object(K, "_tts_realtime_istemcisi", None), \
+            patch.object(sahte.audio.speech, "create", side_effect=RuntimeError("model_not_found")) as speech, \
+            patch.object(K, "realtime_pcm_24k", return_value=pcm) as rt:
+        ilk = K._openai_tts_16k(sahte, "Birinci cümle.")
+        ikinci = K._openai_tts_16k(sahte, "İkinci cümle.")
+        kontrol("kapanan Speech modeli için aynı istemcide bir kez geçiş yapılır",
+                speech.call_count == 1 and rt.call_count == 2 and np.array_equal(ilk, ikinci)
+                and np.array_equal(ilk, K.resample_24k_to_16k(pcm)))
+        yeni = SahteOpenAI()
+        K._openai_tts_16k(yeni, "Başka istemci.")
+        kontrol("yeni istemci kendi varsayılan Speech yolunu kullanır", len(yeni.cagrilar) == 1)
+
+
 def sabit_ses_onbellek_testleri():
     print("\n== sabit robot sesleri ==")
     metin = K.asistan_araclari.POMODORO_METINLERI["mola"][0]
@@ -3217,6 +3287,7 @@ if __name__ == "__main__":
     uygulama_testleri()
     uygulama_teslim_testleri()
     uygulama_uzun_istek_testleri()
+    realtime_tts_testleri()
     sabit_ses_onbellek_testleri()
     gecen = sum(1 for _, ok in SONUCLAR if ok)
     print(f"\nSONUC: {gecen}/{len(SONUCLAR)} PASS")

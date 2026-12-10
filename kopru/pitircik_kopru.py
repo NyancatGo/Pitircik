@@ -34,6 +34,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import ayarlar  # noqa: E402
 import asistan_araclari  # noqa: E402
 import uygulama_api  # noqa: E402
+from tts_realtime import realtime_pcm_24k  # noqa: E402
 
 app = Flask(__name__)
 app.config["MAX_CONTENT_LENGTH"] = ayarlar.MAX_CONTENT_LENGTH
@@ -294,13 +295,16 @@ _TTS_SABIT_MAX_OGE = 24
 _TTS_SABIT_MAX_BAYT = 192_000
 _tts_sabit_kilit = threading.Lock()
 _tts_sabit_sesler = OrderedDict()
+_tts_realtime_istemcisi = None
 
 
-def _openai_tts_16k(client, cumle: str, ton_ipucu: str = "") -> np.ndarray:
-    """Tek cümle OpenAI TTS -> 16 kHz int16 (henüz işlenmemiş). Zaman aşımı/bağlantı hatasında bir kez daha dener.
-    ton_ipucu boşsa talimat değişmez; doluysa TTS_TALIMAT sonuna eklenir. Model, ses ve hız aynı kalır."""
-    talimat = _tts_talimat(ton_ipucu)
-    model, ses, hiz = ayarlar.TTS_MODEL, ayarlar.TTS_SES, ayarlar.TTS_HIZ
+def _tts_realtime_mi(client) -> bool:
+    with _tts_sabit_kilit:
+        return ayarlar.TTS_REALTIME_ONCELIKLI or (client is not None and _tts_realtime_istemcisi is client)
+
+
+def _tts_model_16k(client, model: str, cumle: str, talimat: str) -> np.ndarray:
+    ses, hiz = ayarlar.TTS_SES, ayarlar.TTS_HIZ
     anahtar = (id(client), model, ses, hiz, talimat, cumle) if cumle in _TTS_SABIT_METINLER else None
     if anahtar is not None:
         with _tts_sabit_kilit:
@@ -310,11 +314,14 @@ def _openai_tts_16k(client, cumle: str, ton_ipucu: str = "") -> np.ndarray:
                 return kayit[1].copy()
     for deneme in range(2):
         try:
-            r = client.audio.speech.create(
-                model=model, voice=ses, input=cumle,
-                instructions=talimat, speed=hiz, response_format="pcm",
-                timeout=ayarlar.TTS_ZAMAN_ASIMI)
-            ham = r.content if hasattr(r, "content") else r.read()
+            if model == ayarlar.TTS_REALTIME_MODEL:
+                ham = realtime_pcm_24k(client, model, cumle, ses, hiz, talimat, ayarlar.TTS_ZAMAN_ASIMI)
+            else:
+                r = client.audio.speech.create(
+                    model=model, voice=ses, input=cumle,
+                    instructions=talimat, speed=hiz, response_format="pcm",
+                    timeout=ayarlar.TTS_ZAMAN_ASIMI)
+                ham = r.content if hasattr(r, "content") else r.read()
             pcm = resample_24k_to_16k(ham)
             if anahtar is not None and 0 < pcm.nbytes <= _TTS_SABIT_MAX_BAYT:
                 with _tts_sabit_kilit:
@@ -329,6 +336,22 @@ def _openai_tts_16k(client, cumle: str, ton_ipucu: str = "") -> np.ndarray:
                 log(f"  [TTS] {type(e).__name__} -> bir kez daha deneniyor")
                 continue
             raise
+
+
+def _openai_tts_16k(client, cumle: str, ton_ipucu: str = "") -> np.ndarray:
+    """Geçerli OpenAI ses yoluyla tek cümleyi 16 kHz mono PCM olarak hazırla."""
+    global _tts_realtime_istemcisi
+    talimat = _tts_talimat(ton_ipucu)
+    if not _tts_realtime_mi(client):
+        try:
+            return _tts_model_16k(client, ayarlar.TTS_MODEL, cumle, talimat)
+        except Exception as e:
+            if not _model_yok(e):
+                raise
+            with _tts_sabit_kilit:
+                _tts_realtime_istemcisi = client
+            log("  [TTS] Speech modeli kullanılamıyor, Realtime ses yolu seçildi")
+    return _tts_model_16k(client, ayarlar.TTS_REALTIME_MODEL, cumle, talimat)
 
 
 def _ilk_basarili(gorevler):
@@ -385,7 +408,7 @@ def tts_cumleleri(cumleler: list, client, bosluk_ms: int = ayarlar.TTS_CUMLE_ARA
             isler.append(ex.submit(_openai_tts_16k, client, cumle, ipucu))
         for i, (cumle, gorev, bas) in enumerate(zip(cumleler, isler, baslar)):
             adaylar = [gorev]
-            if ayarlar.TTS_YEDEK_ISTEK and not gorev.done():
+            if ayarlar.TTS_YEDEK_ISTEK and not gorev.done() and not _tts_realtime_mi(client):
                 esik = ayarlar.TTS_YEDEK_TABAN_SN + ayarlar.TTS_YEDEK_KARAKTER_SN * len(cumle)
                 kalan = esik - (time.time() - bas)
                 if kalan > 0:
