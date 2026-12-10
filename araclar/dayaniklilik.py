@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """
-T15 dayanıklılık aracı (30 dk): köprüdeki /uygulama/sor ve /uygulama/durum uçlarıyla robotu sınar.
+T15 dayanıklılık aracı (30 dk): soru yanıtlarını, robot durumunu ve ara komutların teslimini sınar.
 
   python araclar/dayaniklilik.py --deneme     : kuru çalışma (1 soru, 30 sn)
   python araclar/dayaniklilik.py              : gerçek koşu (30 dk, 2 dk'da bir soru; ~15-20 sent)
@@ -11,6 +11,7 @@ Yalnızca standart kütüphane kullanır.
 import argparse
 import csv
 import json
+import re
 import sys
 import time
 import urllib.error
@@ -54,6 +55,8 @@ HEAP_DUSUS_ESIK = 20_000
 CEVRIMICI_ESIK = 0.90
 ERISIM_SESSIZ_ESIK_SN = 35.0
 SESSIZLIK_TAVAN_SN = 60.0
+TESLIM_TAVAN_SN = 35.0  # Köprünün 30 saniyelik komut ömrü ve yoklama payı.
+TESLIM_BITIS_DURUMLARI = {"uygulandi", "reddedildi", "baglanti_degisti", "zaman_asimi"}
 
 
 # --------------------------------------------------------------------------
@@ -233,6 +236,16 @@ class Istemci:
     def komut(self, govde):
         return self._istek("/uygulama/komut", govde)
 
+    def teslim_durumu(self, kimlik):
+        kod, cevap = self._istek(f"/uygulama/teslim/{kimlik}", zaman_asimi=1.0)
+        if kod == 200 and isinstance(cevap, dict):
+            durum = cevap.get("durum")
+            if isinstance(durum, str) and durum in TESLIM_BITIS_DURUMLARI:
+                return durum
+        if kod in (401, 403, 404):
+            return f"onay_http_{kod}"
+        return None
+
 
 def durum_satiri(kod, d):
     """/uygulama/durum cevabından CSV örneği."""
@@ -277,11 +290,13 @@ def kos(a):
     hedef_soru = a.soru_sayisi
     ornekler, gonderilen = [], 0
     kabul_edilen_sorular = []
-    ara_plan = (list(ARA_KOMUTLAR) if (a.sure_dk >= 5.0 and not a.deneme) else [])
-    ara_giden, ara_ok, son_soru_gecen = set(), 0, -1.0
+    ara_plan = [adim for adim in ARA_KOMUTLAR if adim[0] <= hedef_soru] if a.sure_dk >= 5.0 and not a.deneme else []
+    ara_giden, ara_bekleyen, ara_sonuclar = set(), {}, Counter()
+    son_soru_gecen = -1.0
     t0 = time.monotonic()
     sonraki_ornek = 0.0
     sonraki_soru = 2.0
+    sonraki_teslim = 0.0
     print(f"T15 basladi: sure {a.sure_dk:g} dk, {hedef_soru} soru, ornek {a.ornek_aralik_sn:g} sn. CSV: {csv_yol.name}", flush=True)
     with open(csv_yol, "w", newline="", encoding="utf-8") as f:
         yazar = csv.DictWriter(f, fieldnames=CSV_ALANLAR)
@@ -325,23 +340,52 @@ def kos(a):
                     kabul_edilen_sorular.append(soru)
                 yaz("soru_gonderildi" if sonuc_kod == 200 else f"soru_hata_{sonuc_kod}", gonderilen)
                 print(f"  [{gecen / 60:5.1f} dk] soru {gonderilen}/{hedef_soru}: HTTP {sonuc_kod}", flush=True)
+            if ara_bekleyen and gecen >= sonraki_teslim:
+                sonraki_teslim = gecen + 2.0
+                for kimlik, (sno, bitis) in list(ara_bekleyen.items()):
+                    sonuc = ist.teslim_durumu(kimlik)
+                    if sonuc is None and time.monotonic() >= bitis:
+                        sonuc = "onay_alinamadi"
+                    if sonuc:
+                        del ara_bekleyen[kimlik]
+                        ara_sonuclar[sonuc] += 1
+                        yaz(f"ara_komut_{sonuc}", sno)
             for idx, (sno, gecikme, govde) in enumerate(ara_plan):
                 etkin_gecikme = min(gecikme, a.soru_aralik_sn * 0.55)
                 if idx not in ara_giden and gonderilen == sno and son_soru_gecen >= 0 and (gecen - son_soru_gecen) >= etkin_gecikme:
                     ara_giden.add(idx)
-                    kkod, _ = ist.komut(govde)
-                    if kkod == 200:
-                        ara_ok += 1
-                    yaz(f"ara_komut_{kkod}", gonderilen)
-                    print(f"  [{gecen / 60:5.1f} dk] ara komut ({govde.get('ad')}): HTTP {kkod}", flush=True)
+                    kkod, cevap = ist.komut(govde)
+                    kimlik = cevap.get("teslim_id") if isinstance(cevap, dict) else None
+                    if kkod != 200 or not isinstance(cevap, dict) or cevap.get("ok") is not True:
+                        sonuc = f"istek_http_{kkod}"
+                    elif isinstance(kimlik, str) and re.fullmatch(r"[0-9a-f]{16}", kimlik):
+                        ara_bekleyen[kimlik] = (sno, time.monotonic() + TESLIM_TAVAN_SN)
+                        sonuc = "bekliyor"
+                    else:
+                        sonuc = "eski_protokol" if "teslim_id" not in cevap else "gecersiz_onay_kimligi"
+                    if sonuc != "bekliyor":
+                        ara_sonuclar[sonuc] += 1
+                    yaz(f"ara_komut_{sonuc}", sno)
+                    print(f"  [{gecen / 60:5.1f} dk] ara komut ({govde['ad']}): {sonuc}", flush=True)
             time.sleep(0.5)
             # Son soru gittiyse ve süre uzunsa cevap bekleme payı (en fazla 30 sn) süre içinde zaten örneklenir.
+        for sno, _ in ara_bekleyen.values():
+            ara_sonuclar["onay_alinamadi"] += 1
+            yaz("ara_komut_onay_alinamadi", sno)
+        for idx, (sno, _, _) in enumerate(ara_plan):
+            if idx not in ara_giden:
+                ara_sonuclar["gonderilmedi"] += 1
+                yaz("ara_komut_gonderilmedi", sno)
         yaz("test_bitti")
 
     bitis_gun = datetime.now().date()
     yeni = test_kayitlarini_sec(jsonl_yeni_kayitlar(kayit, bas_gun, bitis_gun, bas_satirlar), kabul_edilen_sorular)
     ozet = ozet_hesapla(ornekler, gonderilen, yeni)
-    gecti, nedenler = t15_karar(ozet, hedef_soru)
+    _, nedenler = t15_karar(ozet, hedef_soru)
+    for durum, sayi in ara_sonuclar.items():
+        if durum not in ("uygulandi", "eski_protokol"):
+            nedenler.append(f"ara komut {durum}: {sayi}")
+    gecti = not nedenler
 
     print("\n--- T15 OZET ---", flush=True)
     print(f"Yeniden baslama : {ozet['yeniden_baslama']}", flush=True)
@@ -352,7 +396,9 @@ def kos(a):
     print(f"Koprunun cevrimici bayragi : %{ozet['cevrimici_oran'] * 100:.0f}", flush=True)
     print(f"Soru            : gonderilen {ozet['gonderilen']}, cevaplanan {ozet['cevaplanan']}, anons (/soyle) {ozet.get('anons_sayisi', 0)}", flush=True)
     if ara_plan:
-        print(f"Ara komut (/komut): {ara_ok}/{len(ara_plan)} HTTP 200", flush=True)
+        print(f"Ara komut robot onayi: {ara_sonuclar['uygulandi']}/{len(ara_plan)}", flush=True)
+        if ara_sonuclar["eski_protokol"]:
+            print(f"Eski protokol, uygulama onayi yok: {ara_sonuclar['eski_protokol']}", flush=True)
     print(f"Ilk ses (sn)    : ort {ozet['ilk_ses_ort']}, min {ozet['ilk_ses_min']}, max {ozet['ilk_ses_max']}", flush=True)
     soru_kayitlari = [k for k in yeni if k.get("cevap") and not ("duyulan" in k and k.get("duyulan") == "")]
     if soru_kayitlari:
