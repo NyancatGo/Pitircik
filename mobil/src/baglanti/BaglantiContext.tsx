@@ -52,6 +52,7 @@ export function BaglantiSaglayici({ children }: { children: React.ReactNode }) {
   const canli = useRef(true);
   const durumRef = useRef<DurumCevabi | null>(null);
   const yuzRef = useRef<YuzDilim | null>(null);
+  const nabizHataSayisi = useRef(0);
   const nabizSinyali = useRef<AbortSignal | null>(null);
   const sonNabizMs = useRef(0);
   const kuyruk = useRef(Promise.resolve());
@@ -61,13 +62,17 @@ export function BaglantiSaglayici({ children }: { children: React.ReactNode }) {
   const baglantiNesli = useRef(0);
   const baglantiYazmaKuyrugu = useRef(Promise.resolve());
 
+  // Oturum yalnız bağlantı ya da örnek mod değişince yenilenir. Uygulama bir an arka plana gidince
+  // (bildirim çekmesi, ekran kilidi) uçuştaki soru ve komutlar iptal edilmez; yalnız nabız durur.
+  // Eskiden burada iptal edilen soru yazma kutusuna geri konuyor, tekrar gönderilince robot iki kez cevap veriyordu.
   useEffect(() => {
     const denetleyici = new AbortController();
     oturum.current = denetleyici;
     sonNabizMs.current = 0;
+    nabizHataSayisi.current = 0;
     api?.oturumSinyaliniAyarla(denetleyici.signal);
     return () => denetleyici.abort();
-  }, [api, ornekMod, uygulamaAktif]);
+  }, [api, ornekMod]);
 
   useEffect(() => {
     durumRef.current = durum;
@@ -83,7 +88,7 @@ export function BaglantiSaglayici({ children }: { children: React.ReactNode }) {
     nabizSinyali.current = sinyal;
     try {
       const sonuc = await nabizAdimi(
-        { durum: durumRef.current, yuz: yuzRef.current },
+        { durum: durumRef.current, yuz: yuzRef.current, hataSayisi: nabizHataSayisi.current },
         {
           eslestirilmis: api !== null,
           onPlan: uygulamaAktif && AppState.currentState === 'active',
@@ -92,6 +97,7 @@ export function BaglantiSaglayici({ children }: { children: React.ReactNode }) {
         () => api.durum(sinyal),
       );
       if (!sonuc.istendi || !canli.current || sinyal.aborted || nesil !== durumNesli.current) return;
+      nabizHataSayisi.current = sonuc.hataSayisi ?? 0;
       setDurum(sonuc.durum);
       setYuz(sonuc.yuz);
       setHata(sonuc.hata);
@@ -124,6 +130,8 @@ export function BaglantiSaglayici({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     if (!nabizIstegiAcik({ eslestirilmis: api !== null, onPlan: uygulamaAktif, ornekMod })) return;
+    // Ön plana dönüşte ilk nabız beklemeden gitsin.
+    sonNabizMs.current = 0;
     const zaman = setInterval(() => { void yenile(); }, NABIZ_ARALIK_MS);
     const ilkIstek = setTimeout(() => { void yenile(); }, 0);
     return () => {
