@@ -1,7 +1,8 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useState } from 'react';
 import { Alert, ScrollView, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
 import Slider from '@react-native-community/slider';
-import { router } from 'expo-router';
+import Constants from 'expo-constants';
+import { router, useFocusEffect } from 'expo-router';
 
 import { useBaglanti } from '@/src/baglanti/BaglantiContext';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -23,10 +24,11 @@ export default function AyarlarEkrani() {
   const insets = useSafeAreaInsets();
   const tema = useTema();
 
-  useEffect(() => {
+  // Sekme açık kaldığı için her gelişte tazele: sesle sorulan sorular da sayılsın.
+  useFocusEffect(useCallback(() => {
     const zaman = setTimeout(() => istatistikYenile().catch((e) => setHata(hataYazisi(e))), 0);
     return () => clearTimeout(zaman);
-  }, [istatistikYenile]);
+  }, [istatistikYenile]));
 
   async function islem(fn: () => Promise<void>, mesaj: string) {
     setCalisiyor(true);
@@ -155,6 +157,9 @@ export default function AyarlarEkrani() {
         {istatistik ? <Text style={[styles.kucuk, { color: tema.ikincilMetin }]}>Duygular: {Object.entries(istatistik.duygular).map(([ad, n]) => `${ad} ${n}`).join(' · ') || 'Henüz kayıt yok'}</Text> : null}
       </Kart>
 
+      <Text style={[styles.kucuk, styles.surum, { color: tema.ikincilMetin }]}>
+        Uygulama sürümü {Constants.expoConfig?.version ?? '?'}
+      </Text>
     </ScrollView>
   );
 }
@@ -171,6 +176,7 @@ function RuhGrafigi({ noktalar, renk }: { noktalar: { sn: number; m: number; e: 
 }
 
 const styles = StyleSheet.create({
+  surum: { textAlign: 'center', marginTop: 4 },
   ekran: { flex: 1 },
   icerik: { padding: 20, paddingTop: 56, paddingBottom: 40, gap: 16, maxWidth: 620, width: '100%', alignSelf: 'center' },
   hata: { fontSize: 14, lineHeight: 20 },
