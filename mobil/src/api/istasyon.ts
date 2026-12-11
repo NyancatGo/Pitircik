@@ -12,19 +12,30 @@ export function adresiNormalizeEt(girdi: string): string {
   throw new Error('Köprü adresi geçersiz.');
 }
 
+function sorguDegeri(sorgu: string, ad: string): string {
+  for (const parca of sorgu.split('&')) {
+    const esit = parca.indexOf('=');
+    const anahtar = esit < 0 ? parca : parca.slice(0, esit);
+    if (anahtar !== ad) continue;
+    try {
+      return decodeURIComponent((esit < 0 ? '' : parca.slice(esit + 1)).replace(/\+/g, ' '));
+    } catch {
+      return '';
+    }
+  }
+  return '';
+}
+
+/**
+ * pitircik://eslestir?adres=...&anahtar=... biçimindeki QR'ı çözer.
+ * URL nesnesine güvenmeden düz metinle ayrıştırılır; telefondaki URL uygulaması
+ * özel şemalarda (pitircik://) hostname ve pathname'i farklı verebiliyor.
+ */
 export function eslestirmeCoz(veri: string): { adres: string; anahtar: string } {
-  let url: URL;
-  try {
-    url = new URL(veri.trim());
-  } catch {
-    throw new Error('QR kod Pıtırcık eşleştirmesi değil.');
-  }
-  if (url.protocol !== 'pitircik:' || url.hostname !== 'eslestir'
-    || (url.pathname !== '' && url.pathname !== '/') || url.username || url.password || url.hash) {
-    throw new Error('QR kod Pıtırcık eşleştirmesi değil.');
-  }
-  const adres = url.searchParams.get('adres') ?? '';
-  const anahtar = url.searchParams.get('anahtar') ?? '';
+  const eslesme = /^pitircik:\/\/eslestir\/?\?([^#\s]*)$/i.exec(veri.trim());
+  if (!eslesme) throw new Error('QR kod Pıtırcık eşleştirmesi değil.');
+  const adres = sorguDegeri(eslesme[1], 'adres');
+  const anahtar = sorguDegeri(eslesme[1], 'anahtar');
   if (!adres || !/^[A-Za-z0-9_-]{20,128}$/.test(anahtar)) {
     throw new Error('Eşleştirme bilgileri eksik veya geçersiz.');
   }
