@@ -3495,7 +3495,8 @@ def isinma_testi():
 class _AkisIstemci:
     """Akış (stream=True) destekleyen sahte OpenAI. parcalar: içerik parçaları; araclar: tool_call delta listesi."""
 
-    def __init__(self, parcalar=(), araclar=(), hata=None, tip_hatasi=False, tam=None):
+    def __init__(self, parcalar=(), araclar=(), hata=None, tip_hatasi=False, tam=None, kes=None):
+        self.kes = kes
         self.parcalar, self.araclar = list(parcalar), list(araclar)
         self.hata, self.tip_hatasi, self.tam = hata, tip_hatasi, tam
         self.kwlar = []
@@ -3522,7 +3523,9 @@ class _AkisIstemci:
                 for tc in istemci.araclar:
                     yield SimpleNamespace(choices=[SimpleNamespace(delta=SimpleNamespace(content=None, tool_calls=[tc]))],
                                           usage=None)
-                for c in istemci.parcalar:
+                for i, c in enumerate(istemci.parcalar):
+                    if istemci.kes is not None and i == istemci.kes:
+                        raise ConnectionError("akis koptu")
                     yield SimpleNamespace(choices=[SimpleNamespace(delta=SimpleNamespace(content=c, tool_calls=None))],
                                           usage=None)
                 yield SimpleNamespace(choices=[], usage=SimpleNamespace(prompt_tokens=100, completion_tokens=20))
@@ -3644,6 +3647,22 @@ def akis_testi():
                 and len(istemci.kwlar) == 1 and "stream" not in istemci.kwlar[0])
         K._akis_reddeden_modeller.clear()
 
+        istemci = _AkisIstemci(_harf_harf(metin, 4), kes=5)
+        with patch.object(ayarlar, "LLM_AKIS", True), patch.object(ayarlar, "LLM_AKIS_KOPMA_YEDEK_SN", 8.0):
+            veri, _, _, _ = K.llm_cagri(istemci, "soru", 50, 50, None, arac_kullan=False,
+                                        ilk_cumle_cb=lambda *a: None)
+        kontrol("akış yarıda koparsa normal çağrıyla tamamlanır",
+                veri == tam and [bool(k.get("stream")) for k in istemci.kwlar] == [True, False]
+                and istemci.kapandi, [bool(k.get("stream")) for k in istemci.kwlar])
+        istemci = _AkisIstemci(_harf_harf(metin, 4), kes=5)
+        try:
+            with patch.object(ayarlar, "LLM_AKIS", True), patch.object(ayarlar, "LLM_AKIS_KOPMA_YEDEK_SN", 0.0):
+                K.llm_cagri(istemci, "soru", 50, 50, None, arac_kullan=False, ilk_cumle_cb=lambda *a: None)
+            gec_hata = False
+        except ConnectionError:
+            gec_hata = True
+        kontrol("geç kopan akış tekrar denenmez, hata yukarı çıkar", gec_hata and len(istemci.kwlar) == 1)
+
         arac_parcalari = [
             SimpleNamespace(index=0, id="call_1", function=SimpleNamespace(name="zar_at", arguments='{"ad')),
             SimpleNamespace(index=0, id=None, function=SimpleNamespace(name=None, arguments='et": 2}')),
@@ -3707,6 +3726,10 @@ def cumle_arasi_bosluk_testi():
     kisa = _ms(K.postprocess_pcm16k(ornek, bas_pad_ms=40, son_pad_ms=40))
     kontrol("varsayılan iki uçta 120 ms", abs(varsayilan - (500 + 2 * ayarlar.SILENCE_PAD_MS)) <= 20, varsayilan)
     kontrol("iç uçlar 40 ms", abs(kisa - 580) <= 20, kisa)
+    kesik = np.concatenate([sessiz, ton, (np.ones(int(sr * 0.3)) * 300).astype(np.int16)])
+    uc = np.frombuffer(K.postprocess_pcm16k(kesik, bas_pad_ms=40, son_pad_ms=40), "<i2")
+    kontrol("kısa uçlar yumuşak biter (tık yok)", abs(int(uc[0])) < 200 and abs(int(uc[-1])) < 200,
+            (int(uc[0]), int(uc[-1])))
 
     def _sahte_tts(_c, cumle, ton_ipucu=""):
         return ornek
