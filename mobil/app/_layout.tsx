@@ -4,20 +4,27 @@ import { useEffect } from 'react';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 
-import { BaglantiSaglayici } from '@/src/baglanti/BaglantiContext';
+import { BaglantiSaglayici, useBaglanti } from '@/src/baglanti/BaglantiContext';
 import { useTema } from '@/src/tema/useTema';
 import 'react-native-reanimated';
 export { ErrorBoundary } from 'expo-router';
 
 SplashScreen.preventAutoHideAsync();
 
+// Kayıtlı eşleşme okunup ilk durum gelene kadar (en fazla 1,5 sn) açılış ekranı kalır;
+// ana ekranda "Eşleştirme bekleniyor" / "Robot çevrimdışı" bir an yanıp sönmez.
+function AcilisEkrani() {
+  const { acilisHazir } = useBaglanti();
+  useEffect(() => {
+    if (acilisHazir) void SplashScreen.hideAsync().catch(() => undefined);
+  }, [acilisHazir]);
+  return null;
+}
+
 export default function RootLayout() {
   const koyu = useColorScheme() !== 'light';
   const tema = useTema();
   const gezinmeTemasi = koyu ? DarkTheme : DefaultTheme;
-  useEffect(() => {
-    SplashScreen.hideAsync();
-  }, []);
 
   return (
     <ThemeProvider value={{ ...gezinmeTemasi, colors: {
@@ -26,6 +33,7 @@ export default function RootLayout() {
     } }}>
       <StatusBar style={koyu ? 'light' : 'dark'} />
       <BaglantiSaglayici>
+        <AcilisEkrani />
         <Stack screenOptions={{ headerShown: false }}>
           <Stack.Screen name="(tabs)" />
           <Stack.Screen name="baglanti" />

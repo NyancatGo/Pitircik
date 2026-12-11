@@ -30,7 +30,12 @@ interface BaglantiDeger {
   yapilacakSil: (no: number) => Promise<void>;
   istatistik: Istatistik | null;
   istatistikYenile: () => Promise<void>;
+  /** Kayıtlı eşleşme okundu ve (eşleşme varsa) ilk durum geldi ya da süre doldu: açılış ekranı kapanabilir. */
+  acilisHazir: boolean;
 }
+
+// Açılış ekranı ilk durumu en fazla bu kadar bekler; köprü yoksa uygulama yine açılır.
+const ACILIS_BEKLEME_MS = 1500;
 
 const BaglantiContext = createContext<BaglantiDeger | null>(null);
 const BOS_SOHBET: SohbetCevabi = { sohbet_surum: 0, turlar: [] };
@@ -49,6 +54,8 @@ export function BaglantiSaglayici({ children }: { children: React.ReactNode }) {
   const [istatistik, setIstatistik] = useState<Istatistik | null>(null);
   const [bekleyenAyar, setBekleyenAyar] = useState<AyarDegisikligi | null>(null);
   const [uygulamaAktif, setUygulamaAktif] = useState(AppState.currentState === 'active');
+  const [kayitOkundu, setKayitOkundu] = useState(false);
+  const [acilisSuresiDoldu, setAcilisSuresiDoldu] = useState(false);
   const canli = useRef(true);
   const durumRef = useRef<DurumCevabi | null>(null);
   const yuzRef = useRef<YuzDilim | null>(null);
@@ -122,9 +129,14 @@ export function BaglantiSaglayici({ children }: { children: React.ReactNode }) {
       })
       .catch(() => {
         if (canli.current && nesil === baglantiNesli.current) setHata('Kayıtlı bağlantı okunamadı.');
+      })
+      .finally(() => {
+        if (canli.current) setKayitOkundu(true);
       });
+    const sure = setTimeout(() => setAcilisSuresiDoldu(true), ACILIS_BEKLEME_MS);
     return () => {
       canli.current = false;
+      clearTimeout(sure);
     };
   }, []);
 
@@ -273,6 +285,9 @@ export function BaglantiSaglayici({ children }: { children: React.ReactNode }) {
     if (!sinyal.aborted) await yapilacakYenile();
   }, [api, ornekMod, yapilacakYenile]);
 
+  // Açılış ekranı "eşleştirme bekleniyor" / "çevrimdışı" yazısı bir an görünmesin diye ilk durumu bekler.
+  const acilisHazir = acilisSuresiDoldu || (kayitOkundu && (!baglanti || durum !== null || hata !== null));
+
   const deger = useMemo<BaglantiDeger>(() => ({
     api,
     durum: ornekMod ? ornekDurum(ornekAdim) : durum && bekleyenAyar
@@ -298,7 +313,8 @@ export function BaglantiSaglayici({ children }: { children: React.ReactNode }) {
     yapilacakSil,
     istatistik: ornekMod ? ORNEK_ISTATISTIK : istatistik,
     istatistikYenile,
-  }), [api, baglanti, baglantiyiKes, bekleyenAyar, durum, eslestir, hata, istatistik, istatistikYenile, komutGonder, ornekAdim, ornekMod, ornekSohbet, ornekYapilacaklar, sohbet, sohbetYenile, sorGonder, soyleGonder, yapilacakEkle, yapilacakSil, yapilacakYenile, yapilacaklar, yenile, yuz]);
+    acilisHazir,
+  }), [acilisHazir, api, baglanti, baglantiyiKes, bekleyenAyar, durum, eslestir, hata, istatistik, istatistikYenile, komutGonder, ornekAdim, ornekMod, ornekSohbet, ornekYapilacaklar, sohbet, sohbetYenile, sorGonder, soyleGonder, yapilacakEkle, yapilacakSil, yapilacakYenile, yapilacaklar, yenile, yuz]);
 
   return <BaglantiContext.Provider value={deger}>{children}</BaglantiContext.Provider>;
 }
