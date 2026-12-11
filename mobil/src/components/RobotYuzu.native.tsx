@@ -1,6 +1,7 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { AppState, StyleSheet, Text, View } from 'react-native';
 import Animated, {
+  cancelAnimation,
   Easing,
   useAnimatedStyle,
   useSharedValue,
@@ -30,9 +31,26 @@ export default function RobotYuzu({ durum, cevrimici, koyu, mutluluk, enerji }: 
   const agiz = useSharedValue(0);
   const sallanma = useSharedValue(0.5);
   const tema = koyu ? renkler.koyu : renkler.acik;
+  // Uygulama arka plandan dönünce animasyonlar yeniden başlasın diye ön plan bilgisi efektin bağımlılığında.
+  const [onPlan, setOnPlan] = useState(AppState.currentState === 'active');
 
   useEffect(() => {
-    if (AppState.currentState !== 'active') return;
+    const abone = AppState.addEventListener('change', (yeni) => setOnPlan(yeni === 'active'));
+    return () => abone.remove();
+  }, []);
+
+  useEffect(() => {
+    if (!onPlan) {
+      cancelAnimation(kirpma);
+      cancelAnimation(bakma);
+      cancelAnimation(agiz);
+      cancelAnimation(sallanma);
+      kirpma.value = 1;
+      bakma.value = 0;
+      agiz.value = 0;
+      sallanma.value = 0.5;
+      return;
+    }
     kirpma.value = withRepeat(
       withSequence(
         withTiming(1, { duration: 2400 }),
@@ -54,16 +72,7 @@ export default function RobotYuzu({ durum, cevrimici, koyu, mutluluk, enerji }: 
     sallanma.value = model.stil === 'dizzy'
       ? withRepeat(withTiming(1, { duration: 180 }), -1, true)
       : withTiming(0.5, { duration: 160 });
-    const abone = AppState.addEventListener('change', (yeni) => {
-      if (yeni !== 'active') {
-        kirpma.value = 1;
-        bakma.value = 0;
-        agiz.value = 0;
-        sallanma.value = 0.5;
-      }
-    });
-    return () => abone.remove();
-  }, [agiz, bakma, kirpma, model.konusuyor, model.stil, sallanma]);
+  }, [agiz, bakma, kirpma, model.konusuyor, model.stil, onPlan, sallanma]);
 
   const kapakStili = useAnimatedStyle(() => ({ transform: [{ scaleY: kirpma.value }] }));
   const bakisStili = useAnimatedStyle(() => ({
