@@ -208,6 +208,15 @@ def postprocess_pcm16k(samples: np.ndarray, target_dbfs: float = ayarlar.NORMALI
         yeni_tepe = float(np.max(np.abs(xn)))
         hedef = 32767.0 * (10.0 ** (target_dbfs / 20.0))
         x = xn * (hedef / yeni_tepe) if yeni_tepe > 0 else xn
+    # Kısa bırakılan uçta kalan kuyruk sesi birden kesilip tık yapmasın: 8 ms yumuşak geçiş.
+    gecis = min(int(sr * 0.008), x.size // 4)
+    if gecis > 1:
+        x = np.asarray(x, dtype=np.float64).copy()
+        rampa = np.linspace(0.0, 1.0, gecis, endpoint=False)
+        if bas_pad_ms is not None:
+            x[:gecis] *= rampa
+        if son_pad_ms is not None:
+            x[-gecis:] *= rampa[::-1]
     x = np.clip(np.round(x), -32768, 32767).astype("<i2")
     return x.tobytes()
 
@@ -920,6 +929,7 @@ def _akisli_iste(client, kw, cb):
     model = kw.get("model")
     if model in _akis_reddeden_modeller:
         return client.chat.completions.create(**kw)
+    bas = time.monotonic()
     try:
         akis = client.chat.completions.create(**kw, stream=True, stream_options={"include_usage": True})
     except TypeError:
@@ -959,6 +969,14 @@ def _akisli_iste(client, kw, cb):
                     icerik.append(c)
                     if not araclar:
                         izleyici.besle(c)
+    except Exception as ex:  # noqa: BLE001
+        # Akış yarıda koptu (bağlantı, sunucu hata olayı). Vakit varsa aynı isteği normal yoldan bir kez daha at;
+        # robot /ask'ı 25 sn bekler, geç kalmış ikinci istek işe yaramaz.
+        gecen = time.monotonic() - bas
+        if gecen > float(getattr(ayarlar, "LLM_AKIS_KOPMA_YEDEK_SN", 0.0)):
+            raise
+        log(f"  [AKIS] akış koptu ({type(ex).__name__}, {gecen:.1f} sn) -> normal çağrı")
+        return client.chat.completions.create(**kw)
     finally:
         kapat = getattr(akis, "close", None)
         if callable(kapat):
