@@ -2,7 +2,7 @@
   "expo": {
     "name": "Pıtırcık",
     "slug": "pitircik-mobil",
-    "version": "1.0.0",
+    "version": "1.1.0",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
     "scheme": "pitircik",
@@ -21,7 +21,7 @@
     },
     "android": {
       "package": "com.pitircik.mobil",
-      "versionCode": 3,
+      "versionCode": 4,
       "blockedPermissions": [
         "android.permission.READ_EXTERNAL_STORAGE",
         "android.permission.WRITE_EXTERNAL_STORAGE",

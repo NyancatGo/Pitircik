@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useState } from 'react';
+import { useFocusEffect } from 'expo-router';
 import { Alert, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import { useBaglanti } from '@/src/baglanti/BaglantiContext';
@@ -41,12 +42,13 @@ export default function AsistanEkrani() {
   const tema = useTema();
   const robot = durum?.robot;
 
-  useEffect(() => {
+  // Sekme açık kaldığı için her gelişte tazele: robota sesle eklenen maddeler de görünsün.
+  useFocusEffect(useCallback(() => {
     const ilk = setTimeout(() => yapilacakYenile().catch((e) => setHata(hataYazisi(e))), 0);
     return () => clearTimeout(ilk);
-  }, [yapilacakYenile]);
+  }, [yapilacakYenile]));
 
-  async function islem(fn: () => Promise<string | void>, basari: string) {
+  async function islem(fn: () => Promise<string | void>, basari: string): Promise<boolean> {
     setCalisiyor(true);
     setHata(null);
     setBilgi(null);
@@ -54,8 +56,10 @@ export default function AsistanEkrani() {
     try {
       const mesaj = await fn();
       setBilgi(mesaj || basari);
+      return true;
     } catch (e) {
       setHata(hataYazisi(e));
+      return false;
     } finally {
       setCalisiyor(false);
     }
@@ -197,7 +201,7 @@ export default function AsistanEkrani() {
             onChangeText={setYeniMadde}
             onSubmitEditing={() => {
               const metin = yeniMadde.trim();
-              if (metin) islem(() => yapilacakEkle(metin), 'Madde eklendi.').then(() => setYeniMadde(''));
+              if (metin) islem(() => yapilacakEkle(metin), 'Madde eklendi.').then((tamam) => { if (tamam) setYeniMadde(''); });
             }}
             placeholder="Yeni bir iş ekle…"
             placeholderTextColor={tema.ikincilMetin}
@@ -207,7 +211,7 @@ export default function AsistanEkrani() {
           />
           <Tus ad="Ekle" tema={tema} onPress={() => {
             const metin = yeniMadde.trim();
-            if (metin) islem(() => yapilacakEkle(metin), 'Madde eklendi.').then(() => setYeniMadde(''));
+            if (metin) islem(() => yapilacakEkle(metin), 'Madde eklendi.').then((tamam) => { if (tamam) setYeniMadde(''); });
           }} disabled={!yeniMadde.trim() || calisiyor} />
         </View>
         {yapilacaklar.length === 0 ? <Text style={[styles.metin, { color: tema.ikincilMetin }]}>Henüz yapılacak eklenmedi.</Text> : null}
