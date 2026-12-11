@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import * as Haptics from 'expo-haptics';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
 
@@ -41,15 +42,17 @@ function oranYuzdesi(oran: number): `${number}%` {
   return `${Math.max(0, Math.min(100, oran))}%`;
 }
 
-function EylemTusu({ ad, simge, tema, disabled, onPress }: {
-  ad: string; simge: IsaretAdi; tema: Tema; disabled: boolean; onPress: () => void;
+function EylemTusu({ ad, simge, tema, disabled, calisiyor, onPress }: {
+  ad: string; simge: IsaretAdi; tema: Tema; disabled: boolean; calisiyor: boolean; onPress: () => void;
 }) {
+  const renk = simge === 'nefes' ? tema.basari : tema.vurgu;
   return (
-    <Pressable accessibilityRole="button" accessibilityState={{ disabled }} disabled={disabled} onPress={onPress}
-      style={({ pressed }) => [styles.eylem, { backgroundColor: tema.yuzey, borderColor: tema.kenar,
-        opacity: disabled ? 0.58 : pressed ? 0.75 : 1 }]}>
+    <Pressable accessibilityRole="button" accessibilityState={{ disabled, busy: calisiyor }} disabled={disabled}
+      onPress={onPress}
+      style={({ pressed }) => [styles.eylem, { backgroundColor: tema.yuzey, borderColor: calisiyor ? renk : tema.kenar,
+        opacity: disabled && !calisiyor ? 0.58 : pressed ? 0.75 : 1 }]}>
       <View style={[styles.eylemSimge, { backgroundColor: simge === 'nefes' ? tema.basariYumusak : tema.vurguYumusak }]}>
-        <Isaret ad={simge} renk={simge === 'nefes' ? tema.basari : tema.vurgu} boyut={19} />
+        {calisiyor ? <ActivityIndicator size="small" color={renk} /> : <Isaret ad={simge} renk={renk} boyut={19} />}
       </View>
       <Text style={[styles.eylemMetni, { color: tema.metin }]}>{ad}</Text>
     </Pressable>
@@ -61,6 +64,7 @@ export default function AnaEkran() {
   const [hizliMesaj, setHizliMesaj] = useState<string | null>(null);
   const [hizliHata, setHizliHata] = useState<string | null>(null);
   const [bekliyor, setBekliyor] = useState(false);
+  const [calisanEylem, setCalisanEylem] = useState<Eylem | null>(null);
   const tema = useTema();
   const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
@@ -75,9 +79,13 @@ export default function AnaEkran() {
 
   async function eylem(ad: Eylem) {
     if (bekliyor) return;
+    // Basış anında hissedilsin: titreşim + o tuşta dönen gösterge + "gönderildi" yazısı.
+    void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => undefined);
     setBekliyor(true);
-    setHizliMesaj(null);
+    setCalisanEylem(ad);
+    setHizliMesaj(ornekMod ? null : 'Gönderildi, Pıtırcık hazırlanıyor…');
     setHizliHata(null);
+    let basarili = false;
     try {
       if (ornekMod) {
         setHizliMesaj('Örnek modda denendi.');
@@ -101,10 +109,15 @@ export default function AnaEkran() {
           setHizliMesaj('Oyun başlatıldı.');
         }
       }
+      basarili = true;
     } catch (e) {
+      setHizliMesaj(null);
       setHizliHata(hataYazisi(e));
     } finally {
       setBekliyor(false);
+      setCalisanEylem(null);
+      void Haptics.notificationAsync(basarili ? Haptics.NotificationFeedbackType.Success
+        : Haptics.NotificationFeedbackType.Error).catch(() => undefined);
     }
   }
 
@@ -195,7 +208,7 @@ export default function AnaEkran() {
         <View style={styles.eylemIzgara}>
           {eylemler.map(([ad, simge, kimlik]) => (
             <EylemTusu key={kimlik} ad={ad} simge={simge} tema={tema} disabled={bekliyor || !robotHazir}
-              onPress={() => eylem(kimlik)} />
+              calisiyor={calisanEylem === kimlik} onPress={() => eylem(kimlik)} />
           ))}
         </View>
       </View>
