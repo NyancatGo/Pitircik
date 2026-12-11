@@ -69,7 +69,15 @@ export interface YuzDilim {
 export interface NabizBellek {
   durum: DurumCevabi | null;
   yuz: YuzDilim | null;
+  /** Arka arkaya kaç nabız isteği zaman aşımına uğradı ya da köprüye ulaşamadı. */
+  hataSayisi?: number;
 }
+
+/**
+ * Tek bir takılan istek (hotspot bir an duraksadığında) robotu çevrimdışı göstermesin.
+ * Daha önce sağlıklı bir durum varken, ancak bu kadar ardışık ağ hatasından sonra çevrimdışına düşülür.
+ */
+export const CEVRIMDISI_ESIK = 3;
 
 export function nabizIstegiAcik(kapi: NabizKapisi): boolean {
   return kapi.eslestirilmis && kapi.onPlan && !kapi.ornekMod;
@@ -98,6 +106,15 @@ function bayrak(deger: boolean | undefined): '1' | '0' {
   return deger ? '1' : '0';
 }
 
+/**
+ * Köprü m, e ve sıcaklığı iki ondalıkla gönderiyor; ekranda tam sayı görünüyor.
+ * Ham değerle karşılaştırınca neredeyse her nabız "yeni" sayılıp bütün sekmeler her saniye yeniden çiziliyordu.
+ */
+function yuvarla(deger: number | null | undefined): number | null | undefined {
+  if (typeof deger !== 'number' || !Number.isFinite(deger)) return deger;
+  return Math.round(deger);
+}
+
 /** Ekranın okuduğu alanlar. Yığın gibi görünmeyen alanlar yüzü veya halkaları etkilemez. */
 export function durumSec(onceki: DurumCevabi | null, gelen: DurumCevabi): DurumCevabi {
   if (!onceki) return gelen;
@@ -106,9 +123,9 @@ export function durumSec(onceki: DurumCevabi | null, gelen: DurumCevabi): DurumC
   const ayni = x.durum === y.durum
     && onceki.sohbet_surum === gelen.sohbet_surum
     && Boolean(x.cevrimici) === Boolean(y.cevrimici)
-    && x.m === y.m
-    && x.e === y.e
-    && x.sicaklik === y.sicaklik
+    && yuvarla(x.m) === yuvarla(y.m)
+    && yuvarla(x.e) === yuvarla(y.e)
+    && yuvarla(x.sicaklik) === yuvarla(y.sicaklik)
     && x.ses === y.ses
     && bayrak(x.sohbet) === bayrak(y.sohbet)
     && bayrak(x.hmm) === bayrak(y.hmm)
@@ -148,14 +165,21 @@ export function nabizBirlestir(
   gelen: { ok: true; durum: DurumCevabi } | { ok: false; hata: unknown },
 ): NabizBellek & { hata: string | null } {
   if (!gelen.ok) {
+    const agHatasi = gelen.hata instanceof ApiHatasi
+      && (gelen.hata.tur === 'zaman_asimi' || gelen.hata.tur === 'baglanti');
+    const hataSayisi = agHatasi ? (onceki.hataSayisi ?? 0) + 1 : 0;
+    if (agHatasi && onceki.durum?.robot.cevrimici && hataSayisi < CEVRIMDISI_ESIK) {
+      // Tek takılma: son sağlıklı durumu koru, kırmızı yazı da gösterme.
+      return { durum: onceki.durum, yuz: onceki.yuz, hata: null, hataSayisi };
+    }
     const durum = yuzuDusur(gelen.hata) ? cevrimdisiYap(onceki.durum) : onceki.durum;
     const yuz = anlikSec(onceki.yuz, yuzDilimi(durum?.robot.durum, Boolean(durum?.robot.cevrimici)));
-    return { durum, yuz, hata: hataYazisi(gelen.hata) };
+    return { durum, yuz, hata: hataYazisi(gelen.hata), hataSayisi };
   }
   const durum = durumSec(onceki.durum, gelen.durum);
   const yuz = anlikSec(onceki.yuz, yuzDilimi(gelen.durum.robot.durum, Boolean(gelen.durum.robot.cevrimici)));
   const hata = gelen.durum.robot.cevrimici ? null : hataYazisi(new ApiHatasi('cevrimdisi', ''));
-  return { durum, yuz, hata };
+  return { durum, yuz, hata, hataSayisi: 0 };
 }
 
 export async function nabizAdimi(

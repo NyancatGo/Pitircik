@@ -163,7 +163,8 @@ export class PitircikApi {
   }
 
   durum(sinyal?: AbortSignal) {
-    return this.istek<DurumCevabi>('/uygulama/durum', { sinyal, deneme: 0 });
+    // Nabız her saniye tekrarlandığı için takılan bir isteği uzun beklemek yerine bir sonrakine geçilir.
+    return this.istek<DurumCevabi>('/uygulama/durum', { sinyal, deneme: 0, zamanAsimiMs: 2500 });
   }
 
   sohbet(sinyal?: AbortSignal) {
