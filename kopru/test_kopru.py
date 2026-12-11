@@ -3413,6 +3413,42 @@ def hizli_yol_testi():
                 and "22 °C" in mesajlar[1]["content"] and mesajlar[1]["role"] == "system")
 
 
+def isinma_testi():
+    print("\n== ısınma (önek önbelleği) ==")
+    sahte = SahteOpenAI()
+    eski_modeller = list(K._llm_modeller)
+    eski_llm, eski_soru = K._son_llm_an, K._son_soru_an
+    try:
+        K._llm_modeller[:] = ["gpt-5-mini"]
+        kontrol("ısınma çağrısı başarılı", K._isinma_yap(sahte) is True)
+        kw = [k[2] for k in sahte.cagrilar if k[0] == "llm"][-1]
+        kontrol("ısınma aynı öneki gönderir",
+                kw["messages"][0]["content"] == ayarlar.SISTEM_TALIMATI_SABIT
+                and ("tools" in kw) == bool(ayarlar.ARACLAR_ACIK))
+        kontrol("ısınma çıktısı kısa", kw.get("max_completion_tokens") == 16)
+        kontrol("ısınma hata verirse False", K._isinma_yap(SahteOpenAI(llm_hata=Exception("x"))) is False)
+        kontrol("ısınma istemcisiz False", K._isinma_yap(None) is False)
+        with patch.object(ayarlar, "ISINMA_ACIK", True), patch.object(ayarlar, "ISINMA_ARALIK_SN", 270), \
+                patch.object(ayarlar, "ISINMA_SURE_SN", 7200):
+            K._son_llm_an, K._son_soru_an = 0.0, 0.0
+            kontrol("açılışta ısınır", K._isinma_gerekli(1000.0, 1000.0))
+            K._son_llm_an = 1000.0
+            kontrol("yeni çağrıdan sonra beklenir", not K._isinma_gerekli(1100.0, 1000.0))
+            kontrol("aralık dolunca yeniden ısınır", K._isinma_gerekli(1300.0, 1000.0))
+            K._son_llm_an = 8000.0
+            kontrol("açılıştan 2 saat sonra durur", not K._isinma_gerekli(8300.0, 1000.0))
+            K._son_soru_an = 8250.0
+            kontrol("yeni soru ısınmayı yeniden başlatır", K._isinma_gerekli(8300.0, 1000.0))
+        with patch.object(ayarlar, "ISINMA_ACIK", False):
+            K._son_llm_an = 0.0
+            kontrol("kapalıysa ısınmaz", not K._isinma_gerekli(1000.0, 1000.0))
+    finally:
+        K._llm_modeller[:] = eski_modeller
+        K._son_llm_an, K._son_soru_an = eski_llm, eski_soru
+    metin = ayarlar.SISTEM_TALIMATI_SABIT
+    kontrol("talimat ilk cümleyi kısa ister", "İlk cümlen çok kısa" in metin)
+
+
 if __name__ == "__main__":
     offline = "--offline" in sys.argv
     canli = not offline and bool(os.environ.get("OPENAI_API_KEY", "").strip())
@@ -3425,6 +3461,7 @@ if __name__ == "__main__":
         offline_testler()
         KAYIT = eski_kayit
     hizli_yol_testi()
+    isinma_testi()
     if canli:
         canli_testler()
     uygulama_testleri()

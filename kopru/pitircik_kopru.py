@@ -61,6 +61,9 @@ _log_lock = threading.Lock()
 # Oturum (X-Oturum) -> son turlar. Robot acikken hatirlanir; yeni kimlik veya kopru yeniden baslarsa sifir.
 _hafiza = OrderedDict()
 _hafiza_lock = threading.Lock()
+# Isınma: son başarılı LLM çağrısı ve son gerçek soru (time.monotonic). 0 = hiç olmadı.
+_son_llm_an = 0.0
+_son_soru_an = 0.0
 
 
 def log(msg: str):
@@ -796,6 +799,7 @@ def _llm_mesaj_iste(client, model, mesajlar, sec, arac_gonder):
             mesaj = r.choices[0].message
             usage = _usage_oku(r)
             _llm_secenek_onbellek[model] = {k: v for k, v in sec.items() if k != "arac"}
+            _llm_basarili_isaretle()
             return mesaj, "tamam", None, usage
         except Exception as ex:  # noqa: BLE001
             son = ex
@@ -810,6 +814,66 @@ def _llm_mesaj_iste(client, model, mesajlar, sec, arac_gonder):
                 return None, "birak", ex, None
             raise
     return None, "birak", son if son else RuntimeError("LLM modeli yok"), None
+
+
+def _llm_basarili_isaretle():
+    global _son_llm_an
+    _son_llm_an = time.monotonic()
+
+
+def _soru_isaretle():
+    global _son_soru_an
+    _son_soru_an = time.monotonic()
+
+
+def _isinma_yap(client) -> bool:
+    """Önek önbelleğini tazeleyen minik LLM çağrısı: araç şemaları + sabit talimat, gerçek istekle aynı önek.
+    Çıktı okunmaz (kısa kesilir); günlük sayaca ve hafızaya yazılmaz. Hata olursa False."""
+    if client is None or not _llm_modeller:
+        return False
+    model = _llm_modeller[0]
+    sec = dict(_llm_secenek_onbellek.get(model) or {
+        "rf": "schema", "tok": "max_completion_tokens", "reasoning": ayarlar.LLM_AKIL_SIRASI[0]})
+    sec["arac"] = True
+    mesajlar = [{"role": "system", "content": ayarlar.SISTEM_TALIMATI_SABIT},
+                {"role": "user", "content": "Merhaba"}]
+    for _deneme in range(4):
+        kw = _llm_kw(model, mesajlar, sec, bool(ayarlar.ARACLAR_ACIK))
+        kw[sec["tok"]] = 16
+        try:
+            client.chat.completions.create(**kw)
+        except Exception as e:  # noqa: BLE001
+            if _llm_uyar(e, sec, "tools" in kw) == "dene":
+                continue
+            log(f"  [ISINMA] atlandi ({type(e).__name__})")
+            return False
+        _llm_basarili_isaretle()
+        return True
+    return False
+
+
+def _isinma_gerekli(simdi: float, bas: float) -> bool:
+    """Son LLM çağrısından ISINMA_ARALIK_SN geçtiyse ve köprü açılışından ya da son sorudan beri ISINMA_SURE_SN
+    dolmadıysa True."""
+    if not ayarlar.ISINMA_ACIK:
+        return False
+    if _son_llm_an and simdi - _son_llm_an < float(ayarlar.ISINMA_ARALIK_SN):
+        return False
+    return simdi - max(bas, _son_soru_an) < float(ayarlar.ISINMA_SURE_SN)
+
+
+def _isinma_dongusu(bas: float):
+    while True:
+        try:
+            if _client is not None and _isinma_gerekli(time.monotonic(), bas):
+                t = time.time()
+                if _isinma_yap(_client):
+                    log(f"  [ISINMA] LLM onbellegi tazelendi ({time.time() - t:.1f} sn)")
+                else:
+                    _llm_basarili_isaretle()     # hata da olsa bir aralık bekle
+        except Exception:  # noqa: BLE001
+            pass
+        time.sleep(15)
 
 
 def _arac_cagrilarini_al(mesaj):
@@ -1720,6 +1784,7 @@ def isle(duyulan: str, stt_s: float, stt_model, m, e, sic, t0: float, parcali: b
     if _bos_duyulan(duyulan):
         cevap, duygu, ekran = ayarlar.SESSIZ_CEVAP, "saskin", ayarlar.SESSIZ_EKRAN
     else:
+        _soru_isaretle()
         gecmis = hafiza_getir(oturum)
         hafiza_tur = len(gecmis)
         t = time.time()
@@ -2091,6 +2156,8 @@ def baslat():
             _client = OpenAI(api_key=anahtar, timeout=25.0, max_retries=0)
             log("OPENAI_API_KEY bulundu (deger yazdirilmaz)")
             modelleri_dogrula()
+            if ayarlar.ISINMA_ACIK:
+                threading.Thread(target=_isinma_dongusu, args=(time.monotonic(),), daemon=True).start()
         except Exception as e:  # noqa: BLE001
             _client = None
             log(f"OpenAI istemcisi baslatilamadi: {type(e).__name__}")
