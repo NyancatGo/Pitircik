@@ -367,6 +367,8 @@ static uint32_t gUsbRxKurtar = 0;
 #endif
 static volatile bool gPttHeld = false;
 static volatile uint32_t gActiveReqId = 0;
+// DEMO DUZELTMESI (cihazda denenmedi): cevabi hazir istek; dolgu (hmm) bunu gorunce bir dilimde susar.
+static volatile uint32_t gCevapHazirId = 0;
 static volatile int gOfflineIdx = 0;
 
 static volatile PitircikState gState = ST_IDLE;
@@ -1052,6 +1054,7 @@ static bool ampMusait() {
 
 // Dolgu (hmm) bitene kadar bekler, sonra birakir. Cagiran sonra kendi klibini kilitler.
 static bool ampSirasiGeldi(uint32_t reqId) {
+  gCevapHazirId = reqId;              // DEMO DUZELTMESI: calan hmm sonuna kadar beklenmesin
   ampLock();
   ampUnlock();
   return reqId == gActiveReqId;
@@ -1374,7 +1377,8 @@ static void adpcmCal(const AdpcmSes &k, uint32_t reqId, bool dolgu, bool yuz, Du
     gTepkiDuygu = (uint8_t)emo;
     gTepkiCal = 1;
   }
-  while (reqId == gActiveReqId && klipDurumUygun(dolgu) && !(yalnizBosta && !gBostaYuz)) {
+  while (reqId == gActiveReqId && klipDurumUygun(dolgu) && !(yalnizBosta && !gBostaYuz)
+         && !(dolgu && gCevapHazirId == reqId)) {   // DEMO DUZELTMESI: cevap geldiyse hmm kesilir
     size_t n = adpcmCoz(coz, k, mono, 256);
     if (n == 0) break;
     int64_t sq = 0;
@@ -1409,10 +1413,12 @@ static void playHmm(uint32_t reqId, uint8_t tur) {
   if (tur == KLIP_HMM_UZUN) ad = "uzun";
   else if (tur == KLIP_HMM_COK) ad = "cok uzun";
   if (!(gHmmAcik && gSes > 0 && gAmpOk && gState == ST_THINKING && gActiveReqId == reqId)) return;
+  if (gCevapHazirId == reqId) return;   // DEMO DUZELTMESI: cevap hazir, dolgu baslatma
   int idx = ekSesSec(adet, &gKlipSon[tur]);
   Serial.printf("[Hmm] %s bekleme, klip %d\r\n", ad, idx);
   ampLock();
-  bool ok = gHmmAcik && gSes > 0 && gAmpOk && gState == ST_THINKING && gActiveReqId == reqId;
+  bool ok = gHmmAcik && gSes > 0 && gAmpOk && gState == ST_THINKING && gActiveReqId == reqId
+            && gCevapHazirId != reqId;
   if (ok) adpcmCal(liste[idx], reqId, true, false, DUYGU_NOTR, false);
   ampUnlock();
 }
@@ -4060,9 +4066,14 @@ static void uiTask(void *pv) {
         otoZaman = 0;
         otoSayac = 0;
         if (uygun) {
-          uint32_t yeni = gActiveReqId + 1;
+          const uint32_t onceki = gActiveReqId;
+          uint32_t yeni = onceki + 1;
+          // DEMO DUZELTMESI: id gonderimden ONCE yazilir. netTask diger cekirdekte kuyruktan hemen alip
+          // doRecord'da reqId != gActiveReqId gorurse basis sessizce kayboluyordu (/sor yolu zaten boyle).
+          gActiveReqId = yeni;
           if (!sendCmd(CMD_REC, 0, yeni, NULL)) {
-            // Kuyruk dolu: LISTENING yok, id artmaz (konusma surer). Bosta ise IDLE + hata sesi.
+            gActiveReqId = onceki;
+            // Kuyruk dolu: LISTENING yok, id geri alinir. Bosta ise IDLE + hata sesi.
             sendCmd(CMD_SFX, SFX_ERROR, 0, NULL);
             if (gState == ST_IDLE || gState == ST_HAPPY || gState == ST_SLEEPY) {
               if (gState != ST_IDLE) logStateTransition(ST_IDLE, gLastM, gLastE);
@@ -4330,13 +4341,17 @@ static void uiTask(void *pv) {
             modOverlay = false;
             modTekBas = 0;
             gPttHeld = false;
-            uint32_t yeni = gActiveReqId + 1;
+            const uint32_t onceki = gActiveReqId;
+            const uint32_t eskiSessiz = gSessizReq;
+            uint32_t yeni = onceki + 1;
+            gActiveReqId = yeni;                 // DEMO DUZELTMESI: gonderimden once (bkz. bas-konus)
+            gSessizReq = yeni;
             if (sendCmd(CMD_SOYLE, uzak ? 2 : 0, yeni, arg)) {   // 2: telefondan; 1: sayac/alarm anonsu
-              gActiveReqId = yeni;
-              gSessizReq = yeni;
               stateEnterMs = now;
               logStateTransition(ST_THINKING, gLastM, gLastE);
             } else {
+              gActiveReqId = onceki;
+              gSessizReq = eskiSessiz;
               Serial.println("Komut kuyrugu dolu; biraz bekle.");
               return false;
             }
@@ -4937,9 +4952,10 @@ static void uiTask(void *pv) {
       bool bos = (gState == ST_IDLE || gState == ST_HAPPY || gState == ST_SAD || gState == ST_SURPRISED)
                  && !modOverlay && !remindOn && lastInteractMs == otoIcin;
       if (bos) {
-        uint32_t yeni = gActiveReqId + 1;
+        const uint32_t onceki = gActiveReqId;
+        uint32_t yeni = onceki + 1;
+        gActiveReqId = yeni;                 // DEMO DUZELTMESI: gonderimden once (bkz. bas-konus)
         if (sendCmd(CMD_REC_OTO, 0, yeni, NULL)) {
-          gActiveReqId = yeni;
           gOtoDinle = true;
           ozel = OY_YOK;
           lastInteractMs = now;
@@ -4947,6 +4963,7 @@ static void uiTask(void *pv) {
           Serial.printf("[Sohbet] butonsuz dinliyorum (%u/%d)\r\n", (unsigned)otoSayac, (int)OTO_DINLE_MAX);
           logStateTransition(ST_LISTENING, gLastM, gLastE);
         } else {
+          gActiveReqId = onceki;
           otoSayac = 0;
         }
       } else {
