@@ -3553,7 +3553,9 @@ def akis_testi():
                     "Müthiş değil mi?",
            "ekran": "Kara delik", "devam_dinle": False}
     metin = json.dumps(tam, ensure_ascii=False)
-    beklenen = K.cumlelere_bol(tam["cevap"], ilk_min=ayarlar.ILK_PARCA_MIN_KR)[0]
+    tam_cumleler = K.cumlelere_bol(tam["cevap"], ilk_min=ayarlar.ILK_PARCA_MIN_KR)
+    beklenen = tam_cumleler[0]
+    hepsi = [(i, c, "saskin", "merak") for i, c in enumerate(tam_cumleler)]
     cagrilar = []
     iz = K._IlkCumleIzleyici(lambda *a: cagrilar.append(a))
     ates_an = None
@@ -3561,8 +3563,8 @@ def akis_testi():
         iz.besle(p)
         if cagrilar and ates_an is None:
             ates_an = i
-    kontrol("ilk cümle bir kez, doğru metin ve tonla",
-            cagrilar == [(beklenen, "saskin", "merak")], cagrilar)
+    kontrol("her cümle bir kez, sırasıyla, doğru metin ve tonla",
+            len(tam_cumleler) == 3 and cagrilar == hepsi, cagrilar)
     kontrol("ilk cümle JSON bitmeden hazır", ates_an is not None and ates_an < len(metin) // 2, ates_an)
 
     tek = json.dumps({"duygu": "mutlu", "jest": "yok", "cevap": "Selam dostum!", "ekran": "Selam",
@@ -3571,7 +3573,7 @@ def akis_testi():
     iz = K._IlkCumleIzleyici(lambda *a: cagrilar.append(a))
     for p in _harf_harf(tek):
         iz.besle(p)
-    kontrol("tek cümlelik cevap kapanınca", cagrilar == [("Selam dostum!", "mutlu", "yok")], cagrilar)
+    kontrol("tek cümlelik cevap kapanınca", cagrilar == [(0, "Selam dostum!", "mutlu", "yok")], cagrilar)
 
     kisa_kuyruk = json.dumps({"duygu": "mutlu", "jest": "yok", "cevap": "Merhaba dostum! Nasılsın?",
                               "ekran": "x", "devam_dinle": True}, ensure_ascii=False)
@@ -3580,7 +3582,7 @@ def akis_testi():
     for p in _harf_harf(kisa_kuyruk, 1):
         iz.besle(p)
     kontrol("kısa kuyruk birleşir (cumlelere_bol ile aynı)",
-            cagrilar == [(K.cumlelere_bol("Merhaba dostum! Nasılsın?", ilk_min=ayarlar.ILK_PARCA_MIN_KR)[0],
+            cagrilar == [(0, K.cumlelere_bol("Merhaba dostum! Nasılsın?", ilk_min=ayarlar.ILK_PARCA_MIN_KR)[0],
                           "mutlu", "yok")], cagrilar)
 
     ters = '{"cevap": "Ölen dev yıldızlardan oluşur! Yakıtı biten yıldız çöker.", "ekran": "x", ' \
@@ -3589,15 +3591,37 @@ def akis_testi():
     iz = K._IlkCumleIzleyici(lambda *a: cagrilar.append(a))
     for p in _harf_harf(ters):
         iz.besle(p)
-    kontrol("duygu sonra gelirse onu bekler", cagrilar == [("Ölen dev yıldızlardan oluşur!", "uzgun", "yok")],
-            cagrilar)
+    kontrol("duygu sonra gelirse onu bekler",
+            cagrilar == [(0, "Ölen dev yıldızlardan oluşur!", "uzgun", "yok"),
+                         (1, "Yakıtı biten yıldız çöker.", "uzgun", "yok")], cagrilar)
     tuzak = '{"duygu": "mutlu", "jest": "yok", "ekran": "x\\", \\"cevap\\": \\"Sahte cümle burada! Ve devamı uzun", ' \
             '"cevap": "Gerçek cevap bu! Ve devamı da uzun gelir."}'
     cagrilar.clear()
     iz = K._IlkCumleIzleyici(lambda *a: cagrilar.append(a))
     for p in _harf_harf(tuzak):
         iz.besle(p)
-    kontrol("dize içindeki sahte anahtar sayılmaz", cagrilar == [("Gerçek cevap bu!", "mutlu", "yok")], cagrilar)
+    kontrol("dize içindeki sahte anahtar sayılmaz",
+            cagrilar == [(0, "Gerçek cevap bu!", "mutlu", "yok"), (1, "Ve devamı da uzun gelir.", "mutlu", "yok")],
+            cagrilar)
+    # Uzun ikinci cümle: kesinleşmesi için üçüncünün başlaması ya da cevabın kapanması gerekir.
+    cagrilar.clear()
+    iz = K._IlkCumleIzleyici(lambda *a: cagrilar.append(a))
+    yarim = '{"duygu": "mutlu", "jest": "yok", "cevap": "Merhaba! Ben Pıtırcık, küçük bir masa robotuyum. Seninle konuş'
+    for p in _harf_harf(yarim):
+        iz.besle(p)
+    kontrol("yarım üçüncü cümle varken ilk iki cümle hazır",
+            [a[:2] for a in cagrilar] == [(0, "Merhaba!"), (1, "Ben Pıtırcık, küçük bir masa robotuyum.")], cagrilar)
+    cagrilar.clear()
+    iz = K._IlkCumleIzleyici(lambda *a: cagrilar.append(a))
+    for p in _harf_harf('{"duygu": "mutlu", "jest": "yok", "cevap": "Merhaba! Ben Pıtırcık, küçük bir masa'):
+        iz.besle(p)
+    kontrol("yarım ikinci cümle beklenir", [a[:2] for a in cagrilar] == [(0, "Merhaba!")], cagrilar)
+    cagrilar.clear()
+    with patch.object(ayarlar, "AKIS_ERKEN_CUMLE_MAX", 2):
+        iz = K._IlkCumleIzleyici(lambda *a: cagrilar.append(a))
+        for p in _harf_harf(metin, 1):
+            iz.besle(p)
+    kontrol("erken cümle sayısı sınırlı", [a[0] for a in cagrilar] == [0, 1], cagrilar)
 
     eski_modeller = list(K._llm_modeller)
     eski_onb = {k: dict(v) for k, v in K._llm_secenek_onbellek.items()}
@@ -3615,7 +3639,7 @@ def akis_testi():
         kontrol("akış isteği stream ve usage ister",
                 istemci.kwlar and istemci.kwlar[0].get("stream") is True
                 and istemci.kwlar[0].get("stream_options") == {"include_usage": True})
-        kontrol("akışta ilk cümle geri çağrısı", cagrilar == [(beklenen, "saskin", "merak")], cagrilar)
+        kontrol("akışta cümle geri çağrıları", cagrilar == hepsi, cagrilar)
         kontrol("akış usage okunur", (aiz.get("tokenler") or {}).get("girdi") == 100, aiz.get("tokenler"))
         kontrol("akış kapatılır", istemci.kapandi)
 
@@ -3692,16 +3716,16 @@ def akis_testi():
 
     on = K._OnSes(object())
     with patch.object(K, "_openai_tts_16k", _sahte_tts), patch.object(ayarlar, "TTS_YEDEK_ISTEK", False):
-        on.baslat("Ölen dev yıldızlardan oluşur!", "saskin", "merak")
-        on.gorev.result(timeout=5)
+        on.baslat(0, "Ölen dev yıldızlardan oluşur!", "saskin", "merak")
+        on.isler[0][2].result(timeout=5)
         uretilen.clear()
         ton = K._ton_ipucu("saskin", "merak")
         parcalar = list(K.tts_cumleleri(["Ölen dev yıldızlardan oluşur!", "Yakıtı biten yıldız çöker."],
                                         object(), bosluk_ms=0, ton_ipucu=ton, on_ses=on))
         kontrol("erken ses kullanılır, ilk cümle yeniden üretilmez",
                 len(parcalar) == 2 and [c for c, _ in uretilen] == ["Yakıtı biten yıldız çöker."], uretilen)
-        on.baslat("Başka cümle!", "mutlu", "yok")
-        kontrol("ikinci başlatma yok sayılır", on.cumle == "Ölen dev yıldızlardan oluşur!")
+        on.baslat(0, "Başka cümle!", "mutlu", "yok")
+        kontrol("aynı sıra ikinci kez başlatılmaz", on.isler[0][0] == "Ölen dev yıldızlardan oluşur!")
         uretilen.clear()
         list(K.tts_cumleleri(["Ölen dev yıldızlardan oluşur!", "Yakıtı biten yıldız çöker."],
                              object(), bosluk_ms=0, ton_ipucu=K._ton_ipucu("mutlu", "yok"), on_ses=on))
@@ -3710,6 +3734,20 @@ def akis_testi():
         list(K.tts_cumleleri(["Başka bir ilk cümle!", "Yakıtı biten yıldız çöker."],
                              object(), bosluk_ms=0, ton_ipucu=ton, on_ses=on))
         kontrol("metin değiştiyse erken ses kullanılmaz", len(uretilen) == 2, uretilen)
+        on2 = K._OnSes(object())
+        on2.baslat(0, "Ölen dev yıldızlardan oluşur!", "saskin", "merak")
+        on2.baslat(1, "Yakıtı biten yıldız çöker.", "saskin", "merak")
+        on2.isler[1][2].result(timeout=5)
+        uretilen.clear()
+        parcalar = list(K.tts_cumleleri(["Ölen dev yıldızlardan oluşur!", "Yakıtı biten yıldız çöker.",
+                                         "Işık bile kaçamaz."], object(), bosluk_ms=0, ton_ipucu=ton, on_ses=on2))
+        kontrol("iki erken ses kullanılır, yalnız üçüncü üretilir",
+                len(parcalar) == 3 and [c for c, _ in uretilen] == ["Işık bile kaçamaz."], uretilen)
+        uretilen.clear()
+        list(K.tts_cumleleri(["Ölen dev yıldızlardan oluşur!", "Başka ikinci cümle geldi."],
+                             object(), bosluk_ms=0, ton_ipucu=ton, on_ses=on2))
+        kontrol("yalnız tutmayan cümle yeniden üretilir", [c for c, _ in uretilen] == ["Başka ikinci cümle geldi."],
+                uretilen)
 
 
 def cumle_arasi_bosluk_testi():
