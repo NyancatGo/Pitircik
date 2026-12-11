@@ -84,6 +84,8 @@ LLM_YEDEK_ARACLI_SN = 6.0
 LLM_AKIS = os.getenv("PITIRCIK_LLM_AKIS", "1").strip() != "0"
 # Akış yarıda koparsa bu kadar saniye içindeyse istek bir kez normal (akışsız) yoldan tekrarlanır; daha geçse hata.
 LLM_AKIS_KOPMA_YEDEK_SN = 8.0
+# Akışta en fazla bu kadar cümlenin sesi, cevap JSON'u bitmeden başlatılır (kısa ilk cümleden sonra boşluk kalmasın).
+AKIS_ERKEN_CUMLE_MAX = 4
 # Isınma: köprü açılınca ve son LLM çağrısından ISINMA_ARALIK_SN sonra araç şemaları + sabit talimatla minik bir
 # LLM çağrısı yapılır (OpenAI önek önbelleği ~5-10 dk yaşar; ilk soru soğuk başlamasın). Günlük sayaca yazılmaz.
 # Köprü açılışından ya da son gerçek sorudan ISINMA_SURE_SN sonra durur. PITIRCIK_ISINMA=0 kapatır.

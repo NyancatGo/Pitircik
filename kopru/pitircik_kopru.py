@@ -422,34 +422,35 @@ def _yedekli_cagir(fn, esik: float, etiket: str):
 
 
 class _OnSes:
-    """Akışta, LLM cevabı bitmeden başlatılan ilk cümle sesi. Bir istekte en fazla bir kez başlar;
-    tts_cumleleri yalnız cümle ve ton birebir tutarsa kullanır (yoksa boşa gider, cevap etkilenmez)."""
+    """Akışta, LLM cevabı bitmeden başlatılan cümle sesleri. Her cümle (sıra) bir istekte en fazla bir kez başlar;
+    tts_cumleleri yalnız aynı sıradaki cümle ve ton birebir tutarsa kullanır (yoksa boşa gider, cevap etkilenmez)."""
 
     def __init__(self, client):
         self.client = client
         self.kilit = threading.Lock()
-        self.cumle = self.ton = self.gorev = self.bas = None
+        self.isler = {}            # sira -> (cumle, ton, gorev, bas)
 
-    def baslat(self, cumle, duygu, jest):
+    def baslat(self, sira, cumle, duygu, jest):
         if duygu not in ("mutlu", "uzgun", "saskin", "notr"):
             duygu = "notr"
         ton = _ton_ipucu(duygu, _jest_sec(jest))
         with self.kilit:
-            if self.gorev is not None:
+            if sira in self.isler:
                 return
-            self.cumle, self.ton, self.bas = cumle, ton, time.time()
-            self.gorev = _on_tts_havuz.submit(_openai_tts_16k, self.client, cumle, ton)
-        log(f"  [AKIS] ilk cümle hazır ({len(cumle)} kr) -> sesi şimdiden üretiliyor")
+            self.isler[sira] = (cumle, ton, _on_tts_havuz.submit(_openai_tts_16k, self.client, cumle, ton),
+                                time.time())
+        log(f"  [AKIS] cümle {sira + 1} hazır ({len(cumle)} kr) -> sesi şimdiden üretiliyor")
 
-    def al(self, cumle, ton):
+    def al(self, sira, cumle, ton):
         """(gorev, bas) ya da None."""
         with self.kilit:
-            if self.gorev is not None and self.cumle == cumle and self.ton == ton:
-                return self.gorev, self.bas
+            kayit = self.isler.get(sira)
+        if kayit is not None and kayit[0] == cumle and kayit[1] == ton:
+            return kayit[2], kayit[3]
         return None
 
 
-_on_tts_havuz = ThreadPoolExecutor(max_workers=4, thread_name_prefix="on_tts")
+_on_tts_havuz = ThreadPoolExecutor(max_workers=8, thread_name_prefix="on_tts")
 
 
 def tts_cumleleri(cumleler: list, client, bosluk_ms: int = ayarlar.TTS_CUMLE_ARASI_MS, ton_ipucu: str = "",
@@ -459,7 +460,7 @@ def tts_cumleleri(cumleler: list, client, bosluk_ms: int = ayarlar.TTS_CUMLE_ARA
     TTS_YEDEK_ISTEK açıksa eşiği aşan cümleye bir yedek istek açılır; ilk başarıyla biten kullanılır.
     bosluk_ms: 2. cümleden itibaren başa eklenen sessizlik.
     ton_ipucu: boşsa talimat değişmez; doluysa bu cevabın her cümlesine (yedek istek dahil) eklenir.
-    on_ses: _OnSes; ilk cümle ve ton tutarsa erken başlamış ses kullanılır.
+    on_ses: _OnSes; aynı sıradaki cümle ve ton tutarsa erken başlamış ses kullanılır.
     ic_pad_ms: verilirse cümleler arasına bakan kenarlarda (ilkinin başı, sonuncunun sonu hariç) bu kadar
     sessizlik bırakılır; parçalı yolda cümle arası boşluğu kısaltır."""
     bosluk = bytes(2 * ayarlar.SAMPLE_RATE_ESP * bosluk_ms // 1000)
@@ -468,11 +469,11 @@ def tts_cumleleri(cumleler: list, client, bosluk_ms: int = ayarlar.TTS_CUMLE_ARA
     try:
         baslar, isler = [], []
         for i, cumle in enumerate(cumleler):
-            hazir = on_ses.al(cumle, ipucu) if (i == 0 and on_ses is not None) else None
+            hazir = on_ses.al(i, cumle, ipucu) if on_ses is not None else None
             if hazir is not None:
                 isler.append(hazir[0])
                 baslar.append(hazir[1])
-                log("  [AKIS] ilk cümlenin erken sesi kullanılıyor")
+                log(f"  [AKIS] cümle {i + 1} erken sesi kullanılıyor")
                 continue
             baslar.append(time.time())
             isler.append(ex.submit(_openai_tts_16k, client, cumle, ipucu))
@@ -880,13 +881,15 @@ def _json_dize_parcasi(ham: str):
 
 
 class _IlkCumleIzleyici:
-    """Akan JSON'u izler; duygu, jest ve cevabın ilk cümlesi kesinleşince cb(cumle, duygu, jest) bir kez çağrılır.
-    İlk cümle cumlelere_bol(cevap, ILK_PARCA_MIN_KR)[0] ile aynıdır: ikinci cümle başladıysa ya da cevap kapandıysa
-    kesindir."""
+    """Akan JSON'u izler; duygu ve jest kesinleşince cevabın her kesinleşen cümlesi için cb(sira, cumle, duygu, jest)
+    bir kez çağrılır (en fazla AKIS_ERKEN_CUMLE_MAX cümle). Cümleler cumlelere_bol(cevap, ILK_PARCA_MIN_KR) ile
+    aynıdır: bir cümle, ardından gelen cümle başladıysa ya da cevap kapandıysa kesindir (kısa kuyruk ancak son
+    cümleye eklenebilir)."""
 
     def __init__(self, cb):
         self.cb = cb
         self.tampon = ""
+        self.gonderilen = 0
         self.bitti = False
 
     def _alan(self, ad):
@@ -907,13 +910,17 @@ class _IlkCumleIzleyici:
         if not cevap:
             return
         cumleler = cumlelere_bol(cevap, ilk_min=ayarlar.ILK_PARCA_MIN_KR)
-        if not cumleler or (len(cumleler) < 2 and not c_tam):
-            return
-        self.bitti = True
-        try:
-            self.cb(cumleler[0], duygu, jest)
-        except Exception as e:  # noqa: BLE001
-            log(f"  [AKIS] ilk cümle sesi başlatılamadı ({type(e).__name__})")
+        kesin = len(cumleler) if c_tam else len(cumleler) - 1
+        kesin = min(kesin, int(getattr(ayarlar, "AKIS_ERKEN_CUMLE_MAX", 1)))
+        while self.gonderilen < kesin:
+            sira = self.gonderilen
+            self.gonderilen += 1
+            try:
+                self.cb(sira, cumleler[sira], duygu, jest)
+            except Exception as e:  # noqa: BLE001
+                log(f"  [AKIS] cümle {sira + 1} sesi başlatılamadı ({type(e).__name__})")
+        if c_tam or self.gonderilen >= int(getattr(ayarlar, "AKIS_ERKEN_CUMLE_MAX", 1)):
+            self.bitti = True
 
 
 def _akis_reddi(ex) -> bool:
@@ -924,7 +931,7 @@ def _akis_reddi(ex) -> bool:
 
 def _akisli_iste(client, kw, cb):
     """Aynı isteği stream=True ile atar, parçaları birleştirip normal yanıt gibi döner.
-    İçerik akarken ilk cümle hazır olunca cb çağrılır (araç çağrısı başlamışsa çağrılmaz).
+    İçerik akarken her cümle kesinleşince cb(sira, cumle, duygu, jest) çağrılır (araç çağrısı başlamışsa çağrılmaz).
     İstemci akışı desteklemezse (TypeError) ya da hesap akışa izin vermezse normal çağrıya düşer."""
     model = kw.get("model")
     if model in _akis_reddeden_modeller:
@@ -993,7 +1000,7 @@ def _llm_mesaj_iste(client, model, mesajlar, sec, arac_gonder, ilk_cumle_cb=None
     """(mesaj, durum, hata, usage). durum: tamam | yok | birak.
     Araç reddi yalnızca bu istekte: önbelleğe yazılmaz. tools varken yedek LLM_YEDEK_ARACLI_SN ile açılır
     (araçlar ancak kazanan cevap dönünce çalışır; kaybeden kopyanınki hiç çalışmaz).
-    ilk_cumle_cb verilir ve LLM_AKIS açıksa cevap akışla okunur; ilk cümle hazır olunca cb çağrılır."""
+    ilk_cumle_cb verilir ve LLM_AKIS açıksa cevap akışla okunur; her cümle kesinleşince cb çağrılır."""
     son = None
     esik = float(getattr(ayarlar, "LLM_YEDEK_ARACLI_SN", 0.0)) if arac_gonder else float(ayarlar.LLM_YEDEK_SN)
     akis = ilk_cumle_cb is not None and bool(getattr(ayarlar, "LLM_AKIS", False))
@@ -1520,7 +1527,7 @@ def llm_cagri(client, soru: str, m: int, e: int, sicaklik, gecmis=None,
     arac_kullan=False ise (selam) tools gönderilmez.
     arac_iz: {"kutlama": bool, "hava": dict|None} — yalnızca bu istek.
     gunluk_sohbet / gun_dilimi: sistem talimatına kısa bağlam (None = satır yok).
-    ilk_cumle_cb(cumle, duygu, jest): verilirse cevap akışla okunur, ilk cümle hazır olunca çağrılır."""
+    ilk_cumle_cb(sira, cumle, duygu, jest): verilirse cevap akışla okunur, her cümle kesinleşince çağrılır."""
     if arac_kullan is None:
         arac_kullan = bool(ayarlar.ARACLAR_ACIK)
     tavan = max(0, int(ayarlar.ARAC_TUR_MAX))
