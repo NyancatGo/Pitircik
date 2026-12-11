@@ -163,7 +163,10 @@ def _peaking_eq_sos(sr: int, f0: float, q: float, gain_db: float) -> np.ndarray:
     return np.array([[b0 / a0, b1 / a0, b2 / a0, 1.0, a1 / a0, a2 / a0]], dtype=np.float64)
 
 
-def postprocess_pcm16k(samples: np.ndarray, target_dbfs: float = ayarlar.NORMALIZE_TARGET_DBFS) -> bytes:
+def postprocess_pcm16k(samples: np.ndarray, target_dbfs: float = ayarlar.NORMALIZE_TARGET_DBFS,
+                       bas_pad_ms=None, son_pad_ms=None) -> bytes:
+    """Kenar sessizliğini kırpar, süzer ve seviyeler. bas_pad_ms / son_pad_ms: konuşmanın önünde / arkasında
+    bırakılacak sessizlik (None = SILENCE_PAD_MS)."""
     x = np.asarray(samples).astype(np.float32)
     if x.size == 0:
         return b""
@@ -178,9 +181,10 @@ def postprocess_pcm16k(samples: np.ndarray, target_dbfs: float = ayarlar.NORMALI
         if rms > esik:
             aktif.append(i)
     if aktif:
-        pad = int(sr * ayarlar.SILENCE_PAD_MS / 1000)
-        bas = max(0, aktif[0] * frame - pad)
-        son = min(x.size, (aktif[-1] + 1) * frame + pad)
+        pad_bas = int(sr * (ayarlar.SILENCE_PAD_MS if bas_pad_ms is None else bas_pad_ms) / 1000)
+        pad_son = int(sr * (ayarlar.SILENCE_PAD_MS if son_pad_ms is None else son_pad_ms) / 1000)
+        bas = max(0, aktif[0] * frame - pad_bas)
+        son = min(x.size, (aktif[-1] + 1) * frame + pad_son)
         x = x[bas:son]
     if x.size > 64:
         # 240 Hz alti alt-bas ugultusunu kes, 2.8 kHz konusma netligini artir, 6.8 kHz ustunu yumusat
@@ -440,13 +444,15 @@ _on_tts_havuz = ThreadPoolExecutor(max_workers=4, thread_name_prefix="on_tts")
 
 
 def tts_cumleleri(cumleler: list, client, bosluk_ms: int = ayarlar.TTS_CUMLE_ARASI_MS, ton_ipucu: str = "",
-                  on_ses=None):
+                  on_ses=None, ic_pad_ms=None):
     """OpenAI TTS'i cümle cümle PARALEL çalıştırır; her cümleyi köprü ses işlemesinden geçirip SIRAYLA verir.
     İlk cümle hazır olur olmaz verilir (sonrakiler arkada üretilmeye devam eder). Hata olursa istisna fırlatır.
     TTS_YEDEK_ISTEK açıksa eşiği aşan cümleye bir yedek istek açılır; ilk başarıyla biten kullanılır.
     bosluk_ms: 2. cümleden itibaren başa eklenen sessizlik.
     ton_ipucu: boşsa talimat değişmez; doluysa bu cevabın her cümlesine (yedek istek dahil) eklenir.
-    on_ses: _OnSes; ilk cümle ve ton tutarsa erken başlamış ses kullanılır."""
+    on_ses: _OnSes; ilk cümle ve ton tutarsa erken başlamış ses kullanılır.
+    ic_pad_ms: verilirse cümleler arasına bakan kenarlarda (ilkinin başı, sonuncunun sonu hariç) bu kadar
+    sessizlik bırakılır; parçalı yolda cümle arası boşluğu kısaltır."""
     bosluk = bytes(2 * ayarlar.SAMPLE_RATE_ESP * bosluk_ms // 1000)
     ipucu = ton_ipucu or ""
     ex = ThreadPoolExecutor(max_workers=max(1, 2 * len(cumleler)))
@@ -472,7 +478,10 @@ def tts_cumleleri(cumleler: list, client, bosluk_ms: int = ayarlar.TTS_CUMLE_ARA
                     gecen = time.time() - bas
                     log(f"  [TTS] cumle {i + 1} yavas ({gecen:.1f} sn) -> yedek istek")
                     adaylar.append(ex.submit(_openai_tts_16k, client, cumle, ipucu))
-            pcm = postprocess_pcm16k(_ilk_basarili(adaylar), ayarlar.NORMALIZE_TARGET_DBFS)
+            bas_pad = ic_pad_ms if (ic_pad_ms is not None and i > 0) else None
+            son_pad = ic_pad_ms if (ic_pad_ms is not None and i < len(cumleler) - 1) else None
+            pcm = postprocess_pcm16k(_ilk_basarili(adaylar), ayarlar.NORMALIZE_TARGET_DBFS,
+                                     bas_pad_ms=bas_pad, son_pad_ms=son_pad)
             if pcm:
                 yield (bosluk + pcm) if i else pcm
     finally:
@@ -1985,7 +1994,7 @@ def _parcali_ses_uret(kayit: SesParcalari, cumleler: list, b: dict):
     kaynak = "openai"
     try:
         for pcm in tts_cumleleri(cumleler, _client, bosluk_ms=0, ton_ipucu=b.get("ton_ipucu") or "",
-                                 on_ses=b.get("on_ses")):
+                                 on_ses=b.get("on_ses"), ic_pad_ms=ayarlar.PARCA_IC_PAD_MS):
             kayit.ekle(pcm)
             if ilk_ses is None:
                 ilk_ses = time.time() - b["t0"]
