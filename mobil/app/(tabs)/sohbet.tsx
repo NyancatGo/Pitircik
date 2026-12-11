@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useRef, useState } from 'react';
 import { FlatList, KeyboardAvoidingView, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { router, useFocusEffect } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -12,7 +12,66 @@ import type { SohbetTuru } from '@/src/types/robot';
 
 const ornekSorular = ['Kendini tanıtır mısın?', 'PWM nedir?', 'İki zar at'];
 
-function Mesaj({ tur, tema }: { tur: SohbetTuru; tema: Tema }) {
+/** Cevap gelmeden robotun ne yaptığını gösteren balon metni. */
+function canliYazi(durum: string | undefined, bekliyor: boolean): string | null {
+  if (durum === 'LISTENING') return 'Dinliyor';
+  if (durum === 'THINKING') return 'Düşünüyor';
+  if (durum === 'TALKING') return 'Konuşuyor';
+  return bekliyor ? 'Soruyu alıyor' : null;
+}
+
+/** Gönderilen ama henüz sohbet kaydına düşmemiş soru. */
+interface BekleyenSoru {
+  metin: string;
+  saat: string;
+  surum: number;
+  basladi: number;
+}
+
+const BEKLEYEN_EN_FAZLA_MS = 60_000;
+
+function simdiSaat(): string {
+  const t = new Date();
+  return String(t.getHours()).padStart(2, '0') + ':' + String(t.getMinutes()).padStart(2, '0');
+}
+
+/** Yalnız kendisi yeniden çizilen üç nokta; sohbet listesini her 400 ms'de çizdirmez. */
+function Noktalar({ renk }: { renk: string }) {
+  const [n, setN] = useState(1);
+  useEffect(() => {
+    const zaman = setInterval(() => setN((x) => (x % 3) + 1), 400);
+    return () => clearInterval(zaman);
+  }, []);
+  return <Text style={[styles.mesaj, { color: renk }]}>{'.'.repeat(n)}</Text>;
+}
+
+function CanliBalon({ bekleyen, yazi, tema }: { bekleyen: BekleyenSoru | null; yazi: string | null; tema: Tema }) {
+  if (!bekleyen && !yazi) return null;
+  return (
+    <View style={[styles.tur, styles.canliTur]}>
+      {bekleyen ? (
+        <View style={[styles.balon, styles.kullanici, { backgroundColor: tema.anaEylem }]}>
+          <Text selectable style={[styles.mesaj, { color: tema.eylemMetin }]}>{bekleyen.metin}</Text>
+          <Text style={[styles.saat, { color: tema.eylemMetin }]}>{bekleyen.saat}</Text>
+        </View>
+      ) : null}
+      {yazi ? (
+        <View style={styles.robotSatiri} accessibilityLiveRegion="polite" accessibilityLabel={'Pıtırcık ' + yazi.toLowerCase()}>
+          <PitiSimge boyut={29} />
+          <View style={styles.robotGovde}>
+            <Text style={[styles.mesajSahibi, { color: tema.ikincilMetin }]}>Pıtırcık</Text>
+            <View style={[styles.balon, styles.robotBalonu, styles.canliBalon, { backgroundColor: tema.yuzey, borderColor: tema.kenar }]}>
+              <Text style={[styles.mesaj, { color: tema.ikincilMetin }]}>{yazi}</Text>
+              <Noktalar renk={tema.ikincilMetin} />
+            </View>
+          </View>
+        </View>
+      ) : null}
+    </View>
+  );
+}
+
+const Mesaj = memo(function Mesaj({ tur, tema }: { tur: SohbetTuru; tema: Tema }) {
   const saat = tur.zaman.includes('T') ? tur.zaman.slice(11, 16) : tur.zaman.slice(-8, -3);
   return (
     <View style={styles.tur}>
@@ -33,7 +92,7 @@ function Mesaj({ tur, tema }: { tur: SohbetTuru; tema: Tema }) {
       </View>
     </View>
   );
-}
+});
 
 export default function SohbetEkrani() {
   const { durum, sohbet, sorGonder, sohbetYenile, ornekMod, baglanti } = useBaglanti();
@@ -41,6 +100,7 @@ export default function SohbetEkrani() {
   const [gonderiliyor, setGonderiliyor] = useState(false);
   const [hata, setHata] = useState<string | null>(null);
   const [yenilemeHatasi, setYenilemeHatasi] = useState<string | null>(null);
+  const [bekleyen, setBekleyen] = useState<BekleyenSoru | null>(null);
   const liste = useRef<FlatList<SohbetTuru>>(null);
   const girdi = useRef<React.ComponentRef<typeof TextInput>>(null);
   const insets = useSafeAreaInsets();
@@ -52,6 +112,19 @@ export default function SohbetEkrani() {
   const mesgul = !ornekMod && ['LISTENING', 'THINKING', 'TALKING'].includes(robot?.durum ?? '');
   const gunlukDoldu = !ornekMod && Boolean(kopru && kopru.gunluk_istek >= kopru.gunluk_sinir);
   const engelli = gonderiliyor || cevrimdisi || mesgul || gunlukDoldu;
+  // Gönderilen soru, köprüde yeni bir sohbet turu oluşunca (cevap gelince) gerçek balonla yer değiştirir.
+  const gorunenSoru = bekleyen && bekleyen.surum === sohbet.sohbet_surum ? bekleyen : null;
+  const canli = ornekMod || !robot?.cevrimici ? null : canliYazi(robot.durum, gorunenSoru !== null);
+  const canliVar = gorunenSoru !== null || canli !== null;
+
+  useEffect(() => {
+    if (!bekleyen) return;
+    const kalan = BEKLEYEN_EN_FAZLA_MS - (Date.now() - bekleyen.basladi);
+    const zaman = setTimeout(() => setBekleyen(null), Math.max(0, kalan));
+    return () => clearTimeout(zaman);
+  }, [bekleyen]);
+
+  const renderItem = useCallback(({ item }: { item: SohbetTuru }) => <Mesaj tur={item} tema={tema} />, [tema]);
 
   useFocusEffect(useCallback(() => {
     if (ornekMod || sohbetSurumu === undefined) return;
@@ -63,10 +136,10 @@ export default function SohbetEkrani() {
   }, [ornekMod, sohbetSurumu, sohbetYenile]));
 
   useEffect(() => {
-    if (sohbet.turlar.length === 0) return;
+    if (sohbet.turlar.length === 0 && !canliVar) return;
     const zaman = setTimeout(() => liste.current?.scrollToEnd({ animated: true }), 100);
     return () => clearTimeout(zaman);
-  }, [sohbet.turlar.length]);
+  }, [sohbet.turlar.length, sohbet.sohbet_surum, canliVar]);
 
   async function gonder() {
     const soru = metin.trim();
@@ -74,9 +147,12 @@ export default function SohbetEkrani() {
     setGonderiliyor(true);
     setHata(null);
     setMetin('');
+    // Soru balonu cevabı beklemeden hemen görünsün.
+    if (!ornekMod) setBekleyen({ metin: soru, saat: simdiSaat(), surum: sohbet.sohbet_surum, basladi: Date.now() });
     try {
       await sorGonder(soru);
     } catch (e) {
+      setBekleyen(null);
       setMetin(soru);
       setHata(hataYazisi(e));
     } finally {
@@ -109,10 +185,11 @@ export default function SohbetEkrani() {
           ref={liste}
           data={sohbet.turlar}
           keyExtractor={(tur, n) => tur.zaman + '-' + n}
-          renderItem={({ item }) => <Mesaj tur={item} tema={tema} />}
+          renderItem={renderItem}
           keyboardShouldPersistTaps="handled"
-          contentContainerStyle={[styles.liste, sohbet.turlar.length === 0 && styles.bosListe]}
-          ListEmptyComponent={(
+          contentContainerStyle={[styles.liste, sohbet.turlar.length === 0 && !canliVar && styles.bosListe]}
+          ListFooterComponent={<CanliBalon bekleyen={gorunenSoru} yazi={canli} tema={tema} />}
+          ListEmptyComponent={canliVar ? undefined : (
             <View style={styles.bos}>
               <PitiSimge boyut={58} />
               <Text style={[styles.bosBaslik, { color: tema.metin }]}>{cevrimdisi ? 'Pıtırcık’la eşleş' : 'İlk sorunu sor'}</Text>
@@ -139,7 +216,6 @@ export default function SohbetEkrani() {
         {hata || yenilemeHatasi ? (
           <Text accessibilityLiveRegion="polite" style={[styles.hata, { color: tema.hata }]}>{hata || yenilemeHatasi}</Text>
         ) : null}
-        {gonderiliyor ? <Text accessibilityLiveRegion="polite" style={[styles.hata, { color: tema.ikincilMetin }]}>Robotun onayı bekleniyor…</Text> : null}
         <View style={[styles.yazma, { backgroundColor: tema.yuzey, borderColor: tema.kenar }]}>
           <TextInput ref={girdi} value={metin} onChangeText={setMetin} onSubmitEditing={gonder} returnKeyType="send"
             placeholder={ipucu} placeholderTextColor={tema.ikincilMetin} style={[styles.girdi, { color: tema.metin }]}
@@ -167,6 +243,8 @@ const styles = StyleSheet.create({
   liste: { gap: 17, paddingVertical: 16, flexGrow: 1 },
   bosListe: { justifyContent: 'center' },
   tur: { gap: 11 },
+  canliTur: { marginTop: 17 },
+  canliBalon: { flexDirection: 'row', alignItems: 'baseline' },
   balon: { borderRadius: 19, paddingHorizontal: 14, paddingVertical: 10, borderWidth: 1, borderColor: 'transparent' },
   kullanici: { maxWidth: '86%', alignSelf: 'flex-end', borderBottomRightRadius: 5 },
   robotSatiri: { gap: 8, flexDirection: 'row', alignItems: 'flex-end', maxWidth: '90%' },
