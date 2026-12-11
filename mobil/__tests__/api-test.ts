@@ -22,6 +22,11 @@ test('QR eşleştirmesi okunur, anahtar URL içinde saklanmaz', () => {
   const veri = 'pitircik://eslestir?adres=192.168.137.1%3A5000&anahtar=test-anahtari-12345678901234567890';
   expect(eslestirmeCoz(veri)).toEqual(baglanti);
   expect(() => eslestirmeCoz('https://ornek.test')).toThrow();
+  expect(eslestirmeCoz('  pitircik://eslestir/?anahtar=test-anahtari-12345678901234567890&adres=http%3A%2F%2F192.168.137.1%3A5000\n'))
+    .toEqual(baglanti);
+  expect(() => eslestirmeCoz('pitircik://baska?adres=1.2.3.4&anahtar=test-anahtari-12345678901234567890')).toThrow();
+  expect(() => eslestirmeCoz('pitircik://eslestir?adres=1.2.3.4&anahtar=kisa')).toThrow();
+  expect(() => eslestirmeCoz('pitircik://eslestir?anahtar=test-anahtari-12345678901234567890')).toThrow();
 });
 
 test('durum isteği anahtar başlığıyla yapılır', async () => {
