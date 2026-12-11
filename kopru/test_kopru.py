@@ -888,8 +888,8 @@ def offline_testler():
     j2 = r2.get_json() or {}
     m2 = _mesajlar()
     beklenen_json = json.dumps(
-        {"cevap": j1.get("cevap"), "duygu": j1.get("duygu"), "ekran": j1.get("ekran"),
-         "jest": j1.get("jest"), "devam_dinle": j1.get("devam_dinle")},
+        {"duygu": j1.get("duygu"), "jest": j1.get("jest"), "cevap": j1.get("cevap"),
+         "ekran": j1.get("ekran"), "devam_dinle": j1.get("devam_dinle")},
         ensure_ascii=False)
     kontrol("ayni oturum: onceki soru ve cevap JSON'u, sonra yeni soru",
             r2.status_code == 200 and [x["role"] for x in m2] == ["system", "user", "assistant", "user"]
@@ -1927,7 +1927,8 @@ def beyin2_testleri(c, gecici):
         oz = sema["properties"]
         kontrol("şema jest/devam_dinle strict ve zorunlu",
                 K._SEMA["strict"] is True and sema["additionalProperties"] is False
-                and sema["required"] == ["cevap", "duygu", "ekran", "jest", "devam_dinle"]
+                and sema["required"] == ["duygu", "jest", "cevap", "ekran", "devam_dinle"]
+                and list(oz) == ["duygu", "jest", "cevap", "ekran", "devam_dinle"]
                 and oz["duygu"]["enum"] == ["mutlu", "uzgun", "saskin", "notr"]
                 and oz["jest"]["type"] == "string" and oz["jest"]["enum"] == list(K._JESTLER)
                 and oz["devam_dinle"]["type"] == "boolean")
@@ -3491,6 +3492,207 @@ def isinma_testi():
     kontrol("talimat ilk cümleyi kısa ister", "İlk cümlen çok kısa" in metin)
 
 
+class _AkisIstemci:
+    """Akış (stream=True) destekleyen sahte OpenAI. parcalar: içerik parçaları; araclar: tool_call delta listesi."""
+
+    def __init__(self, parcalar=(), araclar=(), hata=None, tip_hatasi=False, tam=None):
+        self.parcalar, self.araclar = list(parcalar), list(araclar)
+        self.hata, self.tip_hatasi, self.tam = hata, tip_hatasi, tam
+        self.kwlar = []
+        self.kapandi = False
+        self.chat = SimpleNamespace(completions=SimpleNamespace(create=self._create))
+
+    def _create(self, **kw):
+        self.kwlar.append(kw)
+        if kw.get("stream"):
+            if self.tip_hatasi:
+                raise TypeError("unexpected keyword argument 'stream_options'")
+            if self.hata is not None:
+                raise self.hata
+            return self._akis()
+        icerik = self.tam if self.tam is not None else "".join(self.parcalar)
+        return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content=icerik, tool_calls=None))],
+                               usage=None)
+
+    def _akis(self):
+        istemci = self
+
+        class _Akis:
+            def __iter__(self):
+                for tc in istemci.araclar:
+                    yield SimpleNamespace(choices=[SimpleNamespace(delta=SimpleNamespace(content=None, tool_calls=[tc]))],
+                                          usage=None)
+                for c in istemci.parcalar:
+                    yield SimpleNamespace(choices=[SimpleNamespace(delta=SimpleNamespace(content=c, tool_calls=None))],
+                                          usage=None)
+                yield SimpleNamespace(choices=[], usage=SimpleNamespace(prompt_tokens=100, completion_tokens=20))
+
+            def close(self):
+                istemci.kapandi = True
+        return _Akis()
+
+
+def _harf_harf(metin, adim=3):
+    return [metin[i:i + adim] for i in range(0, len(metin), adim)]
+
+
+def akis_testi():
+    print("\n== cevabı akıtma (ilk cümle erken sese) ==")
+    J = K._json_dize_parcasi
+    kontrol("yarım dize", J('Merh') == ("Merh", False))
+    kontrol("kapanan dize", J('Selam!", "ekran": "x"') == ("Selam!", True))
+    kontrol("kaçışlı tırnak", J(r'O \"evet\" dedi"') == ('O "evet" dedi', True))
+    kontrol("yarım kaçış atılır", J('Merhaba\\') == ("Merhaba", False) and J(r'Ok \u00') == ("Ok ", False))
+    kontrol("unicode kaçış", J(r'Çok"') == ("Çok", True))
+
+    tam = {"duygu": "saskin", "jest": "merak",
+           "cevap": "Ölen dev yıldızlardan oluşur! Yakıtı biten yıldız kendi üstüne çöker; ışık bile kaçamaz. "
+                    "Müthiş değil mi?",
+           "ekran": "Kara delik", "devam_dinle": False}
+    metin = json.dumps(tam, ensure_ascii=False)
+    beklenen = K.cumlelere_bol(tam["cevap"], ilk_min=ayarlar.ILK_PARCA_MIN_KR)[0]
+    cagrilar = []
+    iz = K._IlkCumleIzleyici(lambda *a: cagrilar.append(a))
+    ates_an = None
+    for i, p in enumerate(_harf_harf(metin, 1)):
+        iz.besle(p)
+        if cagrilar and ates_an is None:
+            ates_an = i
+    kontrol("ilk cümle bir kez, doğru metin ve tonla",
+            cagrilar == [(beklenen, "saskin", "merak")], cagrilar)
+    kontrol("ilk cümle JSON bitmeden hazır", ates_an is not None and ates_an < len(metin) // 2, ates_an)
+
+    tek = json.dumps({"duygu": "mutlu", "jest": "yok", "cevap": "Selam dostum!", "ekran": "Selam",
+                      "devam_dinle": False}, ensure_ascii=False)
+    cagrilar.clear()
+    iz = K._IlkCumleIzleyici(lambda *a: cagrilar.append(a))
+    for p in _harf_harf(tek):
+        iz.besle(p)
+    kontrol("tek cümlelik cevap kapanınca", cagrilar == [("Selam dostum!", "mutlu", "yok")], cagrilar)
+
+    kisa_kuyruk = json.dumps({"duygu": "mutlu", "jest": "yok", "cevap": "Merhaba dostum! Nasılsın?",
+                              "ekran": "x", "devam_dinle": True}, ensure_ascii=False)
+    cagrilar.clear()
+    iz = K._IlkCumleIzleyici(lambda *a: cagrilar.append(a))
+    for p in _harf_harf(kisa_kuyruk, 1):
+        iz.besle(p)
+    kontrol("kısa kuyruk birleşir (cumlelere_bol ile aynı)",
+            cagrilar == [(K.cumlelere_bol("Merhaba dostum! Nasılsın?", ilk_min=ayarlar.ILK_PARCA_MIN_KR)[0],
+                          "mutlu", "yok")], cagrilar)
+
+    ters = '{"cevap": "Ölen dev yıldızlardan oluşur! Yakıtı biten yıldız çöker.", "ekran": "x", ' \
+           '"duygu": "uzgun", "jest": "yok", "devam_dinle": false}'
+    cagrilar.clear()
+    iz = K._IlkCumleIzleyici(lambda *a: cagrilar.append(a))
+    for p in _harf_harf(ters):
+        iz.besle(p)
+    kontrol("duygu sonra gelirse onu bekler", cagrilar == [("Ölen dev yıldızlardan oluşur!", "uzgun", "yok")],
+            cagrilar)
+    tuzak = '{"duygu": "mutlu", "jest": "yok", "ekran": "x\\", \\"cevap\\": \\"Sahte cümle burada! Ve devamı uzun", ' \
+            '"cevap": "Gerçek cevap bu! Ve devamı da uzun gelir."}'
+    cagrilar.clear()
+    iz = K._IlkCumleIzleyici(lambda *a: cagrilar.append(a))
+    for p in _harf_harf(tuzak):
+        iz.besle(p)
+    kontrol("dize içindeki sahte anahtar sayılmaz", cagrilar == [("Gerçek cevap bu!", "mutlu", "yok")], cagrilar)
+
+    eski_modeller = list(K._llm_modeller)
+    eski_onb = {k: dict(v) for k, v in K._llm_secenek_onbellek.items()}
+    eski_red = set(K._akis_reddeden_modeller)
+    try:
+        K._llm_modeller[:] = ["gpt-5-mini"]
+        K._llm_secenek_onbellek.clear()
+        K._akis_reddeden_modeller.clear()
+        istemci = _AkisIstemci(_harf_harf(metin, 4))
+        cagrilar.clear()
+        with patch.object(ayarlar, "LLM_AKIS", True):
+            veri, model, _, aiz = K.llm_cagri(istemci, "Kara delikler nasıl oluşur?", 50, 50, None,
+                                              arac_kullan=False, ilk_cumle_cb=lambda *a: cagrilar.append(a))
+        kontrol("akışla gelen JSON tam okunur", veri == tam and model == "gpt-5-mini", veri)
+        kontrol("akış isteği stream ve usage ister",
+                istemci.kwlar and istemci.kwlar[0].get("stream") is True
+                and istemci.kwlar[0].get("stream_options") == {"include_usage": True})
+        kontrol("akışta ilk cümle geri çağrısı", cagrilar == [(beklenen, "saskin", "merak")], cagrilar)
+        kontrol("akış usage okunur", (aiz.get("tokenler") or {}).get("girdi") == 100, aiz.get("tokenler"))
+        kontrol("akış kapatılır", istemci.kapandi)
+
+        istemci = _AkisIstemci(_harf_harf(metin, 4))
+        with patch.object(ayarlar, "LLM_AKIS", True):
+            K.llm_cagri(istemci, "Kara delikler nasıl oluşur?", 50, 50, None, arac_kullan=False)
+        kontrol("geri çağrı yoksa akış yok", "stream" not in istemci.kwlar[0])
+        istemci = _AkisIstemci(_harf_harf(metin, 4))
+        with patch.object(ayarlar, "LLM_AKIS", False):
+            K.llm_cagri(istemci, "Kara delikler nasıl oluşur?", 50, 50, None, arac_kullan=False,
+                        ilk_cumle_cb=lambda *a: None)
+        kontrol("LLM_AKIS kapalıysa akış yok", "stream" not in istemci.kwlar[0])
+
+        istemci = _AkisIstemci(_harf_harf(metin, 4), tip_hatasi=True)
+        with patch.object(ayarlar, "LLM_AKIS", True):
+            veri, _, _, _ = K.llm_cagri(istemci, "soru", 50, 50, None, arac_kullan=False,
+                                        ilk_cumle_cb=lambda *a: None)
+        kontrol("akış parametresi tanınmazsa normal çağrı", veri == tam and len(istemci.kwlar) == 2)
+
+        istemci = _AkisIstemci(_harf_harf(metin, 4),
+                               hata=Exception("Your organization must be verified to stream this model."))
+        with patch.object(ayarlar, "LLM_AKIS", True):
+            veri, _, _, _ = K.llm_cagri(istemci, "soru", 50, 50, None, arac_kullan=False,
+                                        ilk_cumle_cb=lambda *a: None)
+            kontrol("hesap akışa izin vermezse normal çağrı", veri == tam)
+            istemci.kwlar.clear()
+            K.llm_cagri(istemci, "soru", 50, 50, None, arac_kullan=False, ilk_cumle_cb=lambda *a: None)
+        kontrol("akış reddi hatırlanır", "gpt-5-mini" in K._akis_reddeden_modeller
+                and len(istemci.kwlar) == 1 and "stream" not in istemci.kwlar[0])
+        K._akis_reddeden_modeller.clear()
+
+        arac_parcalari = [
+            SimpleNamespace(index=0, id="call_1", function=SimpleNamespace(name="zar_at", arguments='{"ad')),
+            SimpleNamespace(index=0, id=None, function=SimpleNamespace(name=None, arguments='et": 2}')),
+        ]
+        istemci = _AkisIstemci([], araclar=arac_parcalari)
+        cagrilar.clear()
+        r = K._akisli_iste(istemci, {"model": "gpt-5-mini", "messages": []}, lambda *a: cagrilar.append(a))
+        tc = r.choices[0].message.tool_calls
+        kontrol("akışta araç çağrısı birleşir",
+                K._arac_cagrilarini_al(r.choices[0].message)
+                == [{"id": "call_1", "type": "function", "function": {"name": "zar_at", "arguments": '{"adet": 2}'}}]
+                and not cagrilar and r.choices[0].message.content is None, tc)
+    finally:
+        K._llm_modeller[:] = eski_modeller
+        K._llm_secenek_onbellek.clear()
+        K._llm_secenek_onbellek.update(eski_onb)
+        K._akis_reddeden_modeller.clear()
+        K._akis_reddeden_modeller.update(eski_red)
+
+    # Erken ses tts_cumleleri'nde yalnız birebir tutarsa kullanılır.
+    sr = ayarlar.SAMPLE_RATE_ESP
+    uretilen = []
+
+    def _sahte_tts(_c, cumle, ton=""):
+        uretilen.append((cumle, ton))
+        return (np.sin(np.linspace(0, 200, sr // 2)) * 8000).astype(np.int16)
+
+    on = K._OnSes(object())
+    with patch.object(K, "_openai_tts_16k", _sahte_tts), patch.object(ayarlar, "TTS_YEDEK_ISTEK", False):
+        on.baslat("Ölen dev yıldızlardan oluşur!", "saskin", "merak")
+        on.gorev.result(timeout=5)
+        uretilen.clear()
+        ton = K._ton_ipucu("saskin", "merak")
+        parcalar = list(K.tts_cumleleri(["Ölen dev yıldızlardan oluşur!", "Yakıtı biten yıldız çöker."],
+                                        object(), bosluk_ms=0, ton_ipucu=ton, on_ses=on))
+        kontrol("erken ses kullanılır, ilk cümle yeniden üretilmez",
+                len(parcalar) == 2 and [c for c, _ in uretilen] == ["Yakıtı biten yıldız çöker."], uretilen)
+        on.baslat("Başka cümle!", "mutlu", "yok")
+        kontrol("ikinci başlatma yok sayılır", on.cumle == "Ölen dev yıldızlardan oluşur!")
+        uretilen.clear()
+        list(K.tts_cumleleri(["Ölen dev yıldızlardan oluşur!", "Yakıtı biten yıldız çöker."],
+                             object(), bosluk_ms=0, ton_ipucu=K._ton_ipucu("mutlu", "yok"), on_ses=on))
+        kontrol("ton değiştiyse erken ses kullanılmaz", len(uretilen) == 2, uretilen)
+        uretilen.clear()
+        list(K.tts_cumleleri(["Başka bir ilk cümle!", "Yakıtı biten yıldız çöker."],
+                             object(), bosluk_ms=0, ton_ipucu=ton, on_ses=on))
+        kontrol("metin değiştiyse erken ses kullanılmaz", len(uretilen) == 2, uretilen)
+
+
 if __name__ == "__main__":
     offline = "--offline" in sys.argv
     canli = not offline and bool(os.environ.get("OPENAI_API_KEY", "").strip())
@@ -3504,6 +3706,7 @@ if __name__ == "__main__":
         KAYIT = eski_kayit
     hizli_yol_testi()
     isinma_testi()
+    akis_testi()
     if canli:
         canli_testler()
     uygulama_testleri()

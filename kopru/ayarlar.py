@@ -78,6 +78,10 @@ LLM_YEDEK_SN = 4.0
 # Araçlı (tools) ilk istek daha uzun sürer; yedeği daha geç aç. 0 = araçlıda yedek yok (eski davranış).
 # Araç ancak cevap gelince çalışır, kaybeden kopyanın araçları hiç çalışmaz.
 LLM_YEDEK_ARACLI_SN = 6.0
+# Cevabı akıtma: parçalı yolda LLM cevabı akış (stream) olarak okunur; ilk cümle bitince, JSON tamamlanmadan
+# onun sesi üretilmeye başlar. Şema sırası duygu, jest, cevap olduğu için ton baştan bilinir.
+# PITIRCIK_LLM_AKIS=0 kapatır (eski davranış: JSON bitince ses).
+LLM_AKIS = os.getenv("PITIRCIK_LLM_AKIS", "1").strip() != "0"
 # Isınma: köprü açılınca ve son LLM çağrısından ISINMA_ARALIK_SN sonra araç şemaları + sabit talimatla minik bir
 # LLM çağrısı yapılır (OpenAI önek önbelleği ~5-10 dk yaşar; ilk soru soğuk başlamasın). Günlük sayaca yazılmaz.
 # Köprü açılışından ya da son gerçek sorudan ISINMA_SURE_SN sonra durur. PITIRCIK_ISINMA=0 kapatır.
@@ -275,12 +279,12 @@ SISTEM_TALIMATI_SABIT = (
     "- Güvenlik: kendine zarar ya da çok kötü ruh hâli ifadesinde şefkatle yaklaş, güvendiği biriyle veya acilde "
     "112 ile konuşmasını öner. Tıbbi, hukuki, finansal kesin tavsiye verme.\n"
     "\n"
-    "JSON alanları:\n"
-    "- \"cevap\": sesli metin.\n"
+    "JSON alanları (bu sırayla):\n"
     "- \"duygu\": mutlu | uzgun | saskin | notr.\n"
     "- \"jest\": çoğunda \"yok\"; goz_kirp, kalp, yildiz, utanma, gulme, dusunme, saskin_zipla, uykulu, merak.\n"
-    "- \"devam_dinle\": yalnız cevabın kullanıcıdan hemen sesli yanıt bekleyen bir soruyla bitiyorsa true.\n"
+    "- \"cevap\": sesli metin.\n"
     "- \"ekran\": ASCII özeti (ğ→g, ş→s, ı→i, İ→I, ö→o, ü→u, ç→c), en fazla 4 satır x 21 karakter (\\n ile).\n"
+    "- \"devam_dinle\": yalnız cevabın kullanıcıdan hemen sesli yanıt bekleyen bir soruyla bitiyorsa true.\n"
     "\n"
     "Örnek tarz (aynen tekrar etme):\n"
     "- \"Seni seviyorum Pıtırcık.\" -> \"Ayy, ben de seni! Devrelerim bir anda ısındı.\" (mutlu, utanma, false)\n"

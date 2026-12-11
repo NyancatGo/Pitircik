@@ -24,6 +24,7 @@ import wave
 from collections import OrderedDict, deque
 from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from datetime import datetime
+from types import SimpleNamespace
 
 import numpy as np
 from flask import Flask, jsonify, request, Response
@@ -407,18 +408,57 @@ def _yedekli_cagir(fn, esik: float, etiket: str):
         ex.shutdown(wait=False, cancel_futures=True)
 
 
-def tts_cumleleri(cumleler: list, client, bosluk_ms: int = ayarlar.TTS_CUMLE_ARASI_MS, ton_ipucu: str = ""):
+class _OnSes:
+    """Akışta, LLM cevabı bitmeden başlatılan ilk cümle sesi. Bir istekte en fazla bir kez başlar;
+    tts_cumleleri yalnız cümle ve ton birebir tutarsa kullanır (yoksa boşa gider, cevap etkilenmez)."""
+
+    def __init__(self, client):
+        self.client = client
+        self.kilit = threading.Lock()
+        self.cumle = self.ton = self.gorev = self.bas = None
+
+    def baslat(self, cumle, duygu, jest):
+        if duygu not in ("mutlu", "uzgun", "saskin", "notr"):
+            duygu = "notr"
+        ton = _ton_ipucu(duygu, _jest_sec(jest))
+        with self.kilit:
+            if self.gorev is not None:
+                return
+            self.cumle, self.ton, self.bas = cumle, ton, time.time()
+            self.gorev = _on_tts_havuz.submit(_openai_tts_16k, self.client, cumle, ton)
+        log(f"  [AKIS] ilk cümle hazır ({len(cumle)} kr) -> sesi şimdiden üretiliyor")
+
+    def al(self, cumle, ton):
+        """(gorev, bas) ya da None."""
+        with self.kilit:
+            if self.gorev is not None and self.cumle == cumle and self.ton == ton:
+                return self.gorev, self.bas
+        return None
+
+
+_on_tts_havuz = ThreadPoolExecutor(max_workers=4, thread_name_prefix="on_tts")
+
+
+def tts_cumleleri(cumleler: list, client, bosluk_ms: int = ayarlar.TTS_CUMLE_ARASI_MS, ton_ipucu: str = "",
+                  on_ses=None):
     """OpenAI TTS'i cümle cümle PARALEL çalıştırır; her cümleyi köprü ses işlemesinden geçirip SIRAYLA verir.
     İlk cümle hazır olur olmaz verilir (sonrakiler arkada üretilmeye devam eder). Hata olursa istisna fırlatır.
     TTS_YEDEK_ISTEK açıksa eşiği aşan cümleye bir yedek istek açılır; ilk başarıyla biten kullanılır.
     bosluk_ms: 2. cümleden itibaren başa eklenen sessizlik.
-    ton_ipucu: boşsa talimat değişmez; doluysa bu cevabın her cümlesine (yedek istek dahil) eklenir."""
+    ton_ipucu: boşsa talimat değişmez; doluysa bu cevabın her cümlesine (yedek istek dahil) eklenir.
+    on_ses: _OnSes; ilk cümle ve ton tutarsa erken başlamış ses kullanılır."""
     bosluk = bytes(2 * ayarlar.SAMPLE_RATE_ESP * bosluk_ms // 1000)
     ipucu = ton_ipucu or ""
     ex = ThreadPoolExecutor(max_workers=max(1, 2 * len(cumleler)))
     try:
         baslar, isler = [], []
-        for cumle in cumleler:
+        for i, cumle in enumerate(cumleler):
+            hazir = on_ses.al(cumle, ipucu) if (i == 0 and on_ses is not None) else None
+            if hazir is not None:
+                isler.append(hazir[0])
+                baslar.append(hazir[1])
+                log("  [AKIS] ilk cümlenin erken sesi kullanılıyor")
+                continue
             baslar.append(time.time())
             isler.append(ex.submit(_openai_tts_16k, client, cumle, ipucu))
         for i, (cumle, gorev, bas) in enumerate(zip(cumleler, isler, baslar)):
@@ -653,14 +693,16 @@ _SEMA = {
     "strict": True,
     "schema": {
         "type": "object",
+        # Sıra önemli: model alanları bu sırayla yazar. duygu ve jest önce gelir ki akışta ilk cümlenin
+        # tonu cevap metni gelmeden bilinsin.
         "properties": {
-            "cevap": {"type": "string"},
             "duygu": {"type": "string", "enum": ["mutlu", "uzgun", "saskin", "notr"]},
-            "ekran": {"type": "string"},
             "jest": {"type": "string", "enum": list(_JESTLER)},
+            "cevap": {"type": "string"},
+            "ekran": {"type": "string"},
             "devam_dinle": {"type": "boolean"},
         },
-        "required": ["cevap", "duygu", "ekran", "jest", "devam_dinle"],
+        "required": ["duygu", "jest", "cevap", "ekran", "devam_dinle"],
         "additionalProperties": False,
     },
 }
@@ -784,18 +826,158 @@ def _token_ekle(toplam, yeni):
     return {"girdi": g, "onbellek": onb, "cikti": c, "cagri": cagri, "onbellek_yuzde": yuzde}
 
 
-def _llm_mesaj_iste(client, model, mesajlar, sec, arac_gonder):
+_AKIS_ANAHTAR = {ad: re.compile(r'[{,]\s*"' + ad + r'"\s*:\s*"') for ad in ("duygu", "jest", "cevap")}
+_akis_reddeden_modeller = set()
+
+
+def _json_dize_parcasi(ham: str):
+    """Açılış tırnağından sonraki (belki yarım) JSON dizesini çözer. (metin, kapandi).
+    Yarım kaçış dizisi ya da yarım vekil çift atılır; çözülemezse ("", False)."""
+    i, kapandi = 0, False
+    while i < len(ham):
+        ch = ham[i]
+        if ch == "\\":
+            if i + 1 >= len(ham):
+                break
+            if ham[i + 1] == "u":
+                if i + 6 > len(ham):
+                    break
+                i += 6
+                continue
+            i += 2
+            continue
+        if ch == '"':
+            kapandi = True
+            break
+        i += 1
+    govde = ham[:i]
+    for _ in range(3):
+        try:
+            return json.loads('"' + govde + '"'), kapandi
+        except (json.JSONDecodeError, ValueError):
+            if kapandi or len(govde) < 6:
+                return "", False
+            govde = govde[:-6]          # yalnız kalmış \ud83d gibi yarım vekil
+    return "", False
+
+
+class _IlkCumleIzleyici:
+    """Akan JSON'u izler; duygu, jest ve cevabın ilk cümlesi kesinleşince cb(cumle, duygu, jest) bir kez çağrılır.
+    İlk cümle cumlelere_bol(cevap, ILK_PARCA_MIN_KR)[0] ile aynıdır: ikinci cümle başladıysa ya da cevap kapandıysa
+    kesindir."""
+
+    def __init__(self, cb):
+        self.cb = cb
+        self.tampon = ""
+        self.bitti = False
+
+    def _alan(self, ad):
+        m = _AKIS_ANAHTAR[ad].search(self.tampon)
+        if not m:
+            return None, False
+        return _json_dize_parcasi(self.tampon[m.end():])
+
+    def besle(self, parca: str):
+        if self.bitti or not parca:
+            return
+        self.tampon += parca
+        duygu, d_tam = self._alan("duygu")
+        jest, j_tam = self._alan("jest")
+        if not (d_tam and j_tam):
+            return
+        cevap, c_tam = self._alan("cevap")
+        if not cevap:
+            return
+        cumleler = cumlelere_bol(cevap, ilk_min=ayarlar.ILK_PARCA_MIN_KR)
+        if not cumleler or (len(cumleler) < 2 and not c_tam):
+            return
+        self.bitti = True
+        try:
+            self.cb(cumleler[0], duygu, jest)
+        except Exception as e:  # noqa: BLE001
+            log(f"  [AKIS] ilk cümle sesi başlatılamadı ({type(e).__name__})")
+
+
+def _akis_reddi(ex) -> bool:
+    s = str(ex).lower()
+    return "stream" in s and any(k in s for k in ("verif", "unsupported", "not supported", "not allowed",
+                                                   "invalid", "unrecognized", "does not support"))
+
+
+def _akisli_iste(client, kw, cb):
+    """Aynı isteği stream=True ile atar, parçaları birleştirip normal yanıt gibi döner.
+    İçerik akarken ilk cümle hazır olunca cb çağrılır (araç çağrısı başlamışsa çağrılmaz).
+    İstemci akışı desteklemezse (TypeError) ya da hesap akışa izin vermezse normal çağrıya düşer."""
+    model = kw.get("model")
+    if model in _akis_reddeden_modeller:
+        return client.chat.completions.create(**kw)
+    try:
+        akis = client.chat.completions.create(**kw, stream=True, stream_options={"include_usage": True})
+    except TypeError:
+        return client.chat.completions.create(**kw)
+    except Exception as ex:  # noqa: BLE001
+        if not _akis_reddi(ex):
+            raise
+        _akis_reddeden_modeller.add(model)
+        log(f"  [AKIS] {model} akışı kabul etmedi -> normal çağrı")
+        return client.chat.completions.create(**kw)
+    if hasattr(akis, "choices"):            # akış yerine tam yanıt döndü
+        return akis
+    izleyici = _IlkCumleIzleyici(cb)
+    icerik, araclar, usage = [], {}, None
+    try:
+        for parca in akis:
+            u = getattr(parca, "usage", None)
+            if u is not None:
+                usage = u
+            for secim in getattr(parca, "choices", None) or []:
+                d = getattr(secim, "delta", None)
+                if d is None:
+                    continue
+                for tc in getattr(d, "tool_calls", None) or []:
+                    i = getattr(tc, "index", None)
+                    i = len(araclar) if i is None else i
+                    k = araclar.setdefault(i, {"id": "", "type": "function",
+                                               "function": {"name": "", "arguments": ""}})
+                    if getattr(tc, "id", None):
+                        k["id"] = tc.id
+                    fn = getattr(tc, "function", None)
+                    if fn is not None:
+                        k["function"]["name"] += getattr(fn, "name", None) or ""
+                        k["function"]["arguments"] += getattr(fn, "arguments", None) or ""
+                c = getattr(d, "content", None)
+                if c:
+                    icerik.append(c)
+                    if not araclar:
+                        izleyici.besle(c)
+    finally:
+        kapat = getattr(akis, "close", None)
+        if callable(kapat):
+            try:
+                kapat()
+            except Exception:  # noqa: BLE001
+                pass
+    mesaj = SimpleNamespace(content="".join(icerik) or None,
+                            tool_calls=[araclar[i] for i in sorted(araclar)] or None)
+    return SimpleNamespace(choices=[SimpleNamespace(message=mesaj)], usage=usage)
+
+
+def _llm_mesaj_iste(client, model, mesajlar, sec, arac_gonder, ilk_cumle_cb=None):
     """(mesaj, durum, hata, usage). durum: tamam | yok | birak.
     Araç reddi yalnızca bu istekte: önbelleğe yazılmaz. tools varken yedek LLM_YEDEK_ARACLI_SN ile açılır
-    (araçlar ancak kazanan cevap dönünce çalışır; kaybeden kopyanınki hiç çalışmaz)."""
+    (araçlar ancak kazanan cevap dönünce çalışır; kaybeden kopyanınki hiç çalışmaz).
+    ilk_cumle_cb verilir ve LLM_AKIS açıksa cevap akışla okunur; ilk cümle hazır olunca cb çağrılır."""
     son = None
     esik = float(getattr(ayarlar, "LLM_YEDEK_ARACLI_SN", 0.0)) if arac_gonder else float(ayarlar.LLM_YEDEK_SN)
+    akis = ilk_cumle_cb is not None and bool(getattr(ayarlar, "LLM_AKIS", False))
     for _deneme in range(8):
         istek = _llm_kw(model, mesajlar, sec, arac_gonder)
         try:
-            r = _yedekli_cagir(
-                lambda k=istek: client.chat.completions.create(**k),
-                esik, "LLM")
+            if akis:
+                cagri = lambda k=istek: _akisli_iste(client, k, ilk_cumle_cb)  # noqa: E731
+            else:
+                cagri = lambda k=istek: client.chat.completions.create(**k)  # noqa: E731
+            r = _yedekli_cagir(cagri, esik, "LLM")
             mesaj = r.choices[0].message
             usage = _usage_oku(r)
             _llm_secenek_onbellek[model] = {k: v for k, v in sec.items() if k != "arac"}
@@ -1046,8 +1228,8 @@ def _hava_yuzu(soru, cevap, model_duygu, hava):
 def _hafiza_json(cevap, duygu, ekran, jest, devam_dinle) -> str:
     """Hafızadaki asistan turu. Eski alanlar durur; jest ve devam_dinle eklenir."""
     return json.dumps(
-        {"cevap": cevap, "duygu": duygu, "ekran": ekran,
-         "jest": jest, "devam_dinle": bool(devam_dinle)},
+        {"duygu": duygu, "jest": jest, "cevap": cevap, "ekran": ekran,
+         "devam_dinle": bool(devam_dinle)},
         ensure_ascii=False)
 
 
@@ -1303,13 +1485,15 @@ def _hava_on_mesajlar(soru, baglam, arac_iz):
 
 def llm_cagri(client, soru: str, m: int, e: int, sicaklik, gecmis=None,
               sevilme=None, sallanma=None, ilgisizlik=None, sayaclar=None, arac_kullan=None,
-              gunluk_sohbet=None, gun_dilimi=None, sayac_ekrani_destekli=False, kalici_alarm=False):
+              gunluk_sohbet=None, gun_dilimi=None, sayac_ekrani_destekli=False, kalici_alarm=False,
+              ilk_cumle_cb=None):
     """(dict, model, eylemler, arac_iz) döner. dict: cevap, duygu, ekran (jest modelden gelir).
     gecmis: [(soru, cevap, duygu, ekran, jest, devam_dinle), ...] (eski 4'lü tur da okunur).
     Araç turu en fazla ARAC_TUR_MAX. Hafızaya araç mesajı yazılmaz; onu çağıran yapar.
     arac_kullan=False ise (selam) tools gönderilmez.
     arac_iz: {"kutlama": bool, "hava": dict|None} — yalnızca bu istek.
-    gunluk_sohbet / gun_dilimi: sistem talimatına kısa bağlam (None = satır yok)."""
+    gunluk_sohbet / gun_dilimi: sistem talimatına kısa bağlam (None = satır yok).
+    ilk_cumle_cb(cumle, duygu, jest): verilirse cevap akışla okunur, ilk cümle hazır olunca çağrılır."""
     if arac_kullan is None:
         arac_kullan = bool(ayarlar.ARACLAR_ACIK)
     tavan = max(0, int(ayarlar.ARAC_TUR_MAX))
@@ -1376,7 +1560,7 @@ def llm_cagri(client, soru: str, m: int, e: int, sicaklik, gecmis=None,
             gonder = ((not zorla_aracsiz) and bool(arac_kullan) and bool(sec.get("arac", True))
                       and tur < tavan)
             try:
-                mesaj, durum, hata, usage = _llm_mesaj_iste(client, model, mesajlar, sec, gonder)
+                mesaj, durum, hata, usage = _llm_mesaj_iste(client, model, mesajlar, sec, gonder, ilk_cumle_cb)
                 if usage is not None:
                     arac_iz["tokenler"] = _token_ekle(arac_iz["tokenler"], usage)
             except Exception as ex:  # noqa: BLE001
@@ -1800,7 +1984,8 @@ def _parcali_ses_uret(kayit: SesParcalari, cumleler: list, b: dict):
     ilk_ses = None
     kaynak = "openai"
     try:
-        for pcm in tts_cumleleri(cumleler, _client, bosluk_ms=0, ton_ipucu=b.get("ton_ipucu") or ""):
+        for pcm in tts_cumleleri(cumleler, _client, bosluk_ms=0, ton_ipucu=b.get("ton_ipucu") or "",
+                                 on_ses=b.get("on_ses")):
             kayit.ekle(pcm)
             if ilk_ses is None:
                 ilk_ses = time.time() - b["t0"]
@@ -1830,7 +2015,7 @@ def _parcali_ses_uret(kayit: SesParcalari, cumleler: list, b: dict):
 
 
 def _ses_cevabi(duyulan, cevap, duygu, ekran, stt_s, llm_s, stt_model, llm_model, t0, parcali,
-                hafiza_tur, eylemler, kutlama=False, jest="yok", devam_dinle=False, tokenler=None):
+                hafiza_tur, eylemler, kutlama=False, jest="yok", devam_dinle=False, tokenler=None, on_ses=None):
     """TTS + JSON. /ask, /ask_text, /soyle ve /selam aynı gövdeyi kullanır.
     kutlama: bu istekte yapılacaklar maddesi gerçekten düştüyse True.
     jest / devam_dinle eski robotta yok sayılır. Ton, bu cevabın her cümlesine eklenir."""
@@ -1841,7 +2026,7 @@ def _ses_cevabi(duyulan, cevap, duygu, ekran, stt_s, llm_s, stt_model, llm_model
     b = {"duyulan": duyulan, "cevap": cevap, "duygu": duygu, "ekran": ekran, "stt_s": stt_s, "llm_s": llm_s,
          "stt_model": stt_model, "llm_model": llm_model, "t0": t0, "hafiza_tur": hafiza_tur,
          "eylemler": eylemler, "jest": jest, "devam_dinle": devam_dinle, "ton_ipucu": ton,
-         "tokenler": tokenler}
+         "tokenler": tokenler, "on_ses": on_ses}
     govde = {"duyulan": duyulan, "cevap": cevap, "duygu": duygu, "ekran": ekran,
              "jest": jest, "devam_dinle": devam_dinle,
              "eylemler": eylemler, "kutlama": bool(kutlama)}
@@ -1886,17 +2071,21 @@ def isle(duyulan: str, stt_s: float, stt_model, m, e, sic, t0: float, parcali: b
     jest = "yok"
     devam_dinle = False
     tokenler = None
+    on_ses = None
     if _bos_duyulan(duyulan):
         cevap, duygu, ekran = ayarlar.SESSIZ_CEVAP, "saskin", ayarlar.SESSIZ_EKRAN
     else:
         _soru_isaretle()
         gecmis = hafiza_getir(oturum)
         hafiza_tur = len(gecmis)
+        if parcali and _client is not None and getattr(ayarlar, "LLM_AKIS", False):
+            on_ses = _OnSes(_client)
         t = time.time()
         veri, llm_model, eylemler, arac_iz = llm_cagri(
             _client, duyulan, m, e, sic, gecmis, sevilme, sallanma, ilgisizlik, sayaclar=sayaclar,
             gunluk_sohbet=gunluk_sohbet_oku(), gun_dilimi=ayarlar.gun_dilimi_yazi(datetime.now().hour),
-            sayac_ekrani_destekli=sayac_ekrani_destekli, kalici_alarm=kalici_alarm)
+            sayac_ekrani_destekli=sayac_ekrani_destekli, kalici_alarm=kalici_alarm,
+            ilk_cumle_cb=on_ses.baslat if on_ses is not None else None)
         llm_s = time.time() - t
         ham_cevap = str(veri.get("cevap", "")).strip()
         cevap = ham_cevap or "Hmm, bir an düşündüm ama söyleyemedim."
@@ -1915,7 +2104,8 @@ def isle(duyulan: str, stt_s: float, stt_model, m, e, sic, t0: float, parcali: b
         kutlama = bool(arac_iz.get("kutlama")) if isinstance(arac_iz, dict) else False
         tokenler = arac_iz.get("tokenler") if isinstance(arac_iz, dict) else None
     return _ses_cevabi(duyulan, cevap, duygu, ekran, stt_s, llm_s, stt_model, llm_model,
-                       t0, parcali, hafiza_tur, eylemler, kutlama, jest, devam_dinle, tokenler=tokenler)
+                       t0, parcali, hafiza_tur, eylemler, kutlama, jest, devam_dinle, tokenler=tokenler,
+                       on_ses=on_ses)
 
 
 def _on_kontrol():
