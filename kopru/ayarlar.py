@@ -104,6 +104,10 @@ STT_IPUCU = "Pıtırcık, Bartın, ESP32, PWM, OLED, bulanık mantık, Arduino, 
 
 SILENCE_THRESHOLD_DBFS = -45.0
 SILENCE_PAD_MS = 120
+# Parçalı yolda cümleler ayrı parça çalınır; her parçanın iki ucundaki 120 ms + robotun indirme arası
+# cümle arasında belirgin boşluk yapıyordu. Cümle arasına bakan uçlarda yalnız bu kadar sessizlik kalır
+# (cevabın en başı ve en sonu SILENCE_PAD_MS ile aynı kalır).
+PARCA_IC_PAD_MS = 40
 NORMALIZE_TARGET_DBFS = -2.0
 
 PROJE_KOK = Path(__file__).resolve().parent.parent

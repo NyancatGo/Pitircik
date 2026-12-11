@@ -307,7 +307,7 @@ def offline_testler():
     K._client = IlkParcaSahte()
     K._llm_secenek_onbellek.clear()
     eski_pp = K.postprocess_pcm16k
-    K.postprocess_pcm16k = lambda x, hedef=None: np.asarray(x, "<i2").tobytes()
+    K.postprocess_pcm16k = lambda x, hedef=None, **_kw: np.asarray(x, "<i2").tobytes()
     try:
         r = c.post("/ask_text", json={"soru": "Merhaba"}, headers={"X-Parcali": "1"})
         j = r.get_json() or {}
@@ -351,7 +351,7 @@ def offline_testler():
             return SimpleNamespace(content=np.full(24000, 1000 if ilk else 2000, "<i2").tobytes())
 
     eski_pp = K.postprocess_pcm16k
-    K.postprocess_pcm16k = lambda x, hedef=None: np.asarray(x, "<i2").tobytes()   # içeriği bozmadan izle
+    K.postprocess_pcm16k = lambda x, hedef=None, **_kw: np.asarray(x, "<i2").tobytes()   # içeriği bozmadan izle
     try:
         t = time.time()
         parcalar = list(K.tts_cumleleri(["Birinci cümle burada.", "İkinci cümle de burada!"], SiraSahte()))
@@ -410,7 +410,7 @@ def offline_testler():
     ayarlar.TTS_YEDEK_TABAN_SN = 0.05
     ayarlar.TTS_YEDEK_KARAKTER_SN = 0.0
     ayarlar.TTS_YEDEK_ISTEK = True
-    K.postprocess_pcm16k = lambda x, hedef=None: np.asarray(x, "<i2").tobytes()
+    K.postprocess_pcm16k = lambda x, hedef=None, **_kw: np.asarray(x, "<i2").tobytes()
     K._edge_tts_pcm16k = lambda metin: np.full(1600, 1500, "<i2")
     try:
         s = YedekSahte(ilk_uyku=0.8)
@@ -2651,7 +2651,7 @@ def sertlestirme_testleri(c, gecici):
 
         K._edge_tts_pcm16k = _edge
         eski_pp = K.postprocess_pcm16k
-        K.postprocess_pcm16k = lambda x, hedef=None: np.asarray(x, "<i2").tobytes()
+        K.postprocess_pcm16k = lambda x, hedef=None, **_kw: np.asarray(x, "<i2").tobytes()
         try:
             s = _hazir_model(IkinciDuser())
             r = c.post("/ask_text", json={"soru": "Parcali dusen"}, headers={"X-Parcali": "1"})
@@ -3693,6 +3693,36 @@ def akis_testi():
         kontrol("metin değiştiyse erken ses kullanılmaz", len(uretilen) == 2, uretilen)
 
 
+def cumle_arasi_bosluk_testi():
+    print("\n== cümle arası boşluk (parçalı) ==")
+    sr = ayarlar.SAMPLE_RATE_ESP
+    sessiz = np.zeros(int(sr * 0.3), dtype=np.int16)
+    ton = (np.sin(2 * np.pi * 440 * np.arange(int(sr * 0.5)) / sr) * 8000).astype(np.int16)
+    ornek = np.concatenate([sessiz, ton, sessiz])
+
+    def _ms(pcm):
+        return 1000.0 * len(pcm) / 2 / sr
+
+    varsayilan = _ms(K.postprocess_pcm16k(ornek))
+    kisa = _ms(K.postprocess_pcm16k(ornek, bas_pad_ms=40, son_pad_ms=40))
+    kontrol("varsayılan iki uçta 120 ms", abs(varsayilan - (500 + 2 * ayarlar.SILENCE_PAD_MS)) <= 20, varsayilan)
+    kontrol("iç uçlar 40 ms", abs(kisa - 580) <= 20, kisa)
+
+    def _sahte_tts(_c, cumle, ton_ipucu=""):
+        return ornek
+
+    with patch.object(K, "_openai_tts_16k", _sahte_tts), patch.object(ayarlar, "TTS_YEDEK_ISTEK", False):
+        uc = [_ms(p) for p in K.tts_cumleleri(["Bir.", "İki.", "Üç."], object(), bosluk_ms=0,
+                                                ic_pad_ms=ayarlar.PARCA_IC_PAD_MS)]
+        eski = [_ms(p) for p in K.tts_cumleleri(["Bir.", "İki.", "Üç."], object(), bosluk_ms=0)]
+    pad, ic = ayarlar.SILENCE_PAD_MS, ayarlar.PARCA_IC_PAD_MS
+    beklenen = [500 + pad + ic, 500 + 2 * ic, 500 + ic + pad]
+    kontrol("parçalı: yalnız cümle arasına bakan uçlar kısalır",
+            all(abs(a - b) <= 20 for a, b in zip(uc, beklenen)) and len(uc) == 3, (uc, beklenen))
+    kontrol("ic_pad verilmezse eski davranış", all(abs(a - (500 + 2 * pad)) <= 20 for a in eski), eski)
+    kontrol("cümle arası toplam sessizlik azaldı", (uc[0] + uc[1]) < (eski[0] + eski[1]) - 150)
+
+
 if __name__ == "__main__":
     offline = "--offline" in sys.argv
     canli = not offline and bool(os.environ.get("OPENAI_API_KEY", "").strip())
@@ -3707,6 +3737,7 @@ if __name__ == "__main__":
     hizli_yol_testi()
     isinma_testi()
     akis_testi()
+    cumle_arasi_bosluk_testi()
     if canli:
         canli_testler()
     uygulama_testleri()
