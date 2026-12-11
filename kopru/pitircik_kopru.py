@@ -1160,7 +1160,22 @@ def _sayac_ekran_istegi(soru):
 
 
 _ZAR_ISTEGI = re.compile(r"(?:(bir|iki|uc|[1-3]) )?zar at(?:ar misin)?")
-_ZAMANLAYICI_ISTEGI = re.compile(r"(\d{1,3}|[a-z]+(?: [a-z]+)?) dakikalik (?:sayac|zamanlayici) kur(?:ar misin)?")
+_ZAMANLAYICI_ISTEGI = re.compile(
+    r"(\d{1,3}|[a-z]+(?: [a-z]+)?) dakikalik (?:([a-z]+) )?(?:sayac|zamanlayici)(?:i|si)? kur(?:ar misin)?")
+_POMODORO_ISTEGI = re.compile(
+    r"(?:(\d{1,3}|[a-z]+(?: [a-z]+)?) dakikalik )?(?:bir )?pomodoro(?:yu)? (?:baslat(?:ir misin)?|kur(?:ar misin)?)")
+_SAAT_ISTEKLERI = frozenset({"saat kac", "saat kac oldu", "su an saat kac", "simdi saat kac", "saat kac acaba"})
+_TKM_ISTEGI = re.compile(
+    r"tas,? kagit,? makas(?: oynayalim| oynar misin| oyna)?,? ben (tas|kagit|makas)(?: seciyorum| sectim| diyorum)?")
+_TKM_AD = {"tas": "taş", "kagit": "kâğıt", "makas": "makas"}
+_TKM_SONUC = {
+    "kazandin": ("Sen kazandın, tebrikler!", "mutlu", "saskin_zipla"),
+    "kaybettin": ("Bu sefer ben kazandım!", "mutlu", "gulme"),
+    "berabere": ("Berabere kaldık!", "saskin", "goz_kirp"),
+}
+_SARKI_ISTEGI = re.compile(
+    r"(?:(?:bize|bana) )?(?:(?:neseli|guzel|kisa|bir) )*(sarki|melodi|ninni) (?:cal|soyle)(?:ar misin|r misin)?")
+_ETIKET_DISI = frozenset({"bir", "yeni", "kisa", "uzun"})
 _MELODI_ISTEKLERI = {
     "sarki soyle": "neseli", "bir sarki soyle": "neseli", "melodi cal": "neseli",
     "dogum gunu sarkisi cal": "dogum_gunu", "kucuk yildiz cal": "kucuk_yildiz",
@@ -1168,10 +1183,35 @@ _MELODI_ISTEKLERI = {
 }
 
 
+def _tr_kucuk(metin):
+    """Türkçe küçük harf (I -> ı, İ -> i)."""
+    return metin.replace("I", "ı").replace("İ", "i").lower()
+
+
+def _asil_kelime(soru, ascii_kelime):
+    """Komut metnindeki ASCII kelimenin sorudaki Türkçe yazımı (küçük harf): 'cay' -> 'çay'."""
+    for kelime in re.findall(r"[^\W\d_]+", soru):
+        if _komut_metni(kelime) == ascii_kelime:
+            return _tr_kucuk(kelime)
+    return ascii_kelime
+
+
+def _dogrudan_sonuc(cevap, duygu="notr", eylemler=None, jest=None):
+    veri = {"cevap": cevap, "duygu": duygu}
+    if jest:
+        veri["jest"] = jest
+    return veri, None, list(eylemler or []), {"kutlama": False, "hava": None, "tokenler": None}
+
+
 def _dogrudan_arac(soru, baglam):
     metin = _komut_metni(soru)
+    if metin in _SAAT_ISTEKLERI:
+        return _dogrudan_sonuc(f"Saat {datetime.now():%H:%M}.")
+    etiket = ""
     if metin in _MELODI_ISTEKLERI:
         ad, arg = "sarki_soyle", {"ad": _MELODI_ISTEKLERI[metin]}
+    elif eslesme := _SARKI_ISTEGI.fullmatch(metin):
+        ad, arg = "sarki_soyle", {"ad": "ninni" if eslesme[1] == "ninni" else "neseli"}
     elif metin in ("yazi tura at", "yazi-tura at", "yazi tura atar misin"):
         ad, arg = "yazi_tura", {}
     elif eslesme := _ZAR_ISTEGI.fullmatch(metin):
@@ -1180,23 +1220,85 @@ def _dogrudan_arac(soru, baglam):
         dakika = _komut_sayisi(eslesme[1])
         if dakika is None:
             return None
-        ad, arg = "zamanlayici_kur", {"dakika": dakika, "etiket": ""}
+        if eslesme[2] and eslesme[2] not in _ETIKET_DISI:
+            etiket = _asil_kelime(soru, eslesme[2])
+        ad, arg = "zamanlayici_kur", {"dakika": dakika, "etiket": etiket}
+    elif eslesme := _POMODORO_ISTEGI.fullmatch(metin):
+        dakika = _komut_sayisi(eslesme[1]) if eslesme[1] else None
+        if eslesme[1] and dakika is None:
+            return None
+        ad, arg = "pomodoro_baslat", {"calisma_dk": dakika, "mola_dk": None, "tur_sayisi": None}
+    elif eslesme := _TKM_ISTEGI.fullmatch(metin.replace("â", "a")):
+        ad, arg = "tas_kagit_makas", {"oyuncu": eslesme[1]}
     else:
         return None
 
     sonuc, eylemler = asistan_araclari.arac_calistir(ad, arg, baglam)
     cevap = sonuc.get("hata")
-    if not cevap:
-        if ad == "zar_at":
-            degerler = ", ".join(map(str, sonuc["sonuclar"]))
-            cevap = f"Zar sonucu: {degerler}."
-        elif ad == "yazi_tura":
-            cevap = "Yazı geldi!" if sonuc["sonuc"] == "yazi" else "Tura geldi!"
-        elif ad == "zamanlayici_kur":
-            cevap = f"{arg['dakika']} dakikalık sayacı kurdum."
+    if cevap:
+        return _dogrudan_sonuc(cevap, eylemler=eylemler)
+    if ad == "zar_at":
+        degerler = ", ".join(map(str, sonuc["sonuclar"]))
+        cevap = f"Zar sonucu: {degerler}."
+    elif ad == "yazi_tura":
+        cevap = "Yazı geldi!" if sonuc["sonuc"] == "yazi" else "Tura geldi!"
+    elif ad == "zamanlayici_kur":
+        if etiket:
+            cevap = f"Tamam, {arg['dakika']} dakikalık {etiket} zamanlayıcısını kurdum."
         else:
-            cevap = "Hazır mısın, başlıyorum!"
-    return {"cevap": cevap, "duygu": "notr"}, None, eylemler, {"kutlama": False, "hava": None, "tokenler": None}
+            cevap = f"{arg['dakika']} dakikalık sayacı kurdum."
+    elif ad == "pomodoro_baslat":
+        cevap = (f"{sonuc['calisma_sn'] // 60} dakikalık Pomodoro başladı! "
+                 "Hadi odaklanalım, süre bitince haber vereceğim.")
+        return _dogrudan_sonuc(cevap, "mutlu", eylemler)
+    elif ad == "tas_kagit_makas":
+        metin_sonuc, duygu, jest = _TKM_SONUC[sonuc["sonuc"]]
+        return _dogrudan_sonuc(f"Ben {_TKM_AD[sonuc['robot']]} seçtim. {metin_sonuc}", duygu, eylemler, jest)
+    else:
+        cevap = "Hazır mısın, başlıyorum!"
+    return _dogrudan_sonuc(cevap, eylemler=eylemler)
+
+
+# "Bugün Bartın'da hava nasıl?" -> hava_durumu LLM'den önce çağrılır, model tek turda cevaplar.
+# Şehir yalnız kesme işaretiyle alınır ("Bartın'da"); "Ankarada" gibi belirsiz yazım normal yoldan gider.
+_HAVA_ON_ISTEGI = re.compile(
+    r"\s*(?:pıtırcık,?\s+)?(?:(?:bugün|yarın|şu an|şimdi)\s+)?"
+    r"(?:([^\W\d_]+)['’](?:da|de|ta|te)\s+)?(?:(?:bugün|yarın|şu an|şimdi)\s+)?"
+    r"hava(?:\s+durumu)?\s+(?:nasıl(?:\s+olacak|\s+olur)?|ne\s+durumda)\s*[?.!]*\s*")
+
+
+def _hava_on_sehir(soru):
+    """Hava sorusuysa (eşleşti, şehir ya da None); değilse (False, None). Uzunluk korunur; şehir sorudan alınır."""
+    kucuk = "".join(_tr_kucuk(ch) if len(_tr_kucuk(ch)) == 1 else ch for ch in soru)
+    eslesme = _HAVA_ON_ISTEGI.fullmatch(kucuk)
+    if not eslesme:
+        return False, None
+    if eslesme[1] is None:
+        return True, None
+    sehir = soru[eslesme.start(1):eslesme.end(1)]
+    ilk = {"i": "İ", "ı": "I"}.get(sehir[0], sehir[0].upper())
+    return True, ilk + sehir[1:]
+
+
+def _hava_on_mesajlar(soru, baglam, arac_iz):
+    """Hava sorusunda aracı önceden çalıştırıp araç turu mesajlarını döner; uymazsa ya da hata olursa []."""
+    eslesti, sehir = _hava_on_sehir(soru)
+    if not eslesti:
+        return []
+    arg = {"sehir": sehir}
+    t = time.time()
+    sonuc, _eylemler = asistan_araclari.arac_calistir("hava_durumu", arg, baglam)
+    if not isinstance(sonuc, dict) or "hata" in sonuc:
+        return []
+    _arac_iz_isle(arac_iz, "hava_durumu", sonuc)
+    log(f"  [ARAC] hava_durumu(on, {sehir or 'varsayilan'}) {time.time() - t:.1f} sn")
+    kimlik = "on_hava_1"
+    return [
+        {"role": "assistant", "content": None, "tool_calls": [{
+            "id": kimlik, "type": "function",
+            "function": {"name": "hava_durumu", "arguments": json.dumps(arg, ensure_ascii=False)}}]},
+        {"role": "tool", "tool_call_id": kimlik, "content": json.dumps(sonuc, ensure_ascii=False)},
+    ]
 
 
 def llm_cagri(client, soru: str, m: int, e: int, sicaklik, gecmis=None,
@@ -1240,6 +1342,9 @@ def llm_cagri(client, soru: str, m: int, e: int, sicaklik, gecmis=None,
     temel.append({"role": "user", "content": soru})
     son_hata = None
     arac_iz = {"kutlama": False, "hava": None, "tokenler": None}
+    on_mesajlar = []
+    if arac_kullan and tavan > 0 and ayarlar.HIZLI_YOL:
+        on_mesajlar = _hava_on_mesajlar(soru, {"sayaclar": sayaclar or []}, arac_iz)
     butce_bas = time.monotonic()
     alarm_istegi = _komut_metni(soru) if kalici_alarm else ""
     alarm_isleme_alindi = False
@@ -1249,7 +1354,7 @@ def llm_cagri(client, soru: str, m: int, e: int, sicaklik, gecmis=None,
         return _arac_yedek_govde(), model, eylemler, arac_iz
 
     for model in list(_llm_modeller):
-        mesajlar = list(temel)
+        mesajlar = list(temel) + on_mesajlar
         eylemler = []
         baglam = {
             "sayaclar": [dict(s) for s in (sayaclar or []) if isinstance(s, dict)],
@@ -1259,10 +1364,10 @@ def llm_cagri(client, soru: str, m: int, e: int, sicaklik, gecmis=None,
         sec = dict(_llm_secenek_onbellek.get(model) or {
             "rf": "schema", "tok": "max_completion_tokens", "reasoning": ayarlar.LLM_AKIL_SIRASI[0]})
         sec["arac"] = True
-        tur = 0
+        tur = 1 if on_mesajlar else 0
         sema_denendi = False
         sonraki = False
-        arac_calisti = False
+        arac_calisti = False          # ön hava aracı yalnız okur; model düşerse sıradakine geçilebilir
         arama_verisi = False
         zorla_aracsiz = False
         for _emniyet in range(tavan + 8):
