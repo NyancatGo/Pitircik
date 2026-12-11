@@ -3407,10 +3407,52 @@ def hizli_yol_testi():
                                          sayaclar=[{}] * ayarlar.SAYAC_MAX)
         kontrol("doğrudan komut sayaç sınırını korur", not eylemler)
         sahte = SahteOpenAI()
-        K.llm_cagri(sahte, "Bugün hava nasıl?", 50, 50, 22)
-        mesajlar = [k[2]["messages"] for k in sahte.cagrilar if k[0] == "llm"][-1]
+        sahte_hava = {"sehir": "Bartın", "simdi": {"sicaklik": 8.0, "durum": "bulutlu", "kod": 3,
+                                                   "ruzgar_kmh": 10.0, "nem": 80},
+                      "bugun": {}, "yarin": {}}
+        istenen = []
+        with patch.object(A, "_hava_getir", side_effect=lambda sehir: istenen.append(sehir) or dict(sahte_hava)), \
+                patch.object(A, "_onbellek_oku", return_value=None), patch.object(A, "_onbellek_yaz"):
+            veri, model, _, iz = K.llm_cagri(sahte, "Bugün Bartın'da hava nasıl?", 50, 50, 22)
+        llm = [k[2]["messages"] for k in sahte.cagrilar if k[0] == "llm"]
+        mesajlar = llm[-1]
         kontrol("sabit ve değişken talimat ayrı", mesajlar[0]["content"] == ayarlar.SISTEM_TALIMATI_SABIT
                 and "22 °C" in mesajlar[1]["content"] and mesajlar[1]["role"] == "system")
+        kontrol("hava sorusunda araç önden çağrılır", istenen == ["Bartın"]
+                and mesajlar[-2]["role"] == "assistant"
+                and mesajlar[-2]["tool_calls"][0]["function"]["name"] == "hava_durumu"
+                and mesajlar[-1]["role"] == "tool" and "bulutlu" in mesajlar[-1]["content"])
+        kontrol("önden hava tek LLM turunda biter", len([m for m in llm if m is mesajlar or m == mesajlar]) >= 1
+                and model is not None and isinstance(iz.get("hava"), dict))
+        sahte2 = SahteOpenAI()
+        with patch.object(A, "_hava_getir", return_value={"hata": "Şehir bulunamadı."}), \
+                patch.object(A, "_onbellek_oku", return_value=None):
+            K.llm_cagri(sahte2, "Pıtırcık, hava nasıl?", 50, 50, None)
+        son = [k[2]["messages"] for k in sahte2.cagrilar if k[0] == "llm"][-1]
+        kontrol("önden hava hata verirse normal yol", son[-1]["role"] == "user")
+        for soru, beklenen in (("Bugün Bartın'da hava nasıl?", (True, "Bartın")),
+                               ("İstanbul'da yarın hava nasıl olacak?", (True, "İstanbul")),
+                               ("Hava nasıl?", (True, None)),
+                               ("Ankarada hava nasıl?", (False, None)),
+                               ("Hava nasıl sence, dışarı çıkayım mı?", (False, None))):
+            kontrol(f"önden hava eşleşmesi: {soru}", K._hava_on_sehir(soru) == beklenen)
+        veri, _, eylemler, _ = K.llm_cagri(None, "1 dakikalık çay zamanlayıcısı kur.", 50, 50, None)
+        kontrol("etiketli zamanlayıcı doğrudan", eylemler and eylemler[0]["tur"] == "zamanlayici"
+                and eylemler[0]["sn"] == 60 and "Çay" in eylemler[0]["metin"] and "çay" in veri["cevap"])
+        veri, _, eylemler, _ = K.llm_cagri(None, "25 dakikalık Pomodoro başlat", 50, 50, None)
+        kontrol("pomodoro doğrudan", [e["tur"] for e in eylemler] == ["pomodoro"]
+                and eylemler[0]["calisma_sn"] == 1500 and "25 dakikalık" in veri["cevap"])
+        veri, model, eylemler, _ = K.llm_cagri(None, "Saat kaç?", 50, 50, None)
+        kontrol("saat doğrudan", model is None and not eylemler and veri["cevap"].startswith("Saat "))
+        veri, _, eylemler, _ = K.llm_cagri(None, "Pıtırcık, bize neşeli bir şarkı çal!", 50, 50, None)
+        kontrol("şarkı isteği doğrudan", eylemler == [{"tur": "melodi", "ad": "neseli"}])
+        veri, _, eylemler, _ = K.llm_cagri(None, "Taş kâğıt makas oynayalım, ben taş!", 50, 50, None)
+        kontrol("taş kâğıt makas doğrudan", eylemler and eylemler[0]["tur"] == "tkm"
+                and eylemler[0]["oyuncu"] == "tas" and veri["cevap"].startswith("Ben ")
+                and veri.get("jest") in ("saskin_zipla", "gulme", "goz_kirp"))
+        for soru in ("Saat kaçta ders var?", "Taş kağıt makas nasıl oynanır?", "Pomodoro nedir?",
+                     "Ne kadar kaldı?", "Bana bir şarkı sözü yaz"):
+            kontrol(f"LLM'e kalan istek: {soru}", K._dogrudan_arac(soru, {}) is None)
 
 
 def isinma_testi():
