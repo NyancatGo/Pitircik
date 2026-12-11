@@ -1,5 +1,5 @@
 import { ApiHatasi, PitircikApi, hataYazisi } from '@/src/api/istemci';
-import { NABIZ_ARALIK_MS, anlikSec, ayarOnayiBekle, durumSec, komutAyari, nabizAdimi, nabizIstegiAcik, yuzDilimi } from '@/src/baglanti/nabiz';
+import { CEVRIMDISI_ESIK, NABIZ_ARALIK_MS, anlikSec, ayarOnayiBekle, durumSec, komutAyari, nabizAdimi, nabizIstegiAcik, yuzDilimi } from '@/src/baglanti/nabiz';
 import { yuzModeli } from '@/src/components/yuzModel';
 import type { DurumCevabi, RobotDurumu } from '@/src/types/robot';
 
@@ -89,9 +89,46 @@ test('eski robottan yeni robota geçilince kapalı alkış ve canlılık da gör
   expect(komutAyari('canli', true)).toEqual({ alan: 'canli', deger: true });
 });
 
+test('tek takılan nabız robotu çevrimdışı göstermez, ardışık hatalar gösterir', async () => {
+  const idle = yuk('IDLE');
+  const getir = jest.fn().mockRejectedValue(new ApiHatasi('zaman_asimi', 'ham'));
+  let bellek: { durum: DurumCevabi | null; yuz: ReturnType<typeof yuzDilimi> | null; hataSayisi?: number } = {
+    durum: idle, yuz: yuzDilimi('IDLE', true),
+  };
+  for (let n = 1; n < CEVRIMDISI_ESIK; n++) {
+    const sonuc = await nabizAdimi(bellek, acik, getir);
+    expect(sonuc.hata).toBeNull();
+    expect(sonuc.durum).toBe(idle);
+    expect(sonuc.yuz).toBe(bellek.yuz);
+    expect(sonuc.hataSayisi).toBe(n);
+    bellek = sonuc;
+  }
+  const dustu = await nabizAdimi(bellek, acik, getir);
+  expect(dustu.hata).toBe(hataYazisi(new ApiHatasi('zaman_asimi', '')));
+  expect(dustu.durum?.robot.cevrimici).toBe(false);
+
+  // Araya giren tek başarılı nabız sayacı sıfırlar.
+  getir.mockResolvedValueOnce(idle);
+  const geri = await nabizAdimi({ durum: idle, yuz: bellek.yuz, hataSayisi: 2 }, acik, getir);
+  expect(geri.hataSayisi).toBe(0);
+
+  // Köprünün bildirdiği gerçek çevrimdışılık beklemeden gösterilir.
+  getir.mockRejectedValueOnce(new ApiHatasi('cevrimdisi', 'ham'));
+  const kapali = await nabizAdimi({ durum: idle, yuz: bellek.yuz }, acik, getir);
+  expect(kapali.durum?.robot.cevrimici).toBe(false);
+});
+
+test('ısınan sıcaklık ya da küsuratlı ruh hâli ekranda aynıysa durum nesnesi değişmez', () => {
+  const ilk = yuk('IDLE', true, { m: 40.12, e: 70.4, sicaklik: 21.31 });
+  const kucuk = yuk('IDLE', true, { m: 40.37, e: 69.6, sicaklik: 21.44 });
+  expect(durumSec(ilk, kucuk)).toBe(ilk);
+  const buyuk = yuk('IDLE', true, { m: 41.2, e: 70.4, sicaklik: 21.31 });
+  expect(durumSec(ilk, buyuk)).toBe(buyuk);
+});
+
 test('zaman aşımı ve ulaşılamayan köprü Türkçe hatadır, sonraki durum yüzü geri getirir', async () => {
   const idle = yuk('IDLE');
-  const bellek = { durum: idle, yuz: yuzDilimi('IDLE', true) };
+  const bellek = { durum: idle, yuz: yuzDilimi('IDLE', true), hataSayisi: CEVRIMDISI_ESIK - 1 };
   const getir = jest.fn();
   getir.mockRejectedValueOnce(new ApiHatasi('zaman_asimi', 'ham'));
   const zaman = await nabizAdimi(bellek, acik, getir);
