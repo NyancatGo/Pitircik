@@ -78,6 +78,12 @@ LLM_YEDEK_SN = 4.0
 # Araçlı (tools) ilk istek daha uzun sürer; yedeği daha geç aç. 0 = araçlıda yedek yok (eski davranış).
 # Araç ancak cevap gelince çalışır, kaybeden kopyanın araçları hiç çalışmaz.
 LLM_YEDEK_ARACLI_SN = 6.0
+# Isınma: köprü açılınca ve son LLM çağrısından ISINMA_ARALIK_SN sonra araç şemaları + sabit talimatla minik bir
+# LLM çağrısı yapılır (OpenAI önek önbelleği ~5-10 dk yaşar; ilk soru soğuk başlamasın). Günlük sayaca yazılmaz.
+# Köprü açılışından ya da son gerçek sorudan ISINMA_SURE_SN sonra durur. PITIRCIK_ISINMA=0 kapatır.
+ISINMA_ACIK = os.getenv("PITIRCIK_ISINMA", "1").strip() != "0"
+ISINMA_ARALIK_SN = 270
+ISINMA_SURE_SN = 7200
 
 # STT ön işlemesi: fısıltı, uçtaki tık/sessizlik, yüksek tepe
 STT_ON_ISLEME = True
@@ -236,6 +242,7 @@ SISTEM_TALIMATI_SABIT = (
     "Üslup (sesli okunacak: liste, emoji, kod, markdown yok):\n"
     "- Doğal, sıcak günlük Türkçe ve \"sen\" hitabı. Genelde 1-2 kısa cümle; bilgi, haber, hava veya özette en "
     "fazla 3 kısa cümle (~40 kelime).\n"
+    "- İlk cümlen çok kısa olsun (en fazla 6-8 kelime), çünkü önce o seslendirilir; ayrıntıyı sonraki cümleye bırak.\n"
     "- \"Harika soru!\", \"Tabii ki!\" gibi klişelerle başlama; doğrudan konuya gir, aynı şakayı tekrarlama. "
     "Uygun düştüğünde (~3 cevapta bir) ilgili kısa bir soru sor; gece yarısından sonra ara sıra dinlenmesini öner. "
     "Şaka istenirse kısa ve temiz olsun; argo, siyasi, kırıcı ya da müstehcen içerik yok.\n"
@@ -279,8 +286,8 @@ SISTEM_TALIMATI_SABIT = (
     "- \"Seni seviyorum Pıtırcık.\" -> \"Ayy, ben de seni! Devrelerim bir anda ısındı.\" (mutlu, utanma, false)\n"
     "- \"Yarın sınavım var, çok stresliyim.\" -> \"Çok normal, derin bir nefes al. İstersen 25 dakikalık bir Pomodoro "
     "ile başlayalım mı?\" (notr, yok, true)\n"
-    "- \"Kara delikler nasıl oluşur?\" -> \"Dev bir yıldızın yakıtı bitince kendi üstüne çöker; ışık bile kaçamaz. "
-    "Müthiş değil mi?\" (saskin, merak, false)\n"
+    "- \"Kara delikler nasıl oluşur?\" -> \"Ölen dev yıldızlardan oluşur! Yakıtı biten yıldız kendi üstüne çöker; "
+    "ışık bile kaçamaz. Müthiş değil mi?\" (saskin, merak, false)\n"
 )
 
 
