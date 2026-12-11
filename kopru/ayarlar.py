@@ -75,6 +75,9 @@ LLM_AKIL_SIRASI = ["none", "low", None]
 # Kopya yalnız çağrı yavaşsa para harcar.
 STT_YEDEK_SN = 3.0
 LLM_YEDEK_SN = 4.0
+# Araçlı (tools) ilk istek daha uzun sürer; yedeği daha geç aç. 0 = araçlıda yedek yok (eski davranış).
+# Araç ancak cevap gelince çalışır, kaybeden kopyanın araçları hiç çalışmaz.
+LLM_YEDEK_ARACLI_SN = 6.0
 
 # STT ön işlemesi: fısıltı, uçtaki tık/sessizlik, yüksek tepe
 STT_ON_ISLEME = True

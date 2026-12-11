@@ -2553,6 +2553,27 @@ def sertlestirme_testleri(c, gecici):
         kontrol("tools varken ilk çağrı yedek açmaz",
                 r.status_code == 200 and len(_llm_kayitlari(s)) == 1 and sure >= 0.3,
                 f"{sure:.2f} sn, çağrı {len(_llm_kayitlari(s))}")
+        eski_aracli = ayarlar.LLM_YEDEK_ARACLI_SN
+        try:
+            ayarlar.LLM_YEDEK_ARACLI_SN = 0.05
+            s = _hazir_model(YavasAracli())
+            t0 = time.time()
+            r = c.post("/ask_text", json={"soru": "Yavas aracli"})
+            sure = time.time() - t0
+            j = r.get_json() or {}
+            kontrol("LLM_YEDEK_ARACLI_SN açıkken tools'lu yavaş çağrıya yedek açılır",
+                    r.status_code == 200 and j.get("cevap") == "Aracli yavas."
+                    and len(_llm_kayitlari(s)) == 2 and sure < 0.3
+                    and all("tools" in k for _t, _m, k in _llm_kayitlari(s)),
+                    f"{sure:.2f} sn, çağrı {len(_llm_kayitlari(s))}")
+            ayarlar.LLM_YEDEK_ARACLI_SN = 0
+            s = _hazir_model(YavasAracli())
+            r = c.post("/ask_text", json={"soru": "Yavas aracli"})
+            kontrol("LLM_YEDEK_ARACLI_SN=0 tools'lu çağrıda yedek açmaz",
+                    r.status_code == 200 and len(_llm_kayitlari(s)) == 1,
+                    f"çağrı {len(_llm_kayitlari(s))}")
+        finally:
+            ayarlar.LLM_YEDEK_ARACLI_SN = eski_aracli
         s = _hazir_model(FinalYedek())
         t0 = time.time()
         r = c.post("/ask_text", json={"soru": "Final yedek"})

@@ -783,9 +783,10 @@ def _token_ekle(toplam, yeni):
 
 def _llm_mesaj_iste(client, model, mesajlar, sec, arac_gonder):
     """(mesaj, durum, hata, usage). durum: tamam | yok | birak.
-    Araç reddi yalnızca bu istekte: önbelleğe yazılmaz. tools varken yedek istek açılmaz."""
+    Araç reddi yalnızca bu istekte: önbelleğe yazılmaz. tools varken yedek LLM_YEDEK_ARACLI_SN ile açılır
+    (araçlar ancak kazanan cevap dönünce çalışır; kaybeden kopyanınki hiç çalışmaz)."""
     son = None
-    esik = 0.0 if arac_gonder else float(ayarlar.LLM_YEDEK_SN)
+    esik = float(getattr(ayarlar, "LLM_YEDEK_ARACLI_SN", 0.0)) if arac_gonder else float(ayarlar.LLM_YEDEK_SN)
     for _deneme in range(8):
         istek = _llm_kw(model, mesajlar, sec, arac_gonder)
         try:
