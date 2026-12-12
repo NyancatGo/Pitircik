@@ -1891,9 +1891,13 @@ static bool onIndirBasarili() {
   return gOnIndir.bitti && gOnIndir.ok;
 }
 
-// HTTP zaman asimlari indirmeyi her durumda bitirir.
-static bool onIndirBekle(size_t *got, bool *more) {
-  while (!gOnIndir.bitti) (void)ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(50));
+// HTTP zaman asimlari indirmeyi her durumda bitirir. Cevap iptal edilirse beklemeden false doner;
+// indirme arka planda biter (yalniz gPlayBuf2'ye yazar), o zamana dek yeni onden indirme baslamaz.
+static bool onIndirBekle(size_t *got, bool *more, uint32_t reqId) {
+  while (!gOnIndir.bitti) {
+    if (reqId != gActiveReqId) return false;
+    (void)ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(50));
+  }
   gOnIndirAcik = false;
   *got = gOnIndir.got;
   *more = gOnIndir.more;
@@ -2594,7 +2598,7 @@ static bool speakAnswer(Answer &a, uint32_t reqId, bool yedekCumle) {
         t1 = millis();
         bool parcaOk;
         if (onde) {
-          parcaOk = onIndirBekle(&got, &more);
+          parcaOk = onIndirBekle(&got, &more, reqId);
           // PSRAM ici kopya birkac ms; I2S DMA kuyrugu bu sureyi doldurur.
           if (parcaOk) memcpy(gPlayBuf, gPlayBuf2, got);
         } else {
@@ -2603,7 +2607,7 @@ static bool speakAnswer(Answer &a, uint32_t reqId, bool yedekCumle) {
         segMs = millis() - t1;
         onde = false;
         if (!parcaOk) {
-          Serial.printf("  [Kopru] parca %d alinamadi, cevap bitiyor\r\n", n);
+          if (reqId == gActiveReqId) Serial.printf("  [Kopru] parca %d alinamadi, cevap bitiyor\r\n", n);
           break;
         }
         if (more && reqId == gActiveReqId) onde = onIndirBaslat(a.audioId, n + 1, gPlayBuf2);
@@ -3175,7 +3179,12 @@ static void netTask(void *pv) {
     uint32_t aralik = !conn ? NABIZ_YAVAS_MS : (gUygulamaAktif ? NABIZ_MS : NABIZ_BOS_MS);
     bool alkisBekliyor = gAlkisAktif && alkisIkinciBekliyor(gAlkis, simdi);
     // Buton basiliyken ya da komut beklerken nabiz baslatma: kayit/cevap bir HTTP turu beklemesin.
-    bool komutSirada = gPttHeld || uxQueueMessagesWaiting(qCmd) > 0;
+    // Takili kalan buton telefonda robotu cevrimdisi gostermesin diye en fazla 7 sn.
+    static uint32_t pttBasMs = 0;
+    if (!gPttHeld) pttBasMs = 0;
+    else if (pttBasMs == 0) pttBasMs = simdi | 1u;
+    bool pttTaze = gPttHeld && (uint32_t)(simdi - pttBasMs) < 7000u;
+    bool komutSirada = pttTaze || uxQueueMessagesWaiting(qCmd) > 0;
     if (!agIsi && !alkisBekliyor && !komutSirada && (erken || (uint32_t)(simdi - sonNabiz) >= aralik)) {
       if (erken) gNabizIste = 0;
       robotNabiz();
