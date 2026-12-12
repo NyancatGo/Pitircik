@@ -6,11 +6,11 @@ import { useBaglanti } from '@/src/baglanti/BaglantiContext';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { hataYazisi, type TeslimDurumu } from '@/src/api/istemci';
 import { AlarmKarti } from '@/src/components/AlarmKarti';
+import KalanSure from '@/src/components/KalanSure';
 import { Isaret, Kart, SayfaBasligi, Tus } from '@/src/components/Ortak';
 import { KlavyeKacin } from '@/src/components/KlavyeKacin';
 import { useTema } from '@/src/tema/useTema';
 import type { Tema } from '@/src/tema/renkler';
-import { sayacYazisi } from '@/src/veri/ornek';
 
 const TESLIM_METNI: Record<TeslimDurumu, string> = {
   bekliyor: 'Köprü komutu aldı. Robotun onayı bekleniyor.',
@@ -127,7 +127,7 @@ export default function AsistanEkrani() {
                 <Text style={[styles.metin, { color: tema.ikincilMetin }]}>
                   {s.tur === 'pomodoro' ? `Pomodoro ${s.tur_no}/${s.tur_sayisi} · ${s.evre === 'mola' ? 'Mola' : 'Çalışma'}` : s.tur === 'hatirlatma' ? 'Hatırlatma' : 'Zamanlayıcı'}
                 </Text>
-                <Text style={[styles.sayacSure, { color: tema.vurgu }]}>{sayacYazisi(s.kalan_sn)}</Text>
+                <KalanSure kalanSn={s.kalan_sn} style={[styles.sayacSure, { color: tema.vurgu }]} />
               </View>
             ))}
             <Tus ad="Tüm sayaçları iptal et" tema={tema} ikincil onPress={() => {

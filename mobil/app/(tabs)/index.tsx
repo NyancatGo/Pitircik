@@ -7,11 +7,11 @@ import { router } from 'expo-router';
 import { hataYazisi } from '@/src/api/istemci';
 import { useBaglanti } from '@/src/baglanti/BaglantiContext';
 import { Isaret, Kart, PitiSimge, Tus, type IsaretAdi } from '@/src/components/Ortak';
+import KalanSure from '@/src/components/KalanSure';
 import RobotYuzu from '@/src/components/RobotYuzu';
 import { useTema } from '@/src/tema/useTema';
 import type { Tema } from '@/src/tema/renkler';
 import { durumYazisi } from '@/src/types/robot';
-import { sayacYazisi } from '@/src/veri/ornek';
 
 const eylemler = [
   ['Nefes egzersizi', 'nefes', 'nefes'],
@@ -224,7 +224,7 @@ export default function AnaEkran() {
               <Text style={[styles.bildirimMetni, { color: tema.ikincilMetin }]}>
                 {sayac.tur === 'pomodoro' ? 'Pomodoro ' + sayac.tur_no + '/' + sayac.tur_sayisi : sayac.tur === 'hatirlatma' ? 'Hatırlatma' : 'Zamanlayıcı'}
               </Text>
-              <Text style={[styles.sayacSure, { color: tema.vurgu }]}>{sayacYazisi(sayac.kalan_sn)}</Text>
+              <KalanSure kalanSn={sayac.kalan_sn} style={[styles.sayacSure, { color: tema.vurgu }]} />
             </View>
           ))}
         </Kart>
