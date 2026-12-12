@@ -162,6 +162,7 @@ export default function AyarlarEkrani() {
 
         <Text style={[styles.kucuk, styles.surum, { color: tema.ikincilMetin }]}>
           Uygulama sürümü {surumYazisi(Constants.expoConfig)}
+          {robot?.surum ? ` · Robot yazılımı ${robot.surum}` : ''}
         </Text>
       </ScrollView>
     </KlavyeKacin>

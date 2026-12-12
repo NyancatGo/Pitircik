@@ -2252,7 +2252,7 @@ static void robotNabiz() {
   rq["ip"] = WiFi.localIP().toString();
   rq["uptime_sn"] = millis() / 1000UL;
   rq["heap"] = ESP.getFreeHeap();
-  rq["surum"] = "2.1";
+  rq["surum"] = "2.2";             // uygulamanin Ayarlar ekraninda gorunur: yeni yazilim yuklendi mi
   String payload;
   serializeJson(rq, payload);
 
