@@ -102,7 +102,12 @@
 #define TALK_SAFETY_MS     45000UL
 #define WIFI_RETRY_MS      30000UL
 #define NABIZ_MS           1000UL          // telefon uygulamasi aciksa: komut en gec ~1 sn'de alinsin
-#define NABIZ_BOS_MS       4000UL          // telefon kapali ve bekleyen is yoksa (ag gorevi bas-konusa daha az takilir)
+// Telefon kapali ve bekleyen is yoksa. Eskiden 4000: uygulama yeni acilinca ilk komut 4 sn'ye kadar
+// bekliyordu. Bas-konus artik nabizla carpismaz (buton basiliyken ya da komut kuyruktayken nabiz
+// baslamaz), o yuzden 1,5 sn. Eski davranis icin derlemede -DNABIZ_BOS_MS=4000UL.
+#ifndef NABIZ_BOS_MS
+#define NABIZ_BOS_MS       1500UL
+#endif
 #define NABIZ_YAVAS_MS     10000UL          // Wi-Fi yokken
 #define NABIZ_ERKEN_MS     300UL
 #define QUZAK_LEN          6
@@ -1154,9 +1159,12 @@ static int16_t flashS16(const uint8_t *p, size_t sampleIndex) {
 
 // mono RAM verisi (kopru sesi); ses seviyesi uygulanir.
 // reqId her 256 ornekte bir bakilir: gActiveReqId degisirse bir dilim icinde susar.
-static void playMonoRam(const int16_t *pcm, size_t samples, uint32_t reqId) {
-  if (!gAmpOk) return;
-  if (reqId != gActiveReqId) return;
+// sonrakiIniyor true ve sonraki parca calma bitince inmis olursa sona sessizlik yazilmaz:
+// sonraki parca DMA bosalmadan araliksiz calar. Donus: sessizlik atlandiysa true.
+static bool onIndirBasarili();
+static bool playMonoRamAk(const int16_t *pcm, size_t samples, uint32_t reqId, bool sonrakiIniyor) {
+  if (!gAmpOk) return false;
+  if (reqId != gActiveReqId) return false;
   ampLock();
   if (gBirakildiMs && samples && reqId == gActiveReqId) {
     gIlkYanitMs = millis() - gBirakildiMs;
@@ -1180,9 +1188,17 @@ static void playMonoRam(const int16_t *pcm, size_t samples, uint32_t reqId) {
     lipPublishRms(sq, n);
     i += n;
   }
-  lipPublish(0.0f, LIP_GECIKME_MS + 16);   // son dilim (16 ms) kapani 0 ezmesin
-  if (reqId == gActiveReqId) flushAmpSilence(80);
+  bool akis = sonrakiIniyor && reqId == gActiveReqId && onIndirBasarili();
+  if (!akis) {
+    lipPublish(0.0f, LIP_GECIKME_MS + 16);   // son dilim (16 ms) kapani 0 ezmesin
+    if (reqId == gActiveReqId) flushAmpSilence(80);
+  }
   ampUnlock();
+  return akis;
+}
+
+static void playMonoRam(const int16_t *pcm, size_t samples, uint32_t reqId) {
+  playMonoRamAk(pcm, samples, reqId, false);
 }
 
 // flash'taki hazir cumle (bayt dizisi, little-endian int16)
@@ -1765,9 +1781,9 @@ static bool downloadAudio(const char *id, size_t expected, size_t *gotBytes) {
   return got == (size_t)len;
 }
 
-// /audio/<id>?p=<n> -> gPlayBuf. 200 ve gercek Content-Length sart.
+// /audio/<id>?p=<n> -> dst (gPlayBuf ya da onden indirmede gPlayBuf2). 200 ve gercek Content-Length sart.
 // Kopru parcayi uretene kadar bekleyebilir (n=0'da ~3 sn). X-Devam: 1 ise devam.
-static bool downloadSegment(const char *id, int n, size_t *gotBytes, bool *more) {
+static bool downloadSegmentTo(const char *id, int n, uint8_t *dst, size_t *gotBytes, bool *more) {
   *gotBytes = 0;
   *more = false;
   char path[48];
@@ -1793,7 +1809,6 @@ static bool downloadSegment(const char *id, int n, size_t *gotBytes, bool *more)
   bool cont = (http.header("X-Devam") == "1");
   WiFiClient *stream = http.getStreamPtr();
   if (!stream) { http.end(); return false; }
-  uint8_t *dst = (uint8_t *)gPlayBuf;
   size_t got = 0;
   uint32_t last = millis();
   while (got < (size_t)len && (http.connected() || stream->available())) {
@@ -1813,6 +1828,76 @@ static bool downloadSegment(const char *id, int n, size_t *gotBytes, bool *more)
   if (got != (size_t)len) return false;
   *more = cont;
   return true;
+}
+
+static bool downloadSegment(const char *id, int n, size_t *gotBytes, bool *more) {
+  return downloadSegmentTo(id, n, (uint8_t *)gPlayBuf, gotBytes, more);
+}
+
+// Parcali cevapta sonraki cumle, onceki calarken ikinci tampona (gPlayBuf2) ayri bir gorevde iner;
+// cumle arasindaki indirme beklemesi ve 80 ms sessizlik kalkar. 0 yapilirsa eski sira: cal, sonra indir.
+// gPlayBuf2 ayrilamazsa ya da gorev acilamazsa da eski siraya duser.
+#ifndef PARCA_ONDEN_INDIR
+#define PARCA_ONDEN_INDIR 1
+#endif
+static int16_t *gPlayBuf2 = NULL;
+struct OnIndirIs {
+  char id[24];
+  int n;
+  int16_t *dst;
+  size_t got;
+  bool more;
+  bool ok;
+  TaskHandle_t sahip;
+  volatile bool bitti;
+};
+static OnIndirIs gOnIndir = {};
+static bool gOnIndirAcik = false;     // yalniz ag gorevi: bir onden indirme baslatildi
+
+static void onIndirGorevi(void *pv) {
+  OnIndirIs *is = (OnIndirIs *)pv;
+  is->ok = downloadSegmentTo(is->id, is->n, (uint8_t *)is->dst, &is->got, &is->more);
+  TaskHandle_t sahip = is->sahip;
+  is->bitti = true;
+  xTaskNotifyGive(sahip);
+  vTaskDelete(NULL);
+}
+
+// Iptal edilen cevabin indirmesi surerken yenisi baslatilmaz (tampon hala yaziliyor olabilir).
+static bool onIndirBaslat(const char *id, int n, int16_t *dst) {
+  if (!PARCA_ONDEN_INDIR || dst == NULL) return false;
+  if (gOnIndirAcik && !gOnIndir.bitti) return false;
+  strncpy(gOnIndir.id, id, sizeof(gOnIndir.id) - 1);
+  gOnIndir.id[sizeof(gOnIndir.id) - 1] = '\0';
+  gOnIndir.n = n;
+  gOnIndir.dst = dst;
+  gOnIndir.got = 0;
+  gOnIndir.more = false;
+  gOnIndir.ok = false;
+  gOnIndir.sahip = xTaskGetCurrentTaskHandle();
+  gOnIndir.bitti = false;
+  (void)ulTaskNotifyTake(pdTRUE, 0);
+  gOnIndirAcik = true;
+  if (xTaskCreatePinnedToCore(onIndirGorevi, "parcaIndir", 8192, &gOnIndir, 1, NULL, 0) != pdPASS) {
+    gOnIndir.bitti = true;
+    gOnIndirAcik = false;
+    Serial.println("  [Kopru] onden indirme gorevi acilamadi -> sirali indirme");
+    return false;
+  }
+  return true;
+}
+
+static bool onIndirBasarili() {
+  return gOnIndir.bitti && gOnIndir.ok;
+}
+
+// HTTP zaman asimlari indirmeyi her durumda bitirir.
+static bool onIndirBekle(size_t *got, bool *more) {
+  while (!gOnIndir.bitti) (void)ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(50));
+  gOnIndirAcik = false;
+  *got = gOnIndir.got;
+  *more = gOnIndir.more;
+  return gOnIndir.ok;
 }
 
 static void metinKopya(char *dst, size_t n, const char *src) {
@@ -2486,26 +2571,49 @@ static bool speakAnswer(Answer &a, uint32_t reqId, bool yedekCumle) {
       strncpy(gSharedEkran, a.ekran, sizeof(gSharedEkran) - 1);
       gSharedEkran[sizeof(gSharedEkran) - 1] = '\0';
       xSemaphoreGive(xTextMutex);
+      // Hmm klibi ve oyun animasyonu beklenirken 1. parca da insin.
+      // Onden indirme YALNIZ gPlayBuf2'ye yazar; calma hep gPlayBuf'tan. Boylece iptal edilen
+      // cevabin yarim kalan indirmesi sonraki cevabin tamponuna asla dokunmaz.
+      bool onde = more && onIndirBaslat(a.audioId, 1, gPlayBuf2);
       // Dolgu klip bitene kadar bekle; TALK yuzu hmm ustune binmesin.
+      // Iptalde onden indirme beklenmez; kendi basina biter, o bitene kadar yenisi baslamaz (sirali iner).
       if (!ampSirasiGeldi(reqId) || !oyunAnimBekle(a, reqId)) {
         Serial.println("  [YZ] Gec gelen yanit yok sayildi (UI emniyet siniri asilmisti).");
         return false;
       }
       sendEvt(EVT_TALK_START, (uint8_t)a.duygu, reqId);
       int n = 0;
+      bool sessizlikBorcu = false;   // son parca sessizliksiz bitti, ardi gelmedi
       for (;;) {
-        Serial.printf("  [Kopru] parca %d: %u bayt (%lu ms)\r\n",
+        Serial.printf("  [Kopru] parca %d: %u bayt (%lu ms bekleme)\r\n",
                       n, (unsigned)got, (unsigned long)segMs);
-        playMonoRam(gPlayBuf, got / 2, reqId);
+        sessizlikBorcu = playMonoRamAk(gPlayBuf, got / 2, reqId, onde);
         if (!more) break;
         if (reqId != gActiveReqId) break;
         n++;
         t1 = millis();
-        if (!downloadSegment(a.audioId, n, &got, &more)) {
+        bool parcaOk;
+        if (onde) {
+          parcaOk = onIndirBekle(&got, &more);
+          // PSRAM ici kopya birkac ms; I2S DMA kuyrugu bu sureyi doldurur.
+          if (parcaOk) memcpy(gPlayBuf, gPlayBuf2, got);
+        } else {
+          parcaOk = downloadSegment(a.audioId, n, &got, &more);
+        }
+        segMs = millis() - t1;
+        onde = false;
+        if (!parcaOk) {
           Serial.printf("  [Kopru] parca %d alinamadi, cevap bitiyor\r\n", n);
           break;
         }
-        segMs = millis() - t1;
+        if (more && reqId == gActiveReqId) onde = onIndirBaslat(a.audioId, n + 1, gPlayBuf2);
+      }
+      if (sessizlikBorcu) {
+        // Normalde olmaz (sessizlik yalniz sonraki parca hazirken atlanir); iptal arada kalirsa kapat.
+        ampLock();
+        lipPublish(0.0f, LIP_GECIKME_MS + 16);
+        if (reqId == gActiveReqId) flushAmpSilence(80);
+        ampUnlock();
       }
       sendEvtJ(EVT_TALK_DONE, (uint8_t)a.duygu, reqId, a.jest, a.devamDinle);
       return true;
@@ -3066,7 +3174,9 @@ static void netTask(void *pv) {
     // Telefon kapaliyken ve bekleyen is yokken seyrek; durum degisince yine erken nabiz gider.
     uint32_t aralik = !conn ? NABIZ_YAVAS_MS : (gUygulamaAktif ? NABIZ_MS : NABIZ_BOS_MS);
     bool alkisBekliyor = gAlkisAktif && alkisIkinciBekliyor(gAlkis, simdi);
-    if (!agIsi && !alkisBekliyor && (erken || (uint32_t)(simdi - sonNabiz) >= aralik)) {
+    // Buton basiliyken ya da komut beklerken nabiz baslatma: kayit/cevap bir HTTP turu beklemesin.
+    bool komutSirada = gPttHeld || uxQueueMessagesWaiting(qCmd) > 0;
+    if (!agIsi && !alkisBekliyor && !komutSirada && (erken || (uint32_t)(simdi - sonNabiz) >= aralik)) {
       if (erken) gNabizIste = 0;
       robotNabiz();
       sonNabiz = millis();
@@ -5466,6 +5576,10 @@ void setup() {
   gRecBuf = (int16_t *)ps_malloc(REC_MAX_BYTES);
   gPlayBuf = (int16_t *)ps_malloc(PLAY_MAX_BYTES);
   if (!gRecBuf || !gPlayBuf) haltPsram();
+  if (PARCA_ONDEN_INDIR) {
+    gPlayBuf2 = (int16_t *)ps_malloc(PLAY_MAX_BYTES);
+    if (!gPlayBuf2) Serial.println("[Ses] ikinci ses tamponu ayrilamadi (512 KB) -> parcalar sirali iner");
+  }
   gRecRaw = (float *)ps_malloc((size_t)REC_MAX_SAMPLES * sizeof(float));
   if (!gRecRaw) Serial.println("[Kayit] gRecRaw ayrilamadi (384 KB) -> eski kirpan yol");
 
