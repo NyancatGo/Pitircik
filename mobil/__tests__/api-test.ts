@@ -99,3 +99,18 @@ test('zaman aşımı AbortController ile sınırlanır', async () => {
   await kontrol;
   jest.useRealTimers();
 });
+
+test('soru gönderirken zaman aşımı "ulaşmış olabilir" diye işaretlenir, red işaretlenmez', async () => {
+  jest.useFakeTimers();
+  jest.spyOn(globalThis, 'fetch').mockImplementation((_url: RequestInfo | URL, secenek?: RequestInit) => new Promise<Response>((_resolve, reject) => {
+    secenek?.signal?.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')));
+  }));
+  const bekleme = new PitircikApi(baglanti).sor('Merhaba');
+  const kontrol = expect(bekleme).rejects.toMatchObject({ tur: 'zaman_asimi', belirsiz: true });
+  await jest.advanceTimersByTimeAsync(4100);
+  await kontrol;
+  jest.useRealTimers();
+
+  jest.spyOn(globalThis, 'fetch').mockResolvedValueOnce(new Response(JSON.stringify({ hata: 'robot mesgul' }), { status: 409 }));
+  await expect(new PitircikApi(baglanti).sor('Merhaba')).rejects.toMatchObject({ tur: 'mesgul', belirsiz: false });
+});

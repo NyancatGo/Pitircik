@@ -16,6 +16,8 @@ export class ApiHatasi extends Error {
     public readonly tur: ApiHataTuru,
     mesaj: string,
     public readonly kod?: number,
+    /** İstek köprüye ulaşmış olabilir ama sonucu bilinmiyor; aynı soruyu tekrar göndermek çift cevaba yol açar. */
+    public readonly belirsiz = false,
   ) {
     super(mesaj);
     this.name = 'ApiHatasi';
@@ -55,7 +57,16 @@ export class PitircikApi {
   private async teslimliIstek<T extends TeslimCevabi>(
     yol: string, govde: unknown, sinyal = this.oturumSinyali, bildir?: TeslimBildirimi,
   ) {
-    const cevap = await this.istek<T>(yol, { method: 'POST', govde, deneme: 0, sinyal });
+    let cevap: T;
+    try {
+      cevap = await this.istek<T>(yol, { method: 'POST', govde, deneme: 0, sinyal });
+    } catch (hata) {
+      // Zaman aşımında istek köprüye varmış olabilir.
+      if (hata instanceof ApiHatasi && hata.tur === 'zaman_asimi' && !sinyal?.aborted) {
+        throw new ApiHatasi('zaman_asimi', 'Köprü zamanında cevap vermedi.', hata.kod, true);
+      }
+      throw hata;
+    }
     const kimlik = cevap.teslim_id;
     if (kimlik === undefined) return cevap; // Eski köprü ve firmware.
     if (!/^[0-9a-f]{16}$/.test(kimlik)) throw new ApiHatasi('gecersiz', 'Köprü geçersiz komut kimliği döndürdü.');
@@ -90,7 +101,7 @@ export class PitircikApi {
       if (!sinyal?.aborted) bildir?.('zaman_asimi');
       throw new ApiHatasi('gecersiz', sinyal?.aborted
         ? 'Bağlantı değişti, komutun sonucu doğrulanamadı.'
-        : 'Komut için Pıtırcık’tan onay alınamadı.');
+        : 'Komut için Pıtırcık’tan onay alınamadı.', undefined, true);
     } finally {
       clearTimeout(zaman);
       sinyal?.removeEventListener('abort', iptal);

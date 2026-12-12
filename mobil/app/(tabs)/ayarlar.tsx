@@ -8,7 +8,9 @@ import { useBaglanti } from '@/src/baglanti/BaglantiContext';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { hataYazisi } from '@/src/api/istemci';
 import { Kart, SayfaBasligi, Tus } from '@/src/components/Ortak';
+import { KlavyeKacin } from '@/src/components/KlavyeKacin';
 import { useTema } from '@/src/tema/useTema';
+import { surumYazisi } from '@/src/veri/surum';
 
 export default function AyarlarEkrani() {
   const { durum, ornekMod, komutGonder, istatistik, istatistikYenile, baglantiyiKes, yenile } = useBaglanti();
@@ -69,98 +71,100 @@ export default function AyarlarEkrani() {
   ] as const;
 
   return (
-    <ScrollView style={[styles.ekran, { backgroundColor: tema.zemin }]} contentContainerStyle={[styles.icerik, { paddingTop: insets.top + 16, paddingBottom: insets.bottom + 30 }]} keyboardShouldPersistTaps="handled">
-      <SayfaBasligi ad="Ayarlar" tema={tema} />
-      {hata ? <Text style={[styles.hata, { color: tema.hata }]}>{hata}</Text> : null}
-      {bilgi ? <Text style={[styles.bilgi, { color: tema.basari }]}>{bilgi}</Text> : null}
-      {calisiyor ? <Text style={[styles.bilgi, { color: tema.ikincilMetin }]}>Robotun yanıtı bekleniyor…</Text> : null}
+    <KlavyeKacin>
+      <ScrollView style={[styles.ekran, { backgroundColor: tema.zemin }]} contentContainerStyle={[styles.icerik, { paddingTop: insets.top + 16, paddingBottom: insets.bottom + 30 }]} keyboardShouldPersistTaps="handled">
+        <SayfaBasligi ad="Ayarlar" tema={tema} />
+        {hata ? <Text style={[styles.hata, { color: tema.hata }]}>{hata}</Text> : null}
+        {bilgi ? <Text style={[styles.bilgi, { color: tema.basari }]}>{bilgi}</Text> : null}
+        {calisiyor ? <Text style={[styles.bilgi, { color: tema.ikincilMetin }]}>Robotun yanıtı bekleniyor…</Text> : null}
 
-      <Kart tema={tema}>
-        <View style={styles.satir}>
-          <Text style={[styles.kartBaslik, { color: tema.metin }]}>Ses seviyesi</Text>
-          <Text style={[styles.deger, { color: tema.vurgu }]}>{ses}</Text>
-        </View>
-        <Slider
-          value={ses}
-          onValueChange={setSesGirdi}
-          onSlidingComplete={(v) => sesKaydet(Math.round(v))}
-          minimumValue={0}
-          maximumValue={100}
-          step={1}
-          minimumTrackTintColor={tema.vurgu}
-          maximumTrackTintColor={tema.kenar}
-          thumbTintColor={tema.vurgu}
-          accessibilityLabel="Ses seviyesi"
-          disabled={calisiyor}
-        />
-        <View style={styles.satir}>
-          <Text style={[styles.kucuk, { color: tema.ikincilMetin }]}>0</Text>
-          <Text style={[styles.kucuk, { color: tema.vurgu }]}>85 önerilen</Text>
-          <Text style={[styles.kucuk, { color: tema.ikincilMetin }]}>100</Text>
-        </View>
-        {ayarlar.filter(([, , deger]) => deger !== undefined).map(([ad, anahtarAdi, deger]) => (
-          <View style={styles.satir} key={anahtarAdi}>
-            <Text style={[styles.metin, { color: tema.metin }]}>{ad}</Text>
-            <Switch value={Boolean(deger)} disabled={calisiyor} onValueChange={(v) => anahtar(anahtarAdi, v)} trackColor={{ false: tema.kenar, true: tema.vurgu }} thumbColor={tema.metin} accessibilityLabel={ad} />
+        <Kart tema={tema}>
+          <View style={styles.satir}>
+            <Text style={[styles.kartBaslik, { color: tema.metin }]}>Ses seviyesi</Text>
+            <Text style={[styles.deger, { color: tema.vurgu }]}>{ses}</Text>
           </View>
-        ))}
-        <View style={styles.satir}>
-          <Text style={[styles.metin, { color: tema.metin }]}>Çevrimdışı mod</Text>
-          <Switch value={Boolean(robot?.cevrimdisi)} disabled={calisiyor} onValueChange={(v) => { if (!ornekMod) islem(() => komutGonder('cevrimdisi', { deger: v }), 'Çalışma modu robotta doğrulandı.'); }} trackColor={{ false: tema.kenar, true: tema.vurgu }} thumbColor={tema.metin} accessibilityLabel="Çevrimdışı mod" />
-        </View>
-        <View style={styles.uykuSatir}>
-          <Text style={[styles.metin, { color: tema.metin }]}>Uykuya geçiş (sn)</Text>
-          <TextInput value={uyku} onChangeText={setUykuGirdi} editable={!calisiyor} keyboardType="number-pad" maxLength={4} style={[styles.uykuGirdi, { color: tema.metin, borderColor: tema.kenar, backgroundColor: tema.zemin }]} accessibilityLabel="Uykuya geçiş süresi" />
-          <Tus ad="Kaydet" tema={tema} ikincil disabled={calisiyor} onPress={() => {
-            const n = Number(uyku);
-            if (!Number.isInteger(n) || n < 10 || n > 3600) setHata('Uyku süresi 10–3600 saniye olmalı.');
-            else if (!ornekMod) void islem(() => komutGonder('uyku', { deger: n }), 'Uyku süresi robotta doğrulandı.')
-              .finally(() => setUykuGirdi(null));
-          }} />
-        </View>
-      </Kart>
+          <Slider
+            value={ses}
+            onValueChange={setSesGirdi}
+            onSlidingComplete={(v) => sesKaydet(Math.round(v))}
+            minimumValue={0}
+            maximumValue={100}
+            step={1}
+            minimumTrackTintColor={tema.vurgu}
+            maximumTrackTintColor={tema.kenar}
+            thumbTintColor={tema.vurgu}
+            accessibilityLabel="Ses seviyesi"
+            disabled={calisiyor}
+          />
+          <View style={styles.satir}>
+            <Text style={[styles.kucuk, { color: tema.ikincilMetin }]}>0</Text>
+            <Text style={[styles.kucuk, { color: tema.vurgu }]}>85 önerilen</Text>
+            <Text style={[styles.kucuk, { color: tema.ikincilMetin }]}>100</Text>
+          </View>
+          {ayarlar.filter(([, , deger]) => deger !== undefined).map(([ad, anahtarAdi, deger]) => (
+            <View style={styles.satir} key={anahtarAdi}>
+              <Text style={[styles.metin, { color: tema.metin }]}>{ad}</Text>
+              <Switch value={Boolean(deger)} disabled={calisiyor} onValueChange={(v) => anahtar(anahtarAdi, v)} trackColor={{ false: tema.kenar, true: tema.vurgu }} thumbColor={tema.metin} accessibilityLabel={ad} />
+            </View>
+          ))}
+          <View style={styles.satir}>
+            <Text style={[styles.metin, { color: tema.metin }]}>Çevrimdışı mod</Text>
+            <Switch value={Boolean(robot?.cevrimdisi)} disabled={calisiyor} onValueChange={(v) => { if (!ornekMod) islem(() => komutGonder('cevrimdisi', { deger: v }), 'Çalışma modu robotta doğrulandı.'); }} trackColor={{ false: tema.kenar, true: tema.vurgu }} thumbColor={tema.metin} accessibilityLabel="Çevrimdışı mod" />
+          </View>
+          <View style={styles.uykuSatir}>
+            <Text style={[styles.metin, { color: tema.metin }]}>Uykuya geçiş (sn)</Text>
+            <TextInput value={uyku} onChangeText={setUykuGirdi} editable={!calisiyor} keyboardType="number-pad" maxLength={4} style={[styles.uykuGirdi, { color: tema.metin, borderColor: tema.kenar, backgroundColor: tema.zemin }]} accessibilityLabel="Uykuya geçiş süresi" />
+            <Tus ad="Kaydet" tema={tema} ikincil disabled={calisiyor} onPress={() => {
+              const n = Number(uyku);
+              if (!Number.isInteger(n) || n < 10 || n > 3600) setHata('Uyku süresi 10–3600 saniye olmalı.');
+              else if (!ornekMod) void islem(() => komutGonder('uyku', { deger: n }), 'Uyku süresi robotta doğrulandı.')
+                .finally(() => setUykuGirdi(null));
+            }} />
+          </View>
+        </Kart>
 
-      <Kart tema={tema}>
-        <Text style={[styles.kartBaslik, { color: tema.metin }]}>Robot ve bağlantı</Text>
-        <Tus ad="Bağlantı ayarları" simge="baglanti" tema={tema} ikincil onPress={() => router.push('/baglanti')} />
-        <Tus ad="Nefes egzersizi" tema={tema} ikincil disabled={calisiyor} onPress={() => { if (!ornekMod) islem(() => komutGonder('nefes'), 'Nefes egzersizi komutu gönderildi.'); }} />
-        <Tus ad="Mutlu yüzü göster" tema={tema} ikincil disabled={calisiyor} onPress={() => { if (!ornekMod) islem(() => komutGonder('yuz', { deger: 'happy' }), 'Yüz önizlemesi gönderildi.'); }} />
-        <Tus ad="Bağlantıyı yenile" tema={tema} ikincil onPress={yenile} />
-        <Tus ad="Hafızayı sıfırla" tema={tema} ikincil disabled={calisiyor} onPress={() => Alert.alert('Hafıza sıfırlansın mı?', 'Konuşma hafızası yeni bir oturumla başlar.', [
-          { text: 'Vazgeç', style: 'cancel' },
-          { text: 'Sıfırla', style: 'destructive', onPress: () => { if (!ornekMod) islem(() => komutGonder('unut'), 'Hafızayı sıfırlama komutu gönderildi.'); } },
-        ])} />
-        <Tus ad="Bağlantıyı kes" tema={tema} ikincil onPress={baglantiyiKes} />
-      </Kart>
+        <Kart tema={tema}>
+          <Text style={[styles.kartBaslik, { color: tema.metin }]}>Robot ve bağlantı</Text>
+          <Tus ad="Bağlantı ayarları" simge="baglanti" tema={tema} ikincil onPress={() => router.push('/baglanti')} />
+          <Tus ad="Nefes egzersizi" tema={tema} ikincil disabled={calisiyor} onPress={() => { if (!ornekMod) islem(() => komutGonder('nefes'), 'Nefes egzersizi komutu gönderildi.'); }} />
+          <Tus ad="Mutlu yüzü göster" tema={tema} ikincil disabled={calisiyor} onPress={() => { if (!ornekMod) islem(() => komutGonder('yuz', { deger: 'happy' }), 'Yüz önizlemesi gönderildi.'); }} />
+          <Tus ad="Bağlantıyı yenile" tema={tema} ikincil onPress={yenile} />
+          <Tus ad="Hafızayı sıfırla" tema={tema} ikincil disabled={calisiyor} onPress={() => Alert.alert('Hafıza sıfırlansın mı?', 'Konuşma hafızası yeni bir oturumla başlar.', [
+            { text: 'Vazgeç', style: 'cancel' },
+            { text: 'Sıfırla', style: 'destructive', onPress: () => { if (!ornekMod) islem(() => komutGonder('unut'), 'Hafızayı sıfırlama komutu gönderildi.'); } },
+          ])} />
+          <Tus ad="Bağlantıyı kes" tema={tema} ikincil onPress={baglantiyiKes} />
+        </Kart>
 
-      <Kart tema={tema}>
-        <Text style={[styles.kartBaslik, { color: tema.metin }]}>Bugünkü istatistik</Text>
-        <Text style={[styles.metin, { color: tema.metin }]}>{istatistikSatir}</Text>
-        <Text style={[styles.metin, { color: tema.ikincilMetin }]}>Günlük sınır: {kopru?.gunluk_sinir ?? istatistik?.gunluk_sinir ?? 300}</Text>
-        {istatistik?.medyan_ilk_ses_sn != null && istatistik.p90_ilk_ses_sn != null ? (
-          <Text style={[styles.kucuk, { color: tema.ikincilMetin }]}>
-            Köprü ilk sesi · medyan {istatistik.medyan_ilk_ses_sn} sn · p90 {istatistik.p90_ilk_ses_sn} sn ({istatistik.ilk_ses_ornek ?? 0})
-          </Text>
-        ) : null}
-        {robot?.cevrimici && robot.ilk_yanit_ms != null ? (
-          <Text style={[styles.kucuk, { color: tema.ikincilMetin }]}>Robotun son sesli yanıtı · {(robot.ilk_yanit_ms / 1000).toFixed(2)} sn</Text>
-        ) : null}
-        {istatistik?.llm_kullanimi && istatistik.llm_kullanimi.olculen_tur > 0 ? (
-          <Text style={[styles.kucuk, { color: tema.ikincilMetin }]}>
-            Model · {istatistik.llm_kullanimi.cagri} çağrı · {istatistik.llm_kullanimi.girdi} giriş · {istatistik.llm_kullanimi.onbellek} önbellek · {istatistik.llm_kullanimi.cikti} çıkış
-            {istatistik.llm_kullanimi.tahmini_usd != null
-              ? ' · Tahmini ' + istatistik.llm_kullanimi.tahmini_usd.toFixed(4) + ' USD (ölçülen metin çağrıları)'
-              : ''}
-          </Text>
-        ) : null}
-        {istatistik?.ruh_gecmisi.length ? <RuhGrafigi noktalar={istatistik.ruh_gecmisi} renk={tema.vurgu} /> : null}
-        {istatistik ? <Text style={[styles.kucuk, { color: tema.ikincilMetin }]}>Duygular: {Object.entries(istatistik.duygular).map(([ad, n]) => `${ad} ${n}`).join(' · ') || 'Henüz kayıt yok'}</Text> : null}
-      </Kart>
+        <Kart tema={tema}>
+          <Text style={[styles.kartBaslik, { color: tema.metin }]}>Bugünkü istatistik</Text>
+          <Text style={[styles.metin, { color: tema.metin }]}>{istatistikSatir}</Text>
+          <Text style={[styles.metin, { color: tema.ikincilMetin }]}>Günlük sınır: {kopru?.gunluk_sinir ?? istatistik?.gunluk_sinir ?? 300}</Text>
+          {istatistik?.medyan_ilk_ses_sn != null && istatistik.p90_ilk_ses_sn != null ? (
+            <Text style={[styles.kucuk, { color: tema.ikincilMetin }]}>
+              Köprü ilk sesi · medyan {istatistik.medyan_ilk_ses_sn} sn · p90 {istatistik.p90_ilk_ses_sn} sn ({istatistik.ilk_ses_ornek ?? 0})
+            </Text>
+          ) : null}
+          {robot?.cevrimici && robot.ilk_yanit_ms != null ? (
+            <Text style={[styles.kucuk, { color: tema.ikincilMetin }]}>Robotun son sesli yanıtı · {(robot.ilk_yanit_ms / 1000).toFixed(2)} sn</Text>
+          ) : null}
+          {istatistik?.llm_kullanimi && istatistik.llm_kullanimi.olculen_tur > 0 ? (
+            <Text style={[styles.kucuk, { color: tema.ikincilMetin }]}>
+              Model · {istatistik.llm_kullanimi.cagri} çağrı · {istatistik.llm_kullanimi.girdi} giriş · {istatistik.llm_kullanimi.onbellek} önbellek · {istatistik.llm_kullanimi.cikti} çıkış
+              {istatistik.llm_kullanimi.tahmini_usd != null
+                ? ' · Tahmini ' + istatistik.llm_kullanimi.tahmini_usd.toFixed(4) + ' USD (ölçülen metin çağrıları)'
+                : ''}
+            </Text>
+          ) : null}
+          {istatistik?.ruh_gecmisi.length ? <RuhGrafigi noktalar={istatistik.ruh_gecmisi} renk={tema.vurgu} /> : null}
+          {istatistik ? <Text style={[styles.kucuk, { color: tema.ikincilMetin }]}>Duygular: {Object.entries(istatistik.duygular).map(([ad, n]) => `${ad} ${n}`).join(' · ') || 'Henüz kayıt yok'}</Text> : null}
+        </Kart>
 
-      <Text style={[styles.kucuk, styles.surum, { color: tema.ikincilMetin }]}>
-        Uygulama sürümü {Constants.expoConfig?.version ?? '?'}
-      </Text>
-    </ScrollView>
+        <Text style={[styles.kucuk, styles.surum, { color: tema.ikincilMetin }]}>
+          Uygulama sürümü {surumYazisi(Constants.expoConfig)}
+        </Text>
+      </ScrollView>
+    </KlavyeKacin>
   );
 }
 

@@ -1,10 +1,11 @@
 import { useState } from 'react';
-import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { router } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useBaglanti } from '@/src/baglanti/BaglantiContext';
 import { adresiNormalizeEt } from '@/src/api/istasyon';
 import { hataYazisi } from '@/src/api/istemci';
+import { KlavyeKacin } from '@/src/components/KlavyeKacin';
 import { Kart, SayfaBasligi, Tus } from '@/src/components/Ortak';
 import { useTema } from '@/src/tema/useTema';
 
@@ -30,7 +31,7 @@ export default function BaglantiEkrani() {
   }
 
   return (
-    <KeyboardAvoidingView style={styles.esnek} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+    <KlavyeKacin>
       <ScrollView style={[styles.ekran, { backgroundColor: tema.zemin }]} contentContainerStyle={[styles.icerik, { paddingTop: insets.top + 16, paddingBottom: insets.bottom + 30 }]} keyboardShouldPersistTaps="handled">
         <View style={styles.geriSatiri}>
           <Tus ad="Geri" tema={tema} ikincil onPress={() => router.canGoBack() ? router.back() : router.replace('/')} />
@@ -79,7 +80,7 @@ export default function BaglantiEkrani() {
         </View>
         {baglanti ? <Tus ad="Bağlantıyı kes" tema={tema} ikincil onPress={baglantiyiKes} /> : null}
       </ScrollView>
-    </KeyboardAvoidingView>
+    </KlavyeKacin>
   );
 }
 
