@@ -746,7 +746,9 @@ def offline_testler():
     print("\n== Edge-TTS yedeği (sahte ses) ==")
     s_iki = SahteOpenAI(tts_zaman_asimi=2)
     sahte_tts_hata = SahteOpenAI(tts_hata=True)
-    with patch.object(K, "_edge_tts_pcm16k", return_value=np.full(8000, 1200, "<i2")) as edge:
+    # Sabit (DC) dizi 240 Hz yüksek geçirgende sıfıra iner; seviye kontrolü için gerçek bir ton gerekir.
+    edge_ton = (np.sin(2 * np.pi * 300 * np.arange(8000) / 16000) * 1200).astype("<i2")
+    with patch.object(K, "_edge_tts_pcm16k", return_value=edge_ton) as edge:
         _, kaynak = K.tts_uret("Tek cümlelik bir cevap bu.", s_iki)
         kontrol("iki kez zaman aşımı -> Edge-TTS yedeği", kaynak == "edge")
         pcm_e, kaynak = K.tts_uret("Merhaba, ben Pıtırcık!", sahte_tts_hata)
