@@ -67,9 +67,15 @@ export default function AsistanEkrani() {
   }
 
   async function sayacKur() {
-    const n = Number(dakika);
-    if (!Number.isInteger(n) || n < 1 || n > 180) {
-      setHata('Dakika 1–180 arasında olmalı.');
+    const n = Number(dakika.trim());
+    if (tur !== 'pomodoro' && (!Number.isInteger(n) || n < 1 || n > 180)) {
+      setHata('Dakika 1–180 arasında bir tam sayı olmalı.');
+      return;
+    }
+    // "2,5" gibi virgüllü yazım da kabul; geçersiz yazı köprüye boş gidip varsayılana dönmesin.
+    const [c, m, t] = [calisma, mola, turlar].map((d) => Number(d.trim().replace(',', '.')));
+    if (tur === 'pomodoro' && (!(c > 0 && c <= 180) || !(m > 0 && m <= 180) || !Number.isInteger(t) || t < 1 || t > 12)) {
+      setHata('Çalışma ve mola 0–180 dakika arası, tur sayısı 1–12 olmalı.');
       return;
     }
     if (ornekMod || !api) {
@@ -77,7 +83,7 @@ export default function AsistanEkrani() {
       return;
     }
     await islem(async () => { await api.sayac(tur === 'pomodoro'
-      ? { tur, calisma_dk: Number(calisma), mola_dk: Number(mola), tur_sayisi: Number(turlar) }
+      ? { tur, calisma_dk: c, mola_dk: m, tur_sayisi: t }
       : { tur, dakika: n, etiket, mesaj: etiket }, setTeslim); }, 'Sayaç komutu gönderildi.');
   }
 
@@ -130,7 +136,7 @@ export default function AsistanEkrani() {
                 <KalanSure kalanSn={s.kalan_sn} style={[styles.sayacSure, { color: tema.vurgu }]} />
               </View>
             ))}
-            <Tus ad="Tüm sayaçları iptal et" tema={tema} ikincil onPress={() => {
+            <Tus ad="Tüm sayaçları iptal et" tema={tema} ikincil disabled={calisiyor} onPress={() => {
               if (!ornekMod) islem(() => komutGonder('sayac_iptal', { deger: 'hepsi' }), 'Sayaçlar iptal edildi.');
             }} />
           </Kart>
