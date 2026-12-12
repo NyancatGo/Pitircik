@@ -1,10 +1,11 @@
 import { memo, useCallback, useEffect, useRef, useState } from 'react';
-import { FlatList, KeyboardAvoidingView, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, FlatList, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { router, useFocusEffect } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useBaglanti } from '@/src/baglanti/BaglantiContext';
-import { hataYazisi } from '@/src/api/istemci';
+import { ApiHatasi, hataYazisi } from '@/src/api/istemci';
+import { KlavyeKacin } from '@/src/components/KlavyeKacin';
 import { Isaret, PitiSimge } from '@/src/components/Ortak';
 import { useTema } from '@/src/tema/useTema';
 import type { Tema } from '@/src/tema/renkler';
@@ -101,6 +102,8 @@ export default function SohbetEkrani() {
   const [hata, setHata] = useState<string | null>(null);
   const [yenilemeHatasi, setYenilemeHatasi] = useState<string | null>(null);
   const [bekleyen, setBekleyen] = useState<BekleyenSoru | null>(null);
+  const [ilkCekimBitti, setIlkCekimBitti] = useState(false);
+  const oncekiUzunluk = useRef(0);
   const liste = useRef<FlatList<SohbetTuru>>(null);
   const girdi = useRef<React.ComponentRef<typeof TextInput>>(null);
   const insets = useSafeAreaInsets();
@@ -131,13 +134,18 @@ export default function SohbetEkrani() {
     const denetleyici = new AbortController();
     sohbetYenile(denetleyici.signal)
       .then(() => { if (!denetleyici.signal.aborted) setYenilemeHatasi(null); })
-      .catch((e) => { if (!denetleyici.signal.aborted) setYenilemeHatasi(hataYazisi(e)); });
+      .catch((e) => { if (!denetleyici.signal.aborted) setYenilemeHatasi(hataYazisi(e)); })
+      .finally(() => { if (!denetleyici.signal.aborted) setIlkCekimBitti(true); });
     return () => denetleyici.abort();
   }, [ornekMod, sohbetSurumu, sohbetYenile]));
 
   useEffect(() => {
-    if (sohbet.turlar.length === 0 && !canliVar) return;
-    const zaman = setTimeout(() => liste.current?.scrollToEnd({ animated: true }), 100);
+    const uzunluk = sohbet.turlar.length;
+    // Sohbet ilk kez dolunca liste en üstten aşağı kaymasın, doğrudan en altta açılsın.
+    const animasyonlu = oncekiUzunluk.current > 0;
+    oncekiUzunluk.current = uzunluk;
+    if (uzunluk === 0 && !canliVar) return;
+    const zaman = setTimeout(() => liste.current?.scrollToEnd({ animated: animasyonlu }), animasyonlu ? 100 : 0);
     return () => clearTimeout(zaman);
   }, [sohbet.turlar.length, sohbet.sohbet_surum, canliVar]);
 
@@ -152,9 +160,14 @@ export default function SohbetEkrani() {
     try {
       await sorGonder(soru);
     } catch (e) {
-      setBekleyen(null);
-      setMetin(soru);
-      setHata(hataYazisi(e));
+      if (e instanceof ApiHatasi && e.belirsiz) {
+        // Soru robota ulaşmış olabilir: kutuya geri koyup ikinci kez gönderdirme (çift cevap olur).
+        setHata('Soru robota ulaşmış olabilir. Cevap gelmezse biraz sonra yeniden sor.');
+      } else {
+        setBekleyen(null);
+        setMetin(soru);
+        setHata(hataYazisi(e));
+      }
     } finally {
       setGonderiliyor(false);
     }
@@ -165,7 +178,7 @@ export default function SohbetEkrani() {
   const ipucu = gunlukDoldu ? 'Günlük soru sınırı doldu' : cevrimdisi ? 'Robot çevrimdışı' : mesgul ? 'Pıtırcık meşgul…' : 'Bir soru yaz…';
 
   return (
-    <KeyboardAvoidingView style={[styles.ekran, { backgroundColor: tema.zemin }]} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+    <KlavyeKacin style={[styles.ekran, { backgroundColor: tema.zemin }]}>
       <View style={[styles.icerik, { paddingTop: insets.top + 10 }]}>
         <View style={[styles.ust, { borderBottomColor: tema.kenar }]}>
           <PitiSimge boyut={45} />
@@ -189,7 +202,11 @@ export default function SohbetEkrani() {
           keyboardShouldPersistTaps="handled"
           contentContainerStyle={[styles.liste, sohbet.turlar.length === 0 && !canliVar && styles.bosListe]}
           ListFooterComponent={<CanliBalon bekleyen={gorunenSoru} yazi={canli} tema={tema} />}
-          ListEmptyComponent={canliVar ? undefined : (
+          ListEmptyComponent={canliVar ? undefined : !ornekMod && !cevrimdisi && !ilkCekimBitti ? (
+            <View style={styles.bos} accessibilityLabel="Sohbet yükleniyor">
+              <ActivityIndicator color={tema.ikincilMetin} />
+            </View>
+          ) : (
             <View style={styles.bos}>
               <PitiSimge boyut={58} />
               <Text style={[styles.bosBaslik, { color: tema.metin }]}>{cevrimdisi ? 'Pıtırcık’la eşleş' : 'İlk sorunu sor'}</Text>
@@ -227,7 +244,7 @@ export default function SohbetEkrani() {
           </Pressable>
         </View>
       </View>
-    </KeyboardAvoidingView>
+    </KlavyeKacin>
   );
 }
 

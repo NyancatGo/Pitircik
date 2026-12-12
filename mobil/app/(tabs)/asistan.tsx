@@ -7,6 +7,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { hataYazisi, type TeslimDurumu } from '@/src/api/istemci';
 import { AlarmKarti } from '@/src/components/AlarmKarti';
 import { Isaret, Kart, SayfaBasligi, Tus } from '@/src/components/Ortak';
+import { KlavyeKacin } from '@/src/components/KlavyeKacin';
 import { useTema } from '@/src/tema/useTema';
 import type { Tema } from '@/src/tema/renkler';
 import { sayacYazisi } from '@/src/veri/ornek';
@@ -94,144 +95,146 @@ export default function AsistanEkrani() {
   }
 
   return (
-    <ScrollView style={[styles.ekran, { backgroundColor: tema.zemin }]} contentContainerStyle={[styles.icerik, { paddingTop: insets.top + 16, paddingBottom: insets.bottom + 30 }]} keyboardShouldPersistTaps="handled">
-      <SayfaBasligi ad="Asistan" tema={tema} />
-      <View style={[styles.bolumler, { backgroundColor: tema.yuzey2, borderColor: tema.kenar }]}>
-        {BOLUMLER.map(([ad, simge]) => {
-          const secili = bolum === ad;
-          const renk = secili ? tema.metin : tema.ikincilMetin;
-          return (
-            <Pressable key={ad} accessibilityRole="tab" accessibilityState={{ selected: secili }}
-              onPress={() => { setBolum(ad); setBilgi(null); setHata(null); setTeslim(null); }}
-              style={[styles.bolumTusu, { backgroundColor: secili ? tema.yuzey : 'transparent', borderColor: secili ? tema.kenar : 'transparent' }]}>
-              <Isaret ad={simge} renk={secili ? tema.vurgu : renk} boyut={17} />
-              <Text style={[styles.bolumYazi, { color: renk }]}>{ad}</Text>
-            </Pressable>
-          );
-        })}
-      </View>
-      {hata ? <Text style={[styles.hata, { color: tema.hata }]}>{hata}</Text> : null}
-      {teslim && !(teslim === 'uygulandi' && bilgi) ? <Text accessibilityLiveRegion="polite"
-        style={[styles.bilgi, { color: teslim === 'uygulandi' ? tema.basari : tema.ikincilMetin }]}>
-        {TESLIM_METNI[teslim]}
-      </Text> : bilgi ? <Text style={[styles.bilgi, { color: tema.basari }]}>{bilgi}</Text> : null}
-
-      {bolum === 'Plan' ? <>
-      {robot?.sayaclar?.length ? (
-        <Kart tema={tema}>
-          <Text style={[styles.kartBaslik, { color: tema.metin }]}>Açık sayaçlar</Text>
-          {robot.sayaclar.map((s, n) => (
-            <View style={styles.sayacSatir} key={`${s.tur}-${n}`}>
-              <Text style={[styles.metin, { color: tema.ikincilMetin }]}>
-                {s.tur === 'pomodoro' ? `Pomodoro ${s.tur_no}/${s.tur_sayisi} · ${s.evre === 'mola' ? 'Mola' : 'Çalışma'}` : s.tur === 'hatirlatma' ? 'Hatırlatma' : 'Zamanlayıcı'}
-              </Text>
-              <Text style={[styles.sayacSure, { color: tema.vurgu }]}>{sayacYazisi(s.kalan_sn)}</Text>
-            </View>
-          ))}
-          <Tus ad="Tüm sayaçları iptal et" tema={tema} ikincil onPress={() => {
-            if (!ornekMod) islem(() => komutGonder('sayac_iptal', { deger: 'hepsi' }), 'Sayaçlar iptal edildi.');
-          }} />
-        </Kart>
-      ) : null}
-
-      <Kart tema={tema}>
-        <Text style={[styles.kartBaslik, { color: tema.metin }]}>Yeni sayaç</Text>
-        <View style={styles.secimler}>
-          {(['zamanlayici', 'hatirlatma', 'pomodoro'] as const).map((ad) => (
-            <Pressable key={ad} onPress={() => setTur(ad)} style={[styles.secim, { borderColor: tur === ad ? tema.vurgu : tema.kenar }]} accessibilityRole="button" accessibilityLabel={ad}>
-              <Text style={{ color: tur === ad ? tema.vurgu : tema.ikincilMetin, fontWeight: '600' }}>{ad === 'zamanlayici' ? 'Zamanlayıcı' : ad === 'hatirlatma' ? 'Hatırlatma' : 'Pomodoro'}</Text>
-            </Pressable>
-          ))}
+    <KlavyeKacin>
+      <ScrollView style={[styles.ekran, { backgroundColor: tema.zemin }]} contentContainerStyle={[styles.icerik, { paddingTop: insets.top + 16, paddingBottom: insets.bottom + 30 }]} keyboardShouldPersistTaps="handled">
+        <SayfaBasligi ad="Asistan" tema={tema} />
+        <View style={[styles.bolumler, { backgroundColor: tema.yuzey2, borderColor: tema.kenar }]}>
+          {BOLUMLER.map(([ad, simge]) => {
+            const secili = bolum === ad;
+            const renk = secili ? tema.metin : tema.ikincilMetin;
+            return (
+              <Pressable key={ad} accessibilityRole="tab" accessibilityState={{ selected: secili }}
+                onPress={() => { setBolum(ad); setBilgi(null); setHata(null); setTeslim(null); }}
+                style={[styles.bolumTusu, { backgroundColor: secili ? tema.yuzey : 'transparent', borderColor: secili ? tema.kenar : 'transparent' }]}>
+                <Isaret ad={simge} renk={secili ? tema.vurgu : renk} boyut={17} />
+                <Text style={[styles.bolumYazi, { color: renk }]}>{ad}</Text>
+              </Pressable>
+            );
+          })}
         </View>
-        {tur === 'pomodoro' ? (
-          <View style={styles.ikiGirdi}>
-            <Girdi ad="Çalışma (dk)" deger={calisma} onChange={setCalisma} tema={tema} />
-            <Girdi ad="Mola (dk)" deger={mola} onChange={setMola} tema={tema} />
-            <Girdi ad="Tur" deger={turlar} onChange={setTurlar} tema={tema} />
+        {hata ? <Text style={[styles.hata, { color: tema.hata }]}>{hata}</Text> : null}
+        {teslim && !(teslim === 'uygulandi' && bilgi) ? <Text accessibilityLiveRegion="polite"
+          style={[styles.bilgi, { color: teslim === 'uygulandi' ? tema.basari : tema.ikincilMetin }]}>
+          {TESLIM_METNI[teslim]}
+        </Text> : bilgi ? <Text style={[styles.bilgi, { color: tema.basari }]}>{bilgi}</Text> : null}
+
+        {bolum === 'Plan' ? <>
+        {robot?.sayaclar?.length ? (
+          <Kart tema={tema}>
+            <Text style={[styles.kartBaslik, { color: tema.metin }]}>Açık sayaçlar</Text>
+            {robot.sayaclar.map((s, n) => (
+              <View style={styles.sayacSatir} key={`${s.tur}-${n}`}>
+                <Text style={[styles.metin, { color: tema.ikincilMetin }]}>
+                  {s.tur === 'pomodoro' ? `Pomodoro ${s.tur_no}/${s.tur_sayisi} · ${s.evre === 'mola' ? 'Mola' : 'Çalışma'}` : s.tur === 'hatirlatma' ? 'Hatırlatma' : 'Zamanlayıcı'}
+                </Text>
+                <Text style={[styles.sayacSure, { color: tema.vurgu }]}>{sayacYazisi(s.kalan_sn)}</Text>
+              </View>
+            ))}
+            <Tus ad="Tüm sayaçları iptal et" tema={tema} ikincil onPress={() => {
+              if (!ornekMod) islem(() => komutGonder('sayac_iptal', { deger: 'hepsi' }), 'Sayaçlar iptal edildi.');
+            }} />
+          </Kart>
+        ) : null}
+
+        <Kart tema={tema}>
+          <Text style={[styles.kartBaslik, { color: tema.metin }]}>Yeni sayaç</Text>
+          <View style={styles.secimler}>
+            {(['zamanlayici', 'hatirlatma', 'pomodoro'] as const).map((ad) => (
+              <Pressable key={ad} onPress={() => setTur(ad)} style={[styles.secim, { borderColor: tur === ad ? tema.vurgu : tema.kenar }]} accessibilityRole="button" accessibilityLabel={ad}>
+                <Text style={{ color: tur === ad ? tema.vurgu : tema.ikincilMetin, fontWeight: '600' }}>{ad === 'zamanlayici' ? 'Zamanlayıcı' : ad === 'hatirlatma' ? 'Hatırlatma' : 'Pomodoro'}</Text>
+              </Pressable>
+            ))}
           </View>
-        ) : (
-          <>
-            <Girdi ad="Dakika" deger={dakika} onChange={setDakika} tema={tema} />
-            <Girdi ad={tur === 'hatirlatma' ? 'Mesaj' : 'Etiket (isteğe bağlı)'} deger={etiket} onChange={setEtiket} tema={tema} metin />
-          </>
-        )}
-        <Tus ad={calisiyor ? 'Gönderiliyor…' : 'Sayacı kur'} tema={tema} onPress={sayacKur} disabled={calisiyor} />
-      </Kart>
-
-      {api && !ornekMod && robot?.kalici_alarm ? <AlarmKarti key={api.adres} api={api} tema={tema} /> : null}
-      </> : null}
-
-      {bolum === 'Oyun ve ses' ? <>
-      {api && !ornekMod && robot?.uzak_melodi ? (
-        <Kart tema={tema}>
-          <Text style={[styles.kartBaslik, { color: tema.metin }]}>Melodiler</Text>
-          {([
-            ['Neşeli ezgi', 'neseli'], ['Doğum günü', 'dogum_gunu'],
-            ['Küçük yıldız', 'kucuk_yildiz'], ['Ninni', 'ninni'],
-          ] as const).map(([ad, melodi]) => (
-            <Tus key={melodi} ad={ad} tema={tema} ikincil disabled={calisiyor || !robot.cevrimici}
-              onPress={() => islem(async () => { await api.melodi(melodi, setTeslim); }, 'Melodi gönderildi.')} />
-          ))}
-        </Kart>
-      ) : null}
-
-      <Kart tema={tema}>
-        <Text style={[styles.kartBaslik, { color: tema.metin }]}>Küçük oyunlar</Text>
-        <View style={styles.ikiTus}>
-          <View style={styles.esnek}><Tus ad="2 zar" simge="zar" tema={tema} ikincil disabled={calisiyor} onPress={() => oyun('zar')} /></View>
-          <View style={styles.esnek}><Tus ad="Yazı-tura" simge="para" tema={tema} ikincil disabled={calisiyor} onPress={() => oyun('yazitura')} /></View>
-        </View>
-        <Text style={[styles.metin, { color: tema.ikincilMetin }]}>Taş · Kâğıt · Makas</Text>
-        <View style={styles.ikiTus}>
-          {([['Taş', 'tas'], ['Kâğıt', 'kagit'], ['Makas', 'makas']] as const).map(([ad, kimlik]) => (
-            <View key={kimlik} style={styles.esnek}>
-              <Tus ad={ad} tema={tema} ikincil disabled={calisiyor} onPress={() => oyun('tkm', kimlik)} />
+          {tur === 'pomodoro' ? (
+            <View style={styles.ikiGirdi}>
+              <Girdi ad="Çalışma (dk)" deger={calisma} onChange={setCalisma} tema={tema} />
+              <Girdi ad="Mola (dk)" deger={mola} onChange={setMola} tema={tema} />
+              <Girdi ad="Tur" deger={turlar} onChange={setTurlar} tema={tema} />
             </View>
-          ))}
-        </View>
-      </Kart>
-      </> : null}
+          ) : (
+            <>
+              <Girdi ad="Dakika" deger={dakika} onChange={setDakika} tema={tema} />
+              <Girdi ad={tur === 'hatirlatma' ? 'Mesaj' : 'Etiket (isteğe bağlı)'} deger={etiket} onChange={setEtiket} tema={tema} metin />
+            </>
+          )}
+          <Tus ad={calisiyor ? 'Gönderiliyor…' : 'Sayacı kur'} tema={tema} onPress={sayacKur} disabled={calisiyor} />
+        </Kart>
 
-      {bolum === 'Listem' ? (
-      <Kart tema={tema}>
-        <Text style={[styles.kartBaslik, { color: tema.metin }]}>Yapılacaklar</Text>
-        <View style={styles.ekleme}>
-          <TextInput
-            value={yeniMadde}
-            onChangeText={setYeniMadde}
-            onSubmitEditing={() => {
+        {api && !ornekMod && robot?.kalici_alarm ? <AlarmKarti key={api.adres} api={api} tema={tema} /> : null}
+        </> : null}
+
+        {bolum === 'Oyun ve ses' ? <>
+        {api && !ornekMod && robot?.uzak_melodi ? (
+          <Kart tema={tema}>
+            <Text style={[styles.kartBaslik, { color: tema.metin }]}>Melodiler</Text>
+            {([
+              ['Neşeli ezgi', 'neseli'], ['Doğum günü', 'dogum_gunu'],
+              ['Küçük yıldız', 'kucuk_yildiz'], ['Ninni', 'ninni'],
+            ] as const).map(([ad, melodi]) => (
+              <Tus key={melodi} ad={ad} tema={tema} ikincil disabled={calisiyor || !robot.cevrimici}
+                onPress={() => islem(async () => { await api.melodi(melodi, setTeslim); }, 'Melodi gönderildi.')} />
+            ))}
+          </Kart>
+        ) : null}
+
+        <Kart tema={tema}>
+          <Text style={[styles.kartBaslik, { color: tema.metin }]}>Küçük oyunlar</Text>
+          <View style={styles.ikiTus}>
+            <View style={styles.esnek}><Tus ad="2 zar" simge="zar" tema={tema} ikincil disabled={calisiyor} onPress={() => oyun('zar')} /></View>
+            <View style={styles.esnek}><Tus ad="Yazı-tura" simge="para" tema={tema} ikincil disabled={calisiyor} onPress={() => oyun('yazitura')} /></View>
+          </View>
+          <Text style={[styles.metin, { color: tema.ikincilMetin }]}>Taş · Kâğıt · Makas</Text>
+          <View style={styles.ikiTus}>
+            {([['Taş', 'tas'], ['Kâğıt', 'kagit'], ['Makas', 'makas']] as const).map(([ad, kimlik]) => (
+              <View key={kimlik} style={styles.esnek}>
+                <Tus ad={ad} tema={tema} ikincil disabled={calisiyor} onPress={() => oyun('tkm', kimlik)} />
+              </View>
+            ))}
+          </View>
+        </Kart>
+        </> : null}
+
+        {bolum === 'Listem' ? (
+        <Kart tema={tema}>
+          <Text style={[styles.kartBaslik, { color: tema.metin }]}>Yapılacaklar</Text>
+          <View style={styles.ekleme}>
+            <TextInput
+              value={yeniMadde}
+              onChangeText={setYeniMadde}
+              onSubmitEditing={() => {
+                const metin = yeniMadde.trim();
+                if (metin) islem(() => yapilacakEkle(metin), 'Madde eklendi.').then((tamam) => { if (tamam) setYeniMadde(''); });
+              }}
+              placeholder="Yeni bir iş ekle…"
+              placeholderTextColor={tema.ikincilMetin}
+              maxLength={200}
+              style={[styles.girdi, styles.esnek, { color: tema.metin, borderColor: tema.kenar, backgroundColor: tema.zemin }]}
+              accessibilityLabel="Yeni yapılacak"
+            />
+            <Tus ad="Ekle" tema={tema} onPress={() => {
               const metin = yeniMadde.trim();
               if (metin) islem(() => yapilacakEkle(metin), 'Madde eklendi.').then((tamam) => { if (tamam) setYeniMadde(''); });
-            }}
-            placeholder="Yeni bir iş ekle…"
-            placeholderTextColor={tema.ikincilMetin}
-            maxLength={200}
-            style={[styles.girdi, styles.esnek, { color: tema.metin, borderColor: tema.kenar, backgroundColor: tema.zemin }]}
-            accessibilityLabel="Yeni yapılacak"
-          />
-          <Tus ad="Ekle" tema={tema} onPress={() => {
-            const metin = yeniMadde.trim();
-            if (metin) islem(() => yapilacakEkle(metin), 'Madde eklendi.').then((tamam) => { if (tamam) setYeniMadde(''); });
-          }} disabled={!yeniMadde.trim() || calisiyor} />
-        </View>
-        {yapilacaklar.length === 0 ? <Text style={[styles.metin, { color: tema.ikincilMetin }]}>Henüz yapılacak eklenmedi.</Text> : null}
-        {yapilacaklar.map((madde) => (
-          <View style={styles.madde} key={madde.no}>
-            <Text style={[styles.maddeMetin, { color: tema.metin }]}>{madde.metin}</Text>
-            <Pressable onPress={() => {
-              if (ornekMod) yapilacakSil(madde.no);
-              else Alert.alert('Madde tamamlandı mı?', madde.metin, [
-                { text: 'Vazgeç', style: 'cancel' },
-                { text: 'Tamamla', onPress: () => islem(() => yapilacakSil(madde.no), 'Madde tamamlandı.') },
-              ]);
-            }} accessibilityRole="button" accessibilityLabel={`${madde.metin} tamamlandı`}>
-              <Text style={[styles.tamam, { color: tema.basari }]}>Tamamla</Text>
-            </Pressable>
+            }} disabled={!yeniMadde.trim() || calisiyor} />
           </View>
-        ))}
-      </Kart>
-      ) : null}
-    </ScrollView>
+          {yapilacaklar.length === 0 ? <Text style={[styles.metin, { color: tema.ikincilMetin }]}>Henüz yapılacak eklenmedi.</Text> : null}
+          {yapilacaklar.map((madde) => (
+            <View style={styles.madde} key={madde.no}>
+              <Text style={[styles.maddeMetin, { color: tema.metin }]}>{madde.metin}</Text>
+              <Pressable onPress={() => {
+                if (ornekMod) yapilacakSil(madde.no);
+                else Alert.alert('Madde tamamlandı mı?', madde.metin, [
+                  { text: 'Vazgeç', style: 'cancel' },
+                  { text: 'Tamamla', onPress: () => islem(() => yapilacakSil(madde.no), 'Madde tamamlandı.') },
+                ]);
+              }} accessibilityRole="button" accessibilityLabel={`${madde.metin} tamamlandı`}>
+                <Text style={[styles.tamam, { color: tema.basari }]}>Tamamla</Text>
+              </Pressable>
+            </View>
+          ))}
+        </Kart>
+        ) : null}
+      </ScrollView>
+    </KlavyeKacin>
   );
 }
 

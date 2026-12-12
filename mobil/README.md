@@ -27,4 +27,19 @@ npx expo export --platform android --output-dir dist-kontrol
 
 Android kurulum paketi için JDK ve Android SDK gerekir. Expo Prebuild ile Android projesi üretilir. Gradle’ın `:app:assembleRelease` görevi yerel APK çıktısını hazırlar. Bu pakete JavaScript de dahil olduğundan uygulama açılışında Metro gerekmez. Köprü bağlantısı aynı yerel ağdan çalışmaya devam eder.
 
+### APK derleme (1.3.0 ve sonrası)
+
+```powershell
+cd mobil
+npm ci
+npx expo prebuild --platform android
+cd android
+.\gradlew.bat :app:assembleRelease
+```
+
+- `prebuild`'i `--clean` olmadan çalıştırın. `--clean`, `android/app/debug.keystore` dosyasını silip yenisini üretir; yeni imzalı APK telefondaki eski uygulamanın üstüne kurulmaz.
+- Çıktı: `android/app/build/outputs/apk/release/app-release.apk`. Yalnız ARM64 için derlenir.
+- Release derlemesinde R8 küçültmesi ve kullanılmayan kaynakları atma açıktır (`app.config.js`). Yeni APK açılışta çökerse `$env:PITIRCIK_KUCULT="0"` ile prebuild ve derlemeyi tekrarlayın.
+- Ayarlar ekranının altında sürüm, versionCode ve derlendiği kısa commit görünür (ör. `1.3.0 (6) · abc1234`). Sonda `+` varsa APK, commit edilmemiş değişikliklerle derlenmiştir.
+
 Yeni firmware, telefon komutlarını uyguladıktan sonra köprüye onay bildirir. Telefon bekleme, robot reddi ve onay alınamaması durumlarını gösterir. Eski firmware ile ayarların doğrulaması robottan gelen sonraki durum paketiyle yapılır.
