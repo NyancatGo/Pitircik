@@ -10,7 +10,10 @@ import ayarlar
 
 
 GECIKME_SN = 300
-ONCEDEN_KUR_SN = 600
+# Sıradaki alarm robota bu kadar önce verilir; robot kendi saatiyle çalar. 12 saat: akşam kurulan sabah alarmı
+# laptop gece uyusa ya da kapansa da çalar (firmware sınırı ALARM_ONCEDEN_MAX_SN = 13 saat).
+ONCEDEN_KUR_SN = 12 * 3600
+MESAJ_EN_UZUN = 80          # robot tamponu 200 bayt; "Saat 08:00. " + 80 Türkçe karakter sığar
 _GUN_SN = 86400
 _TURKIYE = timezone(timedelta(hours=3))
 _SAAT = re.compile(r"\s*([01]?\d|2[0-3])[:.]([0-5]\d)\s*")
@@ -45,9 +48,15 @@ def _veritabani():
             CREATE TABLE IF NOT EXISTS alarm (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 saat TEXT NOT NULL, her_gun INTEGER NOT NULL, hedef INTEGER NOT NULL,
-                durum TEXT NOT NULL, son_durum TEXT, son_hedef INTEGER
+                durum TEXT NOT NULL, son_durum TEXT, son_hedef INTEGER, mesaj TEXT
             )
         """)
+        if "mesaj" not in {r[1] for r in db.execute("PRAGMA table_info(alarm)")}:
+            try:
+                db.execute("ALTER TABLE alarm ADD COLUMN mesaj TEXT")  # eski veritabanı
+            except sqlite3.OperationalError as ex:
+                if "duplicate column" not in str(ex).lower():          # aynı anda başka istek eklediyse sorun yok
+                    raise
         db.execute("BEGIN IMMEDIATE")
         yield db
 
@@ -59,12 +68,33 @@ def _olay_id(row):
 def _gorunum(row):
     return {"id": row["id"], "saat": row["saat"], "her_gun": bool(row["her_gun"]),
             "hedef": row["hedef"], "durum": row["durum"], "son_durum": row["son_durum"],
-            "son_hedef": row["son_hedef"]}
+            "son_hedef": row["son_hedef"], "mesaj": row["mesaj"]}
 
 
-def kur(saat, yarin=None, her_gun=False, simdi=None):
+def _mesaj_temizle(mesaj):
+    if mesaj is None:
+        return None
+    if not isinstance(mesaj, str):
+        raise ValueError("Alarm mesajı yazı olmalı.")
+    mesaj = " ".join(mesaj.split())[:MESAJ_EN_UZUN].rstrip()
+    return mesaj or None
+
+
+def alarm_metni(saat, mesaj=None):
+    """Zil susunca robotun söyleyeceği cümle: 'Saat 08:00. Günaydın, kalkma vakti!'."""
+    if not mesaj:
+        try:
+            sa = int(str(saat).split(":")[0])
+        except ValueError:
+            sa = -1
+        mesaj = "Günaydın, kalkma vakti!" if 4 <= sa < 11 else "Alarm zamanı geldi!"
+    return f"Saat {saat}. {mesaj}"
+
+
+def kur(saat, yarin=None, her_gun=False, simdi=None, mesaj=None):
     if type(her_gun) is not bool:
         raise ValueError("Tekrar bilgisi geçersiz.")
+    mesaj = _mesaj_temizle(mesaj)
     simdi = datetime.now(_TURKIYE) if simdi is None else simdi.astimezone(_TURKIYE)
     hedef = hedef_saat(saat, yarin, simdi)
     sonuc = int(hedef.timestamp())
@@ -79,8 +109,8 @@ def kur(saat, yarin=None, her_gun=False, simdi=None):
         if db.execute("SELECT COUNT(*) FROM alarm WHERE durum IN ('bekliyor','gonderildi','kuruldu','iptal_bekliyor')").fetchone()[0] >= 32:
             raise ValueError("En fazla 32 açık alarm saklanabilir.")
         kimlik = db.execute(
-            "INSERT INTO alarm(saat,her_gun,hedef,durum) VALUES (?,?,?,'bekliyor')",
-            (ssdd, her_gun, sonuc)).lastrowid
+            "INSERT INTO alarm(saat,her_gun,hedef,durum,mesaj) VALUES (?,?,?,'bekliyor',?)",
+            (ssdd, her_gun, sonuc, mesaj)).lastrowid
         db.execute("""
             DELETE FROM alarm WHERE durum IN ('caldi','kacirildi','belirsiz','iptal')
             AND id NOT IN (SELECT id FROM alarm ORDER BY id DESC LIMIT 128)
@@ -175,4 +205,5 @@ def nabiz(simdi, kurulu, basladi, denendi):
         if row["durum"] == "bekliyor":
             db.execute("UPDATE alarm SET durum='gonderildi' WHERE id=?", (row["id"],))
         return {"olay": _olay_id(row), "sn": max(0, row["hedef"] - simdi), "saat": row["saat"],
-                "gecerli_sn": row["hedef"] + GECIKME_SN - simdi}
+                "gecerli_sn": row["hedef"] + GECIKME_SN - simdi,
+                "metin": alarm_metni(row["saat"], row["mesaj"])}

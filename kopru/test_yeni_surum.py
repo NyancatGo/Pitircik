@@ -101,6 +101,53 @@ class YeniSurum(unittest.TestCase):
         self.assertEqual(gece.status_code, 200)
         self.assertEqual(self.c.post("/robot/nabiz", json=yeni).get_json()["teslim"]["komut"], "/gece ac")
 
+    def test_alarm_mesaji_ve_12_saat_once_teslim(self):
+        # 08:55'te (TR) kurulan 09:00 alarmı: varsayılan sabah cümlesi
+        a = A.kur("09:00", simdi=self.simdi)
+        self.assertIsNone(a["mesaj"])
+        self.assertEqual(A.nabiz(self.an, "", "", "")["metin"], "Saat 09:00. Günaydın, kalkma vakti!")
+        A.iptal(a["id"])
+        A.nabiz(self.an + 1, "", "", "")
+        # Özel mesaj saklanır, 80 karaktere kısalır, boşluklar toplanır
+        b = A.kur("15:30", simdi=self.simdi, mesaj="  İlacını   iç. " + "x" * 200)
+        self.assertEqual(len(b["mesaj"]), A.MESAJ_EN_UZUN)
+        self.assertTrue(b["mesaj"].startswith("İlacını iç. x"))
+        # 15:30, 6,5 saat sonra: 12 saatlik pencerede, robot şimdiden alır (laptop sonra uyusa da çalar)
+        y = A.nabiz(self.an + 2, "", "", "")
+        self.assertEqual(y["sn"], b["hedef"] - (self.an + 2))
+        self.assertTrue(y["metin"].startswith("Saat 15:30. İlacını iç."))
+        self.assertLessEqual(len(y["metin"].encode("utf-8")), 199)       # robot tamponu 200 bayt
+        A.iptal(b["id"])
+        A.nabiz(self.an + 3, "", "", "")          # robot yuvayı bıraktı: iptal kesinleşir
+        # 13 saat sonrası pencere dışında: henüz gönderilmez; öğleden sonra varsayılanı genel cümle
+        c = A.kur("22:00", simdi=self.simdi)
+        self.assertIsNone(A.nabiz(self.an + 4, "", "", ""))
+        self.assertEqual(A.nabiz(c["hedef"] - 3600, "", "", "")["metin"], "Saat 22:00. Alarm zamanı geldi!")
+        with self.assertRaises(ValueError):
+            A.kur("10:00", simdi=self.simdi, mesaj=123)
+
+    def test_eski_alarm_veritabani_mesaj_sutunu_alir(self):
+        import sqlite3
+        from contextlib import closing
+        with closing(sqlite3.connect(self.klasor / "alarmlar.sqlite3")) as db, db:
+            db.execute("""CREATE TABLE alarm (id INTEGER PRIMARY KEY AUTOINCREMENT, saat TEXT NOT NULL,
+                          her_gun INTEGER NOT NULL, hedef INTEGER NOT NULL, durum TEXT NOT NULL,
+                          son_durum TEXT, son_hedef INTEGER)""")
+            db.execute("INSERT INTO alarm(saat,her_gun,hedef,durum) VALUES ('09:00',0,?, 'bekliyor')",
+                       (self.an + 300,))
+        self.assertEqual(A.liste(self.an)[0]["mesaj"], None)
+        self.assertEqual(A.nabiz(self.an, "", "", "")["metin"], "Saat 09:00. Günaydın, kalkma vakti!")
+        self.assertEqual(A.kur("10:00", simdi=self.simdi, mesaj="Ders")["mesaj"], "Ders")
+
+    def test_alarm_araci_mesaji_kaydeder(self):
+        import asistan_araclari as AA
+        sonuc, eylemler = AA._alarm_kur({"saat": "07:30", "mesaj": "Sınav günü!"}, {"kalici_alarm": True},
+                                        simdi=self.simdi)
+        self.assertTrue(sonuc["tamam"])
+        self.assertEqual(eylemler, [])
+        self.assertEqual(sonuc["alarm"]["mesaj"], "Sınav günü!")
+        self.assertEqual(sonuc["metin"], "Saat 07:30. Sınav günü!")
+
     def test_istatistik_metin_tasimaz_ve_tum_gunu_sayar(self):
         bugun = datetime.now().strftime("%Y-%m-%d")
         k = {"zaman": bugun, "cevap": "gizli ornek", "sureler": {"ilk_ses": 1.5},

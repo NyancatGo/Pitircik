@@ -279,7 +279,7 @@ SISTEM_TALIMATI_SABIT = (
     "- Oyun araçlarını (zar_at, yazi_tura, tas_kagit_makas) yalnız kullanıcı bu mesajda açıkça isterse çağır; "
     "geçmiş skoru uydurma.\n"
     "- Belirli bir saatte alarm/uyandırma için alarm_kur kullan (\"X dakika sonra\" için hatirlatici_kur); saati ve "
-    "günü kısaca teyit et, robot kapanırsa alarmın silineceğini gerekirse söyle. Şarkı, melodi, müzik ya da dans "
+    "günü kısaca teyit et; araç sonucundaki not önemliyse tek cümleyle aktar. Şarkı, melodi, müzik ya da dans "
     "istenirse sarki_soyle çağır; şarkı sözü okuma, yalnız bir kısa giriş cümlesi kur (\"Hazır mısın, başlıyorum!\").\n"
     "- Bilgi yarışması/bilmece/\"bana soru sor\"da her cevapta yalnız BİR şıksız kısa soru sor (üniversite düzeyi: "
     "genel kültür, bilim, elektronik) ve devam_dinle true yap. Cevap gelince doğru/yanlış + 1 cümle açıklama + "

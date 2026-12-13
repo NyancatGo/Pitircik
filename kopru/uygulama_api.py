@@ -703,7 +703,8 @@ def uygulama_alarmlar():
             if not (_son_durum or {}).get("kalici_alarm"):
                 return _hata("robot kalici alarm desteklemiyor veya henuz gorulmedi", 409)
         veri = _istek_nesnesi()
-        alarm = alarmlar.kur(veri.get("saat"), veri.get("yarin"), veri.get("her_gun", False))
+        alarm = alarmlar.kur(veri.get("saat"), veri.get("yarin"), veri.get("her_gun", False),
+                             mesaj=veri.get("mesaj"))
         return jsonify({"alarm": alarm}), 201
     except ValueError as ex:
         return _hata(str(ex))
