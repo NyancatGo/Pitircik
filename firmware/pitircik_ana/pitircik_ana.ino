@@ -156,7 +156,8 @@ enum CmdType : uint8_t {
   CMD_SOYLE,          // anons: POST /soyle, sonra konus
   CMD_SELAM,          // acilis: POST /selam (govde yok)
   CMD_REC_OTO,        // sohbet modu: butonsuz dinleme (VAD)
-  CMD_MELODI
+  CMD_MELODI,
+  CMD_ALARM_ZIL       // kalici alarm calarken UI her 1,5 sn'de bir gonderir (gece de tam ses)
 };
 
 enum SfxId : uint8_t {
@@ -241,7 +242,16 @@ struct AlarmYuvasi {
   char olay[17];
   uint32_t baslaMs;
   uint32_t sonMs;
+  char saat[6];                // "08:00" (ekranda)
+  char metin[METIN_BAYT];      // zil susunca soylenecek cumle (kopru yazar)
 };
+
+// Kopru siradaki alarmi en fazla ~12 saat once yollar: laptop gece uyusa da robot kendi saatiyle calar.
+#ifndef ALARM_ONCEDEN_MAX_SN
+#define ALARM_ONCEDEN_MAX_SN (13L * 3600L)
+#endif
+#define ALARM_ZIL_MS      40000UL   // susturulmazsa zil bu kadar tekrarlanir, sonra mesaj soylenir
+#define ALARM_ZIL_ARA_MS  1500UL    // iki zil arasi
 
 struct NetCmd {
   uint8_t  type;
@@ -360,6 +370,8 @@ static char gNabizBaglami[17] = "";       // ag gorevi
 static AlarmYuvasi gAlarm = {};           // ag gorevi
 static char gAlarmDenendi[17] = "";
 static char gAlarmCaldi[17] = "";
+static char gAlarmMetin[METIN_BAYT] = "";  // xTextMutex: ag gorevi yazar, UI zil bitince soyletir
+static char gAlarmSaat[6] = "";            // xTextMutex
 static uint32_t gBirakildiMs = 0;
 static uint32_t gIlkYanitMs = 0;           // ag gorevi; buton birakma -> ilk cevap PCM'i
 static bool gUygulamaAktif = true;         // kopru: telefon yakinda baglandi / bekleyen is var (yalniz ag gorevi)
@@ -2168,10 +2180,12 @@ static void alarmYuvasiAl(JsonVariantConst veri) {
   int sn = veri["sn"] | -1;
   int gecerliSn = veri["gecerli_sn"] | -1;
   if (strlen(olay) != 16 || strspn(olay, "0123456789abcdef") != 16 ||
-      sn < 0 || sn > 600 || gecerliSn < sn || gecerliSn > 900 ||
+      sn < 0 || sn > ALARM_ONCEDEN_MAX_SN || gecerliSn < sn || gecerliSn > ALARM_ONCEDEN_MAX_SN + 900L ||
       strcmp(olay, gAlarmDenendi) == 0) return;
   if (strcmp(olay, gAlarm.olay) == 0) return;
   memcpy(gAlarm.olay, olay, sizeof(gAlarm.olay));
+  metinKopya(gAlarm.saat, sizeof(gAlarm.saat), veri["saat"] | "");
+  metinKopya(gAlarm.metin, sizeof(gAlarm.metin), veri["metin"] | "");
   uint32_t now = millis();
   gAlarm.baslaMs = now + (uint32_t)sn * 1000u;
   gAlarm.sonMs = now + (uint32_t)gecerliSn * 1000u + 999u;
@@ -2462,7 +2476,9 @@ static void bridgeAsk(bool isAudio, const char *soru, size_t audioBytes,
   if (WiFi.status() != WL_CONNECTED) { makeOffline(a, "Wi-Fi yok"); return; }
   if (!bridgeConfigured()) { makeOffline(a, "kopru IP girilmemis"); return; }
   if (gNabizKimlikHata) { makeOffline(a, "kopru kimligi dogrulanamadi"); return; }
-  if (gNabizHata >= 3) { makeOffline(a, "kopru nabzi bekleniyor"); return; }
+  // Nabiz art arda kactiysa (etkin noktada kisa takilmalar olur) soruyu hemen cevrimdisi gecme:
+  // kisa bir ping dene; kopru gercekten yoksa en fazla ~2 sn kaybedilir. Basari nabiz sayacini sifirlar.
+  if (gNabizHata >= 3 && !bridgePingSure(2000)) { makeOffline(a, "kopru yanit vermiyor"); return; }
   if (!gBridgeOk && !bridgePing()) { makeOffline(a, "kopru yanit vermiyor"); return; }
 
   char url[96];
@@ -3099,11 +3115,20 @@ static void alarmDene(uint32_t now) {
   alarmPrefs.end();
   if (!yazilan) return;
   memcpy(gAlarmDenendi, gAlarm.olay, sizeof(gAlarmDenendi));
+  xSemaphoreTake(xTextMutex, portMAX_DELAY);
+  metinKopya(gAlarmSaat, sizeof(gAlarmSaat), gAlarm.saat);
+  // Eski kopru metin yollamaz: genel cumle.
+  metinKopya(gAlarmMetin, sizeof(gAlarmMetin), gAlarm.metin[0] ? gAlarm.metin : "Alarm zamanı geldi!");
+  xSemaphoreGive(xTextMutex);
   gAlarm = {};
-  sendEvt(EVT_KALICI_ALARM, 0, 0);
-  gGeceMuaf = true;
-  sfxPlay(SFX_ALARM);
-  gGeceMuaf = false;
+  // UI zili tekrarlar (Buton 1, MOD ya da dokunus susturur; en fazla ALARM_ZIL_MS), sonra mesaji soyletir.
+  NetEvt ev{};
+  ev.type = EVT_KALICI_ALARM;
+  if (xQueueSend(qEvt, &ev, pdMS_TO_TICKS(500)) != pdTRUE) {
+    gGeceMuaf = true;                     // olay kuyrugu doluysa en azindan bir kez cal
+    sfxPlay(SFX_ALARM);
+    gGeceMuaf = false;
+  }
   memcpy(gAlarmCaldi, gAlarmDenendi, sizeof(gAlarmCaldi));
   erkenNabizIste();
 }
@@ -3252,6 +3277,14 @@ static void netTask(void *pv) {
         case CMD_REC_OTO:    doRecordOto(cmd); break;
         case CMD_ASK_TEXT:   doAskText(cmd); break;
         case CMD_SFX:        sfxPlay(cmd.arg); break;
+        case CMD_ALARM_ZIL:
+          if (cmd.reqId != gActiveReqId) break;
+          gGeceMuaf = true;                  // alarm gece de tam ses
+          sfxPlay(SFX_ALARM);
+          vTaskDelay(pdMS_TO_TICKS(120));
+          if (cmd.reqId == gActiveReqId) sfxPlay(SFX_ALARM);
+          gGeceMuaf = false;
+          break;
         case CMD_SOYLE:      doSoyle(cmd); break;
         case CMD_SELAM:      doSelam(cmd); break;
         case CMD_MELODI: {
@@ -3747,6 +3780,22 @@ static void sayacSureleri(uint32_t now) {
   }
 }
 
+// gAnonsMetin'i soyletir: chime + kopru sesi (gece tam ses); kopru yoksa UI metni gosterir.
+// Gonderilemezse kimlikler geri alinir. Yalniz uiTask.
+static bool anonsBaslat() {
+  uint32_t onceki = gActiveReqId;
+  uint32_t eskiSessiz = gSessizReq;
+  uint32_t eskiAnons = gAnonsReq;
+  gActiveReqId = onceki + 1;
+  gSessizReq = gActiveReqId;
+  gAnonsReq = gActiveReqId;
+  if (sendCmd(CMD_SOYLE, 1, gActiveReqId, gAnonsMetin)) return true;   // 1: sayac/alarm anonsu
+  gActiveReqId = onceki;
+  gSessizReq = eskiSessiz;
+  gAnonsReq = eskiAnons;
+  return false;
+}
+
 // Bosta degilse bekliyor kalir. Gonderilemezse faz geri alinir.
 static bool sayacAnonsDene(uint32_t now) {
   int idx = -1;
@@ -3784,18 +3833,9 @@ static bool sayacAnonsDene(uint32_t now) {
   if (sil) memset(s, 0, sizeof(*s));
   zamanHdrGuncelle(now);
 
-  uint32_t onceki = gActiveReqId;
-  uint32_t eskiSessiz = gSessizReq;
-  uint32_t eskiAnons = gAnonsReq;
-  gActiveReqId = onceki + 1;
-  gSessizReq = gActiveReqId;
-  gAnonsReq = gActiveReqId;
-  if (!sendCmd(CMD_SOYLE, 1, gActiveReqId, gAnonsMetin)) {   // 1: sayac/alarm anonsu (gece tam ses)
+  if (!anonsBaslat()) {
     *s = yedek;
     zamanHdrGuncelle(now);
-    gActiveReqId = onceki;
-    gSessizReq = eskiSessiz;
-    gAnonsReq = eskiAnons;
     return false;
   }
   Serial.printf("[Sayac] anons\r\n");
@@ -4076,6 +4116,13 @@ static void uiTask(void *pv) {
   uint32_t sonIrkilmeUiMs = 0;
   uint32_t ciftKirpSonraki = millis() + 18000u;
   uint32_t ciftKirpIkinci = 0;
+  // Kalici alarm: ag gorevi zamani gelince haber verir; UI zili tekrarlar, susunca mesaji soyletir.
+  bool alarmBekliyor = false;                  // olay geldi, robot bosalinca calacak
+  bool alarmCaliyor = false;
+  bool alarmSustur = false;                    // Buton 1 / MOD / dokunus (yeni is baslatmaz)
+  bool alarmMesaj = false;                     // zil bitti, mesaj robot bosalinca soylenecek
+  uint32_t alarmBasMs = 0, alarmZilMs = 0, alarmMesajMs = 0;
+  char alarmEkran[48] = "";
   hareketBaslat(gHar);
 
   char serBuf[300];
@@ -4091,7 +4138,9 @@ static void uiTask(void *pv) {
     if ((now - touchChgMs) >= DEBOUNCE_MS && tRaw != stableTouch) {
       stableTouch = tRaw;
       otoZaman = 0;                                     // dokunus: planli dinleme yok
-      if (stableTouch && gState == ST_LISTENING && gOtoDinle) {
+      if (stableTouch && alarmCaliyor) {
+        alarmSustur = true;                             // calan alarmi yalniz susturur
+      } else if (stableTouch && gState == ST_LISTENING && gOtoDinle) {
         // Butonsuz dinlerken dokunus: vazgec
         gActiveReqId = gActiveReqId + 1;
         gOtoDinle = false;
@@ -4178,7 +4227,9 @@ static void uiTask(void *pv) {
     if (pRaw != lastPttRaw) { lastPttRaw = pRaw; pttChgMs = now; }
     if ((now - pttChgMs) >= DEBOUNCE_MS && pRaw != stablePtt) {
       stablePtt = pRaw;
-      if (!stablePtt) {                       // basildi (LOW)
+      if (!stablePtt && alarmCaliyor) {       // alarm caliyorsa yalniz susturur, kayit baslamaz
+        alarmSustur = true;
+      } else if (!stablePtt) {                // basildi (LOW)
         bool uygun = gState == ST_IDLE || gState == ST_HAPPY || gState == ST_SLEEPY
                   || gState == ST_THINKING || gState == ST_TALKING
                   || (gState == ST_LISTENING && gOtoDinle);
@@ -4218,7 +4269,9 @@ static void uiTask(void *pv) {
     if (mRaw != lastModRaw) { lastModRaw = mRaw; modChgMs = now; }
     if ((now - modChgMs) >= DEBOUNCE_MS && mRaw != stableMod) {
       stableMod = mRaw;
-      if (!stableMod) {
+      if (!stableMod && alarmCaliyor) {      // alarm caliyorsa yalniz susturur
+        alarmSustur = true;
+      } else if (!stableMod) {
         lastInteractMs = now;
         otoZaman = 0;
         if (gState == ST_LISTENING && gOtoDinle) {
@@ -4896,9 +4949,72 @@ static void uiTask(void *pv) {
       lastInteractMs = now;
       Serial.printf("[Oyun] animasyon (%u)\r\n", (unsigned)gOyunMsg.hedef);
     }
+    // Kalici alarm: zil 1,5 sn'de bir tekrarlanir. Buton 1, MOD ya da dokunus susturur (yeni is baslatmaz);
+    // susturulmazsa ALARM_ZIL_MS sonra durur. Ardindan mesaj (ornegin "Saat 08:00. Gunaydin...") soylenir.
+    bool robotBos = gState == ST_IDLE || gState == ST_HAPPY || gState == ST_SLEEPY
+                    || gState == ST_SAD || gState == ST_SURPRISED;
+    if (alarmBekliyor && !alarmCaliyor && robotBos && !gPttHeld) {
+      alarmBekliyor = false;
+      alarmMesaj = false;
+      alarmCaliyor = true;
+      alarmSustur = false;
+      alarmBasMs = now;
+      alarmZilMs = 0;
+      xSemaphoreTake(xTextMutex, portMAX_DELAY);
+      snprintf(alarmEkran, sizeof(alarmEkran), "ALARM %s\nSusturmak: BUTON 1", gAlarmSaat);
+      xSemaphoreGive(xTextMutex);
+      if (gState != ST_IDLE) logStateTransition(ST_IDLE, gLastM, gLastE);
+      ozel = OY_ALARM;
+      ozelBas = now;
+      ozelSure = 0;                          // zil bitene kadar ekranda
+      modOverlay = false;
+      modTekBas = 0;
+      remindOn = false;
+      yanUyku = false;
+      otoZaman = 0;
+      otoSayac = 0;
+      lastInteractMs = now;
+      stateEnterMs = now;
+      if (gOledOk) display.dim(false);       // gece modunda da parlak
+      Serial.println("[Alarm] caliyor (Buton 1 / MOD / dokunus susturur)");
+    }
+    if (alarmCaliyor) {
+      bool doldu = (uint32_t)(now - alarmBasMs) >= ALARM_ZIL_MS;
+      bool baskaIs = gState != ST_IDLE;      // telefon komutu, sallama vb. zili keser
+      if (alarmSustur || doldu || baskaIs) {
+        Serial.printf("[Alarm] %s\r\n", alarmSustur ? "susturuldu" : doldu ? "zil suresi doldu" : "baska is basladi");
+        alarmCaliyor = false;
+        alarmSustur = false;
+        alarmMesaj = true;
+        alarmMesajMs = now;
+        if (ozel == OY_ALARM) ozel = OY_YOK;
+        if (gOledOk) display.dim(gGeceKis);
+        lastInteractMs = now;
+        stateEnterMs = now;
+      } else if (alarmZilMs == 0 || (uint32_t)(now - alarmZilMs) >= ALARM_ZIL_ARA_MS) {
+        alarmZilMs = now;
+        lastInteractMs = now;                // zil calarken uykuya gecmesin
+        sendCmd(CMD_ALARM_ZIL, 0, gActiveReqId, NULL);
+      }
+    }
+    if (alarmMesaj && (uint32_t)(now - alarmMesajMs) >= 120000UL) alarmMesaj = false;   // 2 dk bosalmadi
+    if (alarmMesaj && !alarmCaliyor && robotBos && !gPttHeld && !modOverlay && !remindOn
+        && uxQueueMessagesWaiting(qCmd) == 0) {
+      alarmMesaj = false;
+      xSemaphoreTake(xTextMutex, portMAX_DELAY);
+      metinKopya(gAnonsMetin, sizeof(gAnonsMetin), gAlarmMetin);
+      xSemaphoreGive(xTextMutex);
+      if (anonsBaslat()) {
+        lastInteractMs = now;
+        stateEnterMs = now;
+        ozel = OY_YOK;
+        logStateTransition(ST_THINKING, gLastM, gLastE);
+      }
+    }
+
     sayacSureleri(now);
     if ((gState == ST_IDLE || gState == ST_HAPPY || gState == ST_SLEEPY)
-        && !modOverlay && !remindOn) {
+        && !modOverlay && !remindOn && !alarmCaliyor) {
       if (sayacAnonsDene(now)) {
         lastInteractMs = now;
         stateEnterMs = now;
@@ -4945,14 +5061,7 @@ static void uiTask(void *pv) {
         continue;
       }
       if (ev.type == EVT_KALICI_ALARM) {
-        if (gState != ST_LISTENING && gState != ST_THINKING && gState != ST_TALKING) {
-          logStateTransition(ST_IDLE, gLastM, gLastE);
-          ozel = OY_ALARM;
-          ozelBas = now;
-          ozelSure = ANONS_EKRAN_MS;
-          modOverlay = false;
-          lastInteractMs = now;
-        }
+        alarmBekliyor = true;                // robot bosalinca (cogu zaman hemen) zil baslar
         continue;
       }
       if (ev.type == EVT_IRKILME) {
@@ -5337,7 +5446,7 @@ static void uiTask(void *pv) {
         drawTalkScreen(sayfa == 0 ? "PITIRCIK\nBTS421" :
                        sayfa == 1 ? "Dokunma ve hareket\nMPU6050" : "Bulanik mantik\nRuh hali ekranda");
       } else if (ozel == OY_ALARM) {
-        drawTalkScreen("ALARM\nSaat geldi!");
+        drawTalkScreen(alarmEkran[0] ? alarmEkran : "ALARM\nSusturmak: BUTON 1");
       } else if (ozel == OY_ALKIS) {
         drawTalkScreen("Konusmak icin\nBUTON 1");
       } else if (aktifSayac) {

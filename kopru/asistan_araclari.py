@@ -236,7 +236,8 @@ ARAC_SEMALARI = [
           {"saat": _yazi("24 saat biçiminde HH:MM (ör. '08:00', '15:30')."),
            "yarin": {"type": ["boolean", "null"],
                      "description": "Kullanıcı açıkça 'yarın' dediyse true; null ise saatin bir sonraki gelişi."},
-           "mesaj": _yazi_veya_yok("Geçici alarmda okunacak kısa mesaj. Kalıcı alarm hazır zil kullanır."),
+           "mesaj": _yazi_veya_yok("Zil susunca söylenecek kısa mesaj (ör. 'İlacını içme vakti.'); "
+                                   "kullanıcı özel bir şey söylemediyse null."),
            "her_gun": {"type": ["boolean", "null"], "description": "Yalnız her gün açıkça istendiyse true."}}),
     _sema("sarki_soyle",
           "Robotun hoparlöründen kısa bir melodi çalar, robot gözleriyle dans eder. Kullanıcı şarkı, melodi, müzik ya "
@@ -1313,11 +1314,14 @@ def _alarm_kur(arg, baglam, simdi=None):
         return _hata("Tekrar bilgisi geçersiz.")
     if baglam.get("kalici_alarm"):
         try:
-            alarm = alarmlar.kur(arg.get("saat"), arg.get("yarin"), her_gun is True, simdi)
+            alarm = alarmlar.kur(arg.get("saat"), arg.get("yarin"), her_gun is True, simdi,
+                                 mesaj=_kisa(arg.get("mesaj"), alarmlar.MESAJ_EN_UZUN) or None)
         except ValueError as ex:
             return _hata(str(ex))
         return {"tamam": True, "kalici": True, "alarm": alarm,
-                "not": "Alarm köprüye kaydedildi. Cihaz yaklaştığında alır. Hazır zil kullanılır."}, []
+                "metin": alarmlar.alarm_metni(alarm["saat"], alarm.get("mesaj")),
+                "not": "Robot kapansa da alarm silinmez. Zamanı gelince zil çalar (Buton 1 susturur), "
+                       "sonra mesajı söyler."}, []
     if her_gun:
         return _hata("Robot günlük alarmı desteklemiyor.")
     if _sayac_dolu(baglam):
