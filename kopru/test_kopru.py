@@ -3682,7 +3682,9 @@ def akis_testi():
                 and istemci.kapandi, [bool(k.get("stream")) for k in istemci.kwlar])
         istemci = _AkisIstemci(_harf_harf(metin, 4), kes=5)
         try:
-            with patch.object(ayarlar, "LLM_AKIS", True), patch.object(ayarlar, "LLM_AKIS_KOPMA_YEDEK_SN", 0.0):
+            # -1: sahte akış anında koptuğu için geçen süre Windows saatinde (15 ms çözünürlük) 0.0 çıkar;
+            # 0.0 eşiğiyle "0.0 > 0.0" yanlış olur ve test yalnız Windows'ta kalırdı.
+            with patch.object(ayarlar, "LLM_AKIS", True), patch.object(ayarlar, "LLM_AKIS_KOPMA_YEDEK_SN", -1.0):
                 K.llm_cagri(istemci, "soru", 50, 50, None, arac_kullan=False, ilk_cumle_cb=lambda *a: None)
             gec_hata = False
         except ConnectionError:
