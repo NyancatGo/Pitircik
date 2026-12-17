@@ -1,0 +1,107 @@
+# Telefon için Android APK'sını GitHub'da derler.
+# - main'e mobil/ altında bir değişiklik gelince ya da Actions sekmesinden "Run workflow" ile çalışır.
+# - Çıkan APK iki yere konur: bu çalıştırmanın Artifacts kısmına (zip içinde) ve
+#   Releases'teki "apk-son" ön sürümüne (telefondan doğrudan .apk olarak indirilir).
+# İmza: repo gizli anahtarı PITIRCIK_KEYSTORE_B64 (debug.keystore dosyasının base64 hâli,
+# şifre "android", takma ad "androiddebugkey") varsa onunla, yoksa Expo'nun hazır debug anahtarıyla.
+name: APK derle
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'mobil/**'
+      - '.github/workflows/apk.yml'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: apk-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      KEYSTORE_B64: ${{ secrets.PITIRCIK_KEYSTORE_B64 }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: mobil/package-lock.json
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Gradle önbelleği
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ runner.os }}-${{ hashFiles('mobil/package-lock.json') }}
+          restore-keys: gradle-${{ runner.os }}-
+
+      - name: Paketleri kur
+        working-directory: mobil
+        run: npm ci
+
+      - name: Android projesini üret
+        working-directory: mobil
+        run: |
+          npx expo prebuild --platform android --no-install
+          # prebuild package.json'daki betikleri değiştiriyor; geri al ki sürüm "+" (kirli) görünmesin
+          git checkout -- package.json
+
+      - name: İmza anahtarını yerleştir
+        working-directory: mobil/android/app
+        run: |
+          if [ -n "$KEYSTORE_B64" ]; then
+            echo "$KEYSTORE_B64" | base64 -d > debug.keystore
+            echo "Repodaki gizli anahtar kullanılıyor."
+          else
+            echo "Gizli anahtar yok, Expo'nun hazır debug anahtarı kullanılıyor."
+          fi
+          sha256sum debug.keystore | cut -c1-16
+
+      - name: APK derle
+        working-directory: mobil/android
+        run: ./gradlew :app:assembleRelease --no-daemon
+
+      - name: APK'yı adlandır
+        id: apk
+        run: |
+          SURUM=$(node -p "require('./mobil/app.json').expo.version")
+          KISA=$(git rev-parse --short HEAD)
+          AD="Pitircik-${SURUM}-${KISA}.apk"
+          cp mobil/android/app/build/outputs/apk/release/app-release.apk "$AD"
+          ls -l "$AD"
+          echo "ad=$AD" >> "$GITHUB_OUTPUT"
+          echo "surum=$SURUM" >> "$GITHUB_OUTPUT"
+          echo "kisa=$KISA" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.apk.outputs.ad }}
+          path: ${{ steps.apk.outputs.ad }}
+          retention-days: 30
+
+      - name: "Releases'e koy (apk-son)"
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete apk-son --cleanup-tag -y || true
+          gh release create apk-son "${{ steps.apk.outputs.ad }}" \
+            --prerelease \
+            --target "$GITHUB_SHA" \
+            --title "Pıtırcık ${{ steps.apk.outputs.surum }} (${{ steps.apk.outputs.kisa }})" \
+            --notes "main dalındaki son hâlden otomatik derlenen APK. Telefondan bu sayfayı açıp .apk dosyasına dokun."
