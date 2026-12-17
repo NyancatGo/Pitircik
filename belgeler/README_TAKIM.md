@@ -15,7 +15,7 @@ Pıtırcık, masada duran sesli yapay zekâ robotudur (BTS421). Bu kılavuz yaz�
 - **OLED sayaç ekranı:** “Sayacı 20 saniye ekranda göster” kalan süreyi ve ilerleme çubuğunu geçici olarak açar. “Sayaç tam ekranda kalsın” görünümü sayaçlar bitene veya “Sayacı gizle” diyene kadar açık tutar. Gizlemek geri sayımı durdurmaz. Birden çok sayaç açıkken önce bitecek olan görünür.
 - **Saat ve selam:** robot saati köprüden öğrenir; açılışta saate uygun selam verir (sabah "Günaydın", gece "biraz dinlen").
 - **Canlı yüz:** düşünürken gözler bakınır; cevap gecikirse insan gibi araya söz girer (4 sn'de bazen kısa "hımm" — art arda sohbette hiç, 1,5 dk'da en fazla bir; 8,5 sn'de "Bir saniye, bakıyorum..."; 14 sn'de "Az kaldı..."); konuşurken ekranda yazı yerine sesle açılıp kapanan bir ağız olur (`/yazi ac` ile eski yazılı ekran). Kalp gözler (çok sevilince), gıdıklanınca kıkırdama, uykudan önce esneme, uyurken Zzz, dinlerken gözlerin sese tepki vermesi, Pomodoro'da odak yüzü.
-- **Hareket ve ritüeller:** eğince gözler o yöne bakar, yan yatırınca uyur, ters çevirince şaşırır, uzun uykudan uyanınca "özledim" sevinci, boşta ara sıra irkilip bakar, Buton 2'ye çift tıklayınca nefes egzersizi, yapılacaklardan iş bitince kutlama, günün ilk dokunuşunda günün sözü. (`/hareket kapa` ile hareket özellikleri kapanır.)
+- **Hareket ve ritüeller:** eğince gözler o yöne bakar, yan yatırınca uyur, ters çevirince şaşırır, uzun uykudan uyanınca "özledim" sevinci, boşta ara sıra irkilip bakar, Buton 2'ye çift tıklayınca nefes egzersizi, yapılacaklardan iş bitince kutlama, günün ilk dokunuşunda günün sözü. (`/hareket kapa` eğilme, yan yatma ve ters çevirme tepkilerini kapatır; sert sallama ve baş dönmesi güvenlik gereği açık kalır.)
 - **Kişilik (2.0):** meraklı, sevecen, şakacı bir masa arkadaşı. Kısa konuşur (1–2 cümle, bilgi gerekirse 3), klişe kalıplardan kaçınır, kendini robot benzetmeleriyle anlatır. Duyguyu sayıyla değil kelimeyle bilir ("biraz yorgunum").
 - **Jest yüzleri (2.0):** model her cevapla bir jest seçebilir; konuşma bitince ~2 sn o yüz görünür: göz kırpma, kalp göz, yıldız göz, utanma (allık), gülme, düşünme, şaşkın zıplama, uykulu esneme, merak ("?"). Gözler düz beyaz, yuvarlak köşeli (göz bebeği yok).
 - **Oyunlar (2.0):** "Zar at", "İki zar at", "Yazı tura at", "Taş kâğıt makas oynayalım, ben taş". Sonuç köprüde gerçek rastgele üretilir; ekranda önce animasyon (yuvarlanan zar, dönen para, TAŞ.. KAĞIT.. MAKAS!) oynar, sonra robot sonucu söyler. Model oyunu yalnız açıkça istenince başlatır.
@@ -24,7 +24,7 @@ Pıtırcık, masada duran sesli yapay zekâ robotudur (BTS421). Bu kılavuz yaz�
 - **Açılış:** ekranda gözler açılır, bir kez kırpar, "Pitircik" yazısı belirir; Wi-Fi bitince öz-test ve selam.
 - **Cevap sesi cümle cümle gelir.** Köprü cevabı cümlelere ayırır. İlk cümle hazır olunca robot onu çalar; sonraki cümle bu arada hazırlanır, çalma bitince robot onu ister. "Merhaba!" gibi kısa bir ilk cümle tek başına çalar.
 - **Ne kadar beklenir? (7 Aralık)** OpenAI normalken ses, butonu bıraktıktan yaklaşık 3 sn sonra başlar. OpenAI yavaşsa 5–7 sn. Köprü yavaş çağrıya bir yedek istek gönderir ve önce biteni kullanır. Eskiden 22 sn takılıp çevrimdışı cümleye düşen cevap artık kısa kesilir.
-- **Bulanık mantık:** eFLL ile Mamdani + centroid; 3 girdi (sevilme, sallanma, ilgisizlik), 2 çıktı (mutluluk, enerji), 12 kural. MOD ekranında hangi kuralların ateşlendiği canlı görünür.
+- **Bulanık mantık:** eFLL ile Mamdani + centroid; 3 girdi (sevilme, sallanma, ilgisizlik), 2 çıktı (mutluluk, enerji), 12 kural. MOD ekranında buton basış anından önceki son tamamlanan ölçüm ve ateşlenen kurallar canlı görünür.
 - **Neden amfi ayrı kablodan?** Hoparlör akımı kartın USB hattından geçmesin, Wi-Fi akım tepeleriyle birleşip kartı resetlemesin diye.
 
 ```
@@ -37,8 +37,7 @@ Mikrofon ─► ESP32 ──(Wi-Fi, HTTP)──► Laptop köprüsü ──► O
 
 1. **OpenAI anahtarını ortam değişkeni olarak ekle** (anahtarı asla sohbete, dosyaya ya da koda yazma):
    Windows'ta *Başlat → "Hesabınız için ortam değişkenlerini düzenleyin"* → *Yeni* → Ad: `OPENAI_API_KEY`, Değer: anahtarın → Tamam. `kopru_baslat.bat` anahtar pencerede yoksa bu kullanıcı ayarından okur; anahtarın kendisini yazdırmaz.
-2. Köprü paketleri `C:\Users\baran\Pitircik\.venv` içinde kurulu. Yeniden kurmak gerekirse:
-   `.venv\Scripts\python.exe -m pip install -r kopru\requirements.txt`
+2. Depo kökünde `py -3.11 -m venv .venv` ile sanal ortamı oluştur. Ardından `.venv\Scripts\python.exe -m pip install -r kopru\requirements.txt` ile paketleri kur. USB eşleştirme aracı için ayrıca `.venv\Scripts\python.exe -m pip install pyserial` çalıştır.
 3. (İsteğe bağlı, Edge-TTS yedeği için) `ffmpeg` kurulu olmalı: `winget install Gyan.FFmpeg`.
 
 ## 3. Köprüyü başlatma

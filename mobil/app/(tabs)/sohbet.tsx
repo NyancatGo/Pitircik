@@ -31,6 +31,24 @@ interface BekleyenSoru {
 
 const BEKLEYEN_EN_FAZLA_MS = 60_000;
 
+const DUYGULAR: Record<string, string> = {
+  mutlu: 'Mutlu', uzgun: 'Üzgün', saskin: 'Şaşkın', notr: 'Sakin',
+};
+
+function duyguYazi(duygu: string): string {
+  return DUYGULAR[duygu] ?? '';
+}
+
+function sureYazi(sureler: Record<string, number>): string {
+  const ilk = typeof sureler.ilk_ses === 'number' ? `ilk ses ${sureler.ilk_ses.toFixed(1)} sn` : '';
+  const parcalar = [
+    typeof sureler.stt === 'number' ? `STT ${sureler.stt.toFixed(1)}` : '',
+    typeof sureler.llm === 'number' ? `LLM ${sureler.llm.toFixed(1)}` : '',
+    typeof sureler.tts === 'number' ? `TTS ${sureler.tts.toFixed(1)}` : '',
+  ].filter(Boolean);
+  return [ilk, parcalar.join(' · ')].filter(Boolean).join(' · ');
+}
+
 function simdiSaat(): string {
   const t = new Date();
   return String(t.getHours()).padStart(2, '0') + ':' + String(t.getMinutes()).padStart(2, '0');
@@ -88,6 +106,9 @@ const Mesaj = memo(function Mesaj({ tur, tema }: { tur: SohbetTuru; tema: Tema }
           <Text style={[styles.mesajSahibi, { color: tema.ikincilMetin }]}>Pıtırcık</Text>
           <View style={[styles.balon, styles.robotBalonu, { backgroundColor: tema.yuzey, borderColor: tema.kenar }]}>
             <Text selectable style={[styles.mesaj, { color: tema.metin }]}>{tur.cevap}</Text>
+            <Text style={[styles.saat, { color: tema.ikincilMetin }]}>
+              {[duyguYazi(tur.duygu), sureYazi(tur.sureler)].filter(Boolean).join(' · ')}
+            </Text>
           </View>
         </View>
       </View>
@@ -106,6 +127,7 @@ export default function SohbetEkrani() {
   const oncekiUzunluk = useRef(0);
   const liste = useRef<FlatList<SohbetTuru>>(null);
   const girdi = useRef<React.ComponentRef<typeof TextInput>>(null);
+  const gonderKilit = useRef(false);
   const insets = useSafeAreaInsets();
   const tema = useTema();
   const robot = durum?.robot;
@@ -116,7 +138,9 @@ export default function SohbetEkrani() {
   const gunlukDoldu = !ornekMod && Boolean(kopru && kopru.gunluk_istek >= kopru.gunluk_sinir);
   const engelli = gonderiliyor || cevrimdisi || mesgul || gunlukDoldu;
   // Gönderilen soru, köprüde yeni bir sohbet turu oluşunca (cevap gelince) gerçek balonla yer değiştirir.
-  const gorunenSoru = bekleyen && bekleyen.surum === sohbet.sohbet_surum ? bekleyen : null;
+  const cevapDustu = Boolean(bekleyen && sohbet.sohbet_surum > bekleyen.surum
+    && sohbet.turlar.some((tur) => tur.duyulan.trim() === bekleyen.metin.trim()));
+  const gorunenSoru = bekleyen && !cevapDustu ? bekleyen : null;
   const canli = ornekMod || !robot?.cevrimici ? null : canliYazi(robot.durum, gorunenSoru !== null);
   const canliVar = gorunenSoru !== null || canli !== null;
 
@@ -151,7 +175,8 @@ export default function SohbetEkrani() {
 
   async function gonder() {
     const soru = metin.trim();
-    if (!soru || engelli) return;
+    if (!soru || engelli || gonderKilit.current) return;
+    gonderKilit.current = true;
     setGonderiliyor(true);
     setHata(null);
     setMetin('');
@@ -169,6 +194,7 @@ export default function SohbetEkrani() {
         setHata(hataYazisi(e));
       }
     } finally {
+      gonderKilit.current = false;
       setGonderiliyor(false);
     }
   }
@@ -209,7 +235,7 @@ export default function SohbetEkrani() {
           ) : (
             <View style={styles.bos}>
               <PitiSimge boyut={58} />
-              <Text style={[styles.bosBaslik, { color: tema.metin }]}>{cevrimdisi ? 'Pıtırcık’la eşleş' : 'İlk sorunu sor'}</Text>
+              <Text style={[styles.bosBaslik, { color: tema.metin }]}>{cevrimdisi ? (baglanti ? 'Pıtırcık çevrimdışı' : 'Pıtırcık’la eşleş') : 'İlk sorunu sor'}</Text>
               {cevrimdisi ? (
                 <Pressable accessibilityRole="button" onPress={() => router.push('/baglanti')} style={styles.baglan}>
                   <Text style={[styles.ornekMetin, { color: tema.vurgu }]}>{baglanti ? 'Bağlantıyı kontrol et' : 'Eşleştirmeyi aç'}</Text>
@@ -231,7 +257,14 @@ export default function SohbetEkrani() {
         />
 
         {hata || yenilemeHatasi ? (
-          <Text accessibilityLiveRegion="polite" style={[styles.hata, { color: tema.hata }]}>{hata || yenilemeHatasi}</Text>
+          <View>
+            <Text accessibilityLiveRegion="polite" style={[styles.hata, { color: tema.hata }]}>{hata || yenilemeHatasi}</Text>
+            {hata && metin.trim() && !hata.includes('ulaşmış olabilir') ? (
+              <Pressable accessibilityRole="button" onPress={gonder} style={styles.baglan}>
+                <Text style={[styles.ornekMetin, { color: tema.vurgu }]}>Yeniden dene</Text>
+              </Pressable>
+            ) : null}
+          </View>
         ) : null}
         <View style={[styles.yazma, { backgroundColor: tema.yuzey, borderColor: tema.kenar }]}>
           <TextInput ref={girdi} value={metin} onChangeText={setMetin} onSubmitEditing={gonder} returnKeyType="send"

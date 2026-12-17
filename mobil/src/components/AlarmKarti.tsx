@@ -34,7 +34,10 @@ export function AlarmKarti({ api, tema }: { api: PitircikApi; tema: Tema }) {
       const onceki = surum.current;
       try {
         const cevap = await api.alarmlar(iptal.signal);
-        if (!iptal.signal.aborted && onceki === surum.current) setListe(cevap.alarmlar);
+        if (!iptal.signal.aborted && onceki === surum.current) {
+          setListe(cevap.alarmlar);
+          setHata(null);
+        }
       } catch (e) {
         if (!iptal.signal.aborted && onceki === surum.current) setHata(hataYazisi(e));
       } finally {

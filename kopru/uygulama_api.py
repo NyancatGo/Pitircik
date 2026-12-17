@@ -210,7 +210,7 @@ def _nabiz_dogrula(ham):
         "s": _sayi(ham.get("s"), 0, 10),
         "h": _sayi(ham.get("h"), 0.0, 2.0, True),
         "i": _sayi(ham.get("i"), 0, 120),
-        "kurallar": _sayi(ham.get("kurallar"), 0, 4095),
+        "kurallar": (lambda k: (k & 0x1FFE) if k is not None else None)(_sayi(ham.get("kurallar"), 0, 8190)),
         "sicaklik": _sayi(ham.get("sicaklik"), -40, 125, True),
         "ses": _sayi(ham.get("ses"), 0, 100),
         "uyku_sn": _sayi(ham.get("uyku_sn"), 1, 3600),

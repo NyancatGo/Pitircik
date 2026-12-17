@@ -38,6 +38,10 @@ export default function RootLayout() {
           <Stack.Screen name="(tabs)" />
           <Stack.Screen name="baglanti" />
           <Stack.Screen name="eslestir" options={{ presentation: 'modal' }} />
+          <Stack.Screen name="beyin" options={{ animation: 'slide_from_right' }} />
+          <Stack.Screen name="kumanda" options={{ animation: 'slide_from_right' }} />
+          <Stack.Screen name="sunum" options={{ animation: 'slide_from_right' }} />
+          <Stack.Screen name="teknik" options={{ animation: 'slide_from_right' }} />
         </Stack>
       </BaglantiSaglayici>
     </ThemeProvider>

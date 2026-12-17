@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
 import { boslukYuzu, oledYerlesim, YUZ_H, YUZ_W, yuzModeli, yuzPx } from './yuzModel';
@@ -17,9 +18,30 @@ export default function RobotYuzu({ durum, cevrimici, koyu, mutluluk, enerji }: 
   const model = durum === 'IDLE' && cevrimici ? (boslukYuzu(mutluluk, enerji) ?? temel) : temel;
   const yer = oledYerlesim(model);
   const tema = koyu ? renkler.koyu : renkler.acik;
+  const [kapali, setKapali] = useState(false);
+  useEffect(() => {
+    let iptal = false;
+    let zaman: ReturnType<typeof setTimeout>;
+    const bekle = () => {
+      zaman = setTimeout(() => {
+        if (iptal) return;
+        setKapali(true);
+        zaman = setTimeout(() => {
+          if (iptal) return;
+          setKapali(false);
+          bekle();
+        }, 120);
+      }, model.uyku ? 4200 : 2600);
+    };
+    bekle();
+    return () => {
+      iptal = true;
+      clearTimeout(zaman);
+    };
+  }, [model.uyku]);
   const goz = (x: number) => (
     <View key={x} style={[styles.gozKapsayici, { left: x, top: yer.ust, width: yer.w, height: yer.h }]}>
-      <View style={{ width: yer.w, height: yer.h, borderRadius: yer.r, backgroundColor: tema.goz, overflow: 'hidden' }}>
+      <View style={{ width: yer.w, height: kapali ? Math.max(4, yer.h * 0.12) : yer.h, borderRadius: yer.r, backgroundColor: tema.goz, overflow: 'hidden' }}>
         {model.mutluYay ? <View style={[styles.yayKesme, { backgroundColor: tema.yuzZemin }]} /> : null}
         {model.uzgunKapak ? <View style={[styles.uzgunKesme, { backgroundColor: tema.yuzZemin }]} /> : null}
       </View>

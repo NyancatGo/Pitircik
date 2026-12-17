@@ -492,8 +492,10 @@ def tts_cumleleri(cumleler: list, client, bosluk_ms: int = ayarlar.TTS_CUMLE_ARA
             son_pad = ic_pad_ms if (ic_pad_ms is not None and i < len(cumleler) - 1) else None
             pcm = postprocess_pcm16k(_ilk_basarili(adaylar), ayarlar.NORMALIZE_TARGET_DBFS,
                                      bas_pad_ms=bas_pad, son_pad_ms=son_pad)
-            if pcm:
-                yield (bosluk + pcm) if i else pcm
+            if not pcm:
+                # Atlamak cümle sırasını bozar ve eksik yanıtı tamamlanmış gösterir.
+                raise RuntimeError("TTS boş ses üretti")
+            yield (bosluk + pcm) if i else pcm
     finally:
         ex.shutdown(wait=False, cancel_futures=True)
 
@@ -1761,8 +1763,9 @@ class SesParcalari:
 
     def __init__(self, toplam: int):
         self.parcalar = []              # işlenmiş 16 kHz s16le mono parçalar (sırayla)
-        self.toplam = toplam            # beklenen parça sayısı; bitir() gerçek sayıya eşitler
+        self.toplam = toplam            # yedek ses kalan cümleleri tek parçada birleştirebilir
         self.bitti = False
+        self.eksik = False
         self.kosul = threading.Condition()
 
     def ekle(self, pcm: bytes):
@@ -1772,23 +1775,22 @@ class SesParcalari:
 
     def bitir(self):
         with self.kosul:
+            self.eksik = len(self.parcalar) < self.toplam
             self.bitti = True
-            self.toplam = len(self.parcalar)
             self.kosul.notify_all()
 
     def al(self, n: int, zaman_asimi: float):
-        """(pcm, devam, durum). durum: ok | zaman | yok.
-        Üretici bitince devam, gerçekten üretilen parça sayısına bakar."""
+        """Eksik yanıtta son sağlam parça da devam ister. Robot sonraki GET'te
+        hatayı görür, böylece üretim önce bitse bile otomatik dinlemeye geçmez."""
         with self.kosul:
             self.kosul.wait_for(lambda: len(self.parcalar) > n or self.bitti, timeout=zaman_asimi)
             if n < len(self.parcalar):
-                if self.bitti:
-                    devam = (n + 1) < len(self.parcalar)
-                else:
-                    devam = (n + 1) < len(self.parcalar) or (n + 1) < self.toplam
+                devam = n + 1 < max(len(self.parcalar), self.toplam)
                 return self.parcalar[n], devam, "ok"
             if not self.bitti:
                 return None, False, "zaman"
+            if self.eksik and n == len(self.parcalar):
+                return None, False, "eksik"
             return None, False, "yok"
 
     def hepsi(self, zaman_asimi: float) -> bytes:
@@ -2032,7 +2034,11 @@ def _parcali_ses_uret(kayit: SesParcalari, cumleler: list, b: dict):
         if kalan:
             with kayit.kosul:
                 kayit.toplam = uretilen + 1
-            pcm, yedek_kaynak = _tts_yedek_uret(" ".join(kalan))
+            try:
+                pcm, yedek_kaynak = _tts_yedek_uret(" ".join(kalan))
+            except Exception as yedek_hata:
+                log(f"  [TTS] Yedek ses üretilemedi ({type(yedek_hata).__name__})")
+                pcm, yedek_kaynak = b"", "yok"
             if pcm:
                 kayit.ekle(pcm)
                 if ilk_ses is None:
@@ -2393,7 +2399,7 @@ def _ag_kapisi():
 @app.route("/audio/<kimlik>", methods=["GET"])
 def audio(kimlik):
     """Eski yol: tüm ses, bir kez indirilince silinir.
-    Parçalı yol (?p=n): n. cümle hazır olana kadar bekler; X-Devam üretilen parçaya göre.
+    Parçalı yol (?p=n): n. cümleyi bekler. Eksik ses üretiminde ilk eksik parça 502 döner.
     al() zaman aşımı 504 bırakır (kayıt TTL'e kadar durur). Son başarılı parça kaydı siler."""
     p = request.args.get("p")
     with _audio_lock:
@@ -2410,6 +2416,10 @@ def audio(kimlik):
         pcm = kayit.hepsi(2 * ayarlar.PARCA_BEKLEME_SN)
         if not kayit.bitti:
             return jsonify({"hata": "parca zaman asimi"}), 504
+        if kayit.eksik:
+            with _audio_lock:
+                _cache_cikar_kilitli(kimlik)
+            return jsonify({"hata": "ses uretimi yarida kesildi"}), 502
         if not pcm:
             with _audio_lock:
                 _cache_cikar_kilitli(kimlik)
@@ -2428,6 +2438,10 @@ def audio(kimlik):
     pcm, devam, durum = kayit.al(n, ayarlar.PARCA_BEKLEME_SN)
     if durum == "zaman":
         return jsonify({"hata": "parca zaman asimi"}), 504
+    if durum == "eksik":
+        with _audio_lock:
+            _cache_cikar_kilitli(kimlik)
+        return jsonify({"hata": "ses uretimi yarida kesildi"}), 502
     if durum != "ok" or not pcm:
         return jsonify({"hata": "parca yok"}), 404
     if not devam:

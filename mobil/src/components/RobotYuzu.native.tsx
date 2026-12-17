@@ -83,7 +83,10 @@ export default function RobotYuzu({ durum, cevrimici, koyu, mutluluk, enerji }: 
     borderRadius: 4 + agiz.value * 8,
   }));
   const yuzStili = useAnimatedStyle(() => ({
-    transform: [{ rotate: `${(sallanma.value - 0.5) * 12}deg` }],
+    transform: [
+      { rotate: `${(sallanma.value - 0.5) * (model.stil === 'dizzy' ? 16 : 0)}deg` },
+      { scale: model.stil === 'listening' ? 1 + bakma.value * 0.04 : 1 },
+    ],
   }));
 
   const goz = (x: number, testID: string) => (
