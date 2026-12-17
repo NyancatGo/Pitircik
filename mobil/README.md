@@ -1,6 +1,12 @@
 # Pıtırcık mobil
 
-## Android’de açma
+## Hazır Android uygulaması
+
+[Pıtırcık 1.3.0 APK’yı indir](https://github.com/NyancatGo/Pitircik/raw/refs/heads/main/ciktilar/mobil-1.3.0/Pitircik-1.3.0-arm64.apk) · [SHA-256](../ciktilar/mobil-1.3.0/SHA256.txt) · [Kurulum ve eşleştirme](../README.md)
+
+ARM64 ve Android 7.0 veya üzeri gerekir. APK’yı yükledikten sonra **Örnek modu dene** ile robot olmadan simülasyonu açabilirsin.
+
+## Expo Go ile geliştirme
 
 Uygulama Expo SDK 58 ile çalışır. Laptop Pıtırcık köprüsünü çalıştırır. Telefon ve robot laptopla aynı yerel ağa bağlanır.
 
@@ -43,3 +49,14 @@ cd android
 - Ayarlar ekranının altında sürüm, versionCode ve derlendiği kısa commit görünür (ör. `1.3.0 (6) · abc1234`). Sonda `+` varsa APK, commit edilmemiş değişikliklerle derlenmiştir.
 
 Yeni firmware, telefon komutlarını uyguladıktan sonra köprüye onay bildirir. Telefon bekleme, robot reddi ve onay alınamaması durumlarını gösterir. Eski firmware ile ayarların doğrulaması robottan gelen sonraki durum paketiyle yapılır.
+
+### Windows’ta NDK ve uzun yol hataları
+
+Bu bilgisayardaki alternatif derleme, JDK 17 ve kurulu Android NDK 28.2.13676358 ile çalışır. NDK 27.1.12297006 dizininde `source.properties` yoksa veya Ninja dosya yolunu uzun bulursa mobil projenin kısa bir yoldaki kopyasını kullanın. Mobil dizininin tam yolu 27 karakteri geçmesin. Daha önce kullanılan imza dosyasını koruyun. Bu kopyada bağımlılıklar ve Android projesi hazırken `android` dizininden çalıştırın.
+
+```powershell
+$env:NODE_ENV = 'production'
+.\gradlew.bat -I ..\windows-ndk.gradle --max-workers=4 :app:assembleRelease
+```
+
+Yardımcı dosya NDK seçimini o Gradle çalıştırmasıyla sınırlar. CMake geçici dosyaları mobil kopyasının altındaki `a` ve `x` klasörlerinde üretilir. Sistem ayarları ve bağımlılık kaynakları değişmez.

@@ -1,5 +1,5 @@
 import { ApiHatasi, PitircikApi, hataYazisi } from '@/src/api/istemci';
-import { CEVRIMDISI_ESIK, NABIZ_ARALIK_MS, anlikSec, ayarOnayiBekle, durumSec, komutAyari, nabizAdimi, nabizIstegiAcik, yuzDilimi } from '@/src/baglanti/nabiz';
+import { CEVRIMDISI_ESIK, NABIZ_ARALIK_MS, anlikSec, ayarOnayiBekle, durumSec, komutAyari, nabizAdimi, nabizIstegiAcik, olcumDurumu, yuzDilimi } from '@/src/baglanti/nabiz';
 import { yuzModeli } from '@/src/components/yuzModel';
 import type { DurumCevabi, RobotDurumu } from '@/src/types/robot';
 
@@ -116,6 +116,22 @@ test('tek takılan nabız robotu çevrimdışı göstermez, ardışık hatalar g
   getir.mockRejectedValueOnce(new ApiHatasi('cevrimdisi', 'ham'));
   const kapali = await nabizAdimi({ durum: idle, yuz: bellek.yuz }, acik, getir);
   expect(kapali.durum?.robot.cevrimici).toBe(false);
+});
+
+test('geçersiz anahtar çevrimiçi rozetini düşürür', async () => {
+  const idle = yuk('IDLE');
+  const getir = jest.fn().mockRejectedValue(new ApiHatasi('anahtar', 'ham'));
+  const sonuc = await nabizAdimi({ durum: idle, yuz: yuzDilimi('IDLE', true) }, acik, getir);
+  expect(sonuc.durum?.robot.cevrimici).toBe(false);
+  expect(sonuc.hata).toBe(hataYazisi(new ApiHatasi('anahtar', '')));
+});
+
+test('sevilme, sallanma, ilgisizlik ve kural maskesi donmaz', () => {
+  const ilk = yuk('IDLE', true, { s: 2, h: 0.2, i: 10, kurallar: 136 });
+  expect(durumSec(ilk, yuk('IDLE', true, { s: 2.2, h: 0.204, i: 10.4, kurallar: 136 }))).toBe(ilk);
+  const yeni = yuk('IDLE', true, { s: 8, h: 1.4, i: 90, kurallar: 2080 });
+  expect(durumSec(ilk, yeni).robot.s).toBe(8);
+  expect(durumSec(ilk, yeni).robot.kurallar).toBe(2080);
 });
 
 test('ısınan sıcaklık ya da küsuratlı ruh hâli ekranda aynıysa durum nesnesi değişmez', () => {
@@ -251,4 +267,26 @@ test('sor, söyle, ses, sayaç ve yapılacak mevcut köprü uçlarını kullanı
     'http://127.0.0.1:9/uygulama/sayac',
     'http://127.0.0.1:9/uygulama/yapilacaklar',
   ]);
+});
+
+test('yalnız sinyal değişirse telemetri tazelenir, ana durum aynı kalır', async () => {
+  const durum = yuk('IDLE', true, { rssi: -40, heap: 180000 });
+  const yeni = yuk('IDLE', true, { rssi: -71, heap: 99000 });
+  const cevap = await nabizAdimi({ durum, yuz: null }, acik, async () => yeni);
+  expect(cevap.durum).toBe(durum);
+  expect(cevap.olcum?.robot).toMatchObject({ rssi: -71, heap: 99000 });
+});
+
+test('köprüye erişim robotun erişilebilirliğinden bağımsızdır, eski veri canlı kalmaz', async () => {
+  jest.useFakeTimers().setSystemTime(10000);
+  const ilk = await nabizAdimi({ durum: null, yuz: null }, acik, async () => yuk('IDLE'));
+  expect(olcumDurumu(ilk.olcum!, 10000)).toMatchObject({ kopruBagli: true, canli: true, olcumMs: 9000 });
+  expect(olcumDurumu(ilk.olcum!, 17000)).toMatchObject({ kopruBagli: false, canli: false, sonGorulme: 8 });
+  const kopuk = await nabizAdimi(ilk, acik, async () => yuk('IDLE', false));
+  expect(olcumDurumu(kopuk.olcum!, 10000)).toMatchObject({ kopruBagli: true, canli: false });
+  const hata = await nabizAdimi(kopuk, acik, async () => { throw new ApiHatasi('anahtar', ''); });
+  expect(olcumDurumu(hata.olcum!, 10100).kopruBagli).toBe(false);
+  const donus = await nabizAdimi(hata, acik, async () => yuk('HAPPY'));
+  expect(olcumDurumu(donus.olcum!, 10100).canli).toBe(true);
+  expect(olcumDurumu(null, 10200)).toMatchObject({ canli: false, sonGorulme: null, olcumMs: null });
 });

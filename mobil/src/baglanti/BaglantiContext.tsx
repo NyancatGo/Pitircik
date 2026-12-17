@@ -2,7 +2,7 @@ import { AppState } from 'react-native';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 
 import { ApiHatasi, PitircikApi } from '@/src/api/istemci';
-import { NABIZ_ARALIK_MS, ayarOnayiBekle, komutAyari, nabizAdimi, nabizIstegiAcik, yuzDilimi, type AyarDegisikligi, type YuzDilim } from './nabiz';
+import { NABIZ_ARALIK_MS, ayarOnayiBekle, komutAyari, nabizAdimi, nabizIstegiAcik, olcumAl, olcumDurumu, yuzDilimi, type AyarDegisikligi, type CanliOlcum, type YuzDilim } from './nabiz';
 import { baglantiKaydet, baglantiOku, baglantiSil } from './depo';
 import { ornekDurum, ORNEK_ISTATISTIK, ORNEK_SOHBET, ORNEK_YAPILACAKLAR } from '@/src/veri/ornek';
 import type { BaglantiBilgisi, DurumCevabi, Istatistik, SohbetCevabi, YapilacakMadde } from '@/src/types/robot';
@@ -38,12 +38,30 @@ interface BaglantiDeger {
 const ACILIS_BEKLEME_MS = 1500;
 
 const BaglantiContext = createContext<BaglantiDeger | null>(null);
+const OlcumContext = createContext<CanliOlcum | null>(null);
+
+export function useOlcum() {
+  const olcum = useContext(OlcumContext);
+  const { durum, ornekMod } = useBaglanti();
+  const [simdi, setSimdi] = useState(Date.now);
+  useEffect(() => {
+    if (ornekMod) return;
+    const zaman = setInterval(() => setSimdi(Date.now()), NABIZ_ARALIK_MS);
+    return () => clearInterval(zaman);
+  }, [ornekMod]);
+  const guncel = olcumDurumu(olcum, simdi);
+  return ornekMod
+    ? { robot: durum?.robot, kopruBagli: false, canli: false, olcumMs: null, sonGorulme: durum?.robot.son_gorulme_sn, alindiMs: null }
+    : { ...guncel, robot: olcum?.robot, alindiMs: olcum?.alindiMs };
+}
+
 const BOS_SOHBET: SohbetCevabi = { sohbet_surum: 0, turlar: [] };
 
 export function BaglantiSaglayici({ children }: { children: React.ReactNode }) {
   const [baglanti, setBaglanti] = useState<BaglantiBilgisi | null>(null);
   const [durum, setDurum] = useState<DurumCevabi | null>(null);
   const [yuz, setYuz] = useState<YuzDilim | null>(null);
+  const [olcum, setOlcum] = useState<CanliOlcum | null>(null);
   const [ornekMod, setOrnekMod] = useState(false);
   const [ornekAdim, setOrnekAdim] = useState(0);
   const [hata, setHata] = useState<string | null>(null);
@@ -59,6 +77,11 @@ export function BaglantiSaglayici({ children }: { children: React.ReactNode }) {
   const canli = useRef(true);
   const durumRef = useRef<DurumCevabi | null>(null);
   const yuzRef = useRef<YuzDilim | null>(null);
+  const olcumRef = useRef<CanliOlcum | null>(null);
+  const olcumGuncelle = useCallback((yeni: CanliOlcum | null) => {
+    olcumRef.current = yeni;
+    setOlcum(yeni);
+  }, []);
   const nabizHataSayisi = useRef(0);
   const nabizSinyali = useRef<AbortSignal | null>(null);
   const sonNabizMs = useRef(0);
@@ -95,7 +118,7 @@ export function BaglantiSaglayici({ children }: { children: React.ReactNode }) {
     nabizSinyali.current = sinyal;
     try {
       const sonuc = await nabizAdimi(
-        { durum: durumRef.current, yuz: yuzRef.current, hataSayisi: nabizHataSayisi.current },
+        { durum: durumRef.current, yuz: yuzRef.current, olcum: olcumRef.current, hataSayisi: nabizHataSayisi.current },
         {
           eslestirilmis: api !== null,
           onPlan: uygulamaAktif && AppState.currentState === 'active',
@@ -107,11 +130,12 @@ export function BaglantiSaglayici({ children }: { children: React.ReactNode }) {
       nabizHataSayisi.current = sonuc.hataSayisi ?? 0;
       setDurum(sonuc.durum);
       setYuz(sonuc.yuz);
+      olcumGuncelle(sonuc.olcum ?? null);
       setHata(sonuc.hata);
     } finally {
       if (nabizSinyali.current === sinyal) nabizSinyali.current = null;
     }
-  }, [api, ornekMod, uygulamaAktif]);
+  }, [api, ornekMod, uygulamaAktif, olcumGuncelle]);
 
   useEffect(() => {
     const abone = AppState.addEventListener('change', (yeni) => {
@@ -164,6 +188,7 @@ export function BaglantiSaglayici({ children }: { children: React.ReactNode }) {
       if (bilgi) setOrnekMod(false);
       setBaglanti(bilgi);
       setDurum(yeni);
+      olcumGuncelle(yeni ? olcumAl(yeni.robot) : null);
       setYuz(yeni ? yuzDilimi(yeni.robot.durum, yeni.robot.cevrimici) : null);
       setSohbet(BOS_SOHBET);
       setYapilacaklar([]);
@@ -173,7 +198,7 @@ export function BaglantiSaglayici({ children }: { children: React.ReactNode }) {
     });
     baglantiYazmaKuyrugu.current = islem.catch(() => undefined);
     return islem;
-  }, []);
+  }, [olcumGuncelle]);
 
   const eslestir = useCallback(async (bilgi: BaglantiBilgisi) => {
     const nesil = ++baglantiNesli.current;
@@ -231,7 +256,9 @@ export function BaglantiSaglayici({ children }: { children: React.ReactNode }) {
   }, [api, ornekMod]);
 
   const soyleGonder = useCallback(async (metin: string) => {
-    if (!ornekMod && api) await api.soyle(metin);
+    if (ornekMod) return;
+    if (!api) throw new ApiHatasi('baglanti', 'Köprüye ulaşılamadı.');
+    await api.soyle(metin);
   }, [api, ornekMod]);
 
   const komutGonder = useCallback(async (ad: string, veri: Record<string, unknown> = {}) => {
@@ -249,6 +276,9 @@ export function BaglantiSaglayici({ children }: { children: React.ReactNode }) {
           if (canli.current && !sinyal.aborted) {
             durumNesli.current += 1;
             setDurum(onay);
+            olcumGuncelle(olcumAl(onay.robot));
+            setHata(null);
+            nabizHataSayisi.current = 0;
             setYuz(yuzDilimi(onay.robot.durum, onay.robot.cevrimici));
           }
         }
@@ -258,7 +288,7 @@ export function BaglantiSaglayici({ children }: { children: React.ReactNode }) {
     });
     kuyruk.current = islem.catch(() => undefined);
     await islem;
-  }, [api, ornekMod]);
+  }, [api, ornekMod, olcumGuncelle]);
 
   const yapilacakEkle = useCallback(async (metin: string) => {
     if (ornekMod) {
@@ -296,7 +326,7 @@ export function BaglantiSaglayici({ children }: { children: React.ReactNode }) {
     yuz,
     baglanti,
     ornekMod,
-    hata,
+    hata: ornekMod ? null : hata,
     ornekDegistir: () => setOrnekAdim((n) => n + 1),
     ornekSec: setOrnekMod,
     eslestir,
@@ -316,7 +346,11 @@ export function BaglantiSaglayici({ children }: { children: React.ReactNode }) {
     acilisHazir,
   }), [acilisHazir, api, baglanti, baglantiyiKes, bekleyenAyar, durum, eslestir, hata, istatistik, istatistikYenile, komutGonder, ornekAdim, ornekMod, ornekSohbet, ornekYapilacaklar, sohbet, sohbetYenile, sorGonder, soyleGonder, yapilacakEkle, yapilacakSil, yapilacakYenile, yapilacaklar, yenile, yuz]);
 
-  return <BaglantiContext.Provider value={deger}>{children}</BaglantiContext.Provider>;
+  return (
+    <BaglantiContext.Provider value={deger}>
+      <OlcumContext.Provider value={ornekMod ? null : olcum}>{children}</OlcumContext.Provider>
+    </BaglantiContext.Provider>
+  );
 }
 
 export function useBaglanti() {

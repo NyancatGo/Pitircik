@@ -6,17 +6,17 @@ Her adımın yanında konuşmacı için tek cümlelik açıklama var.
 
 | # | Süre | Ne yapıyorsun | Konuşmacı cümlesi |
 |---|---|---|---|
-| 1 | 0:00 | Kartı aç (önce amfi USB'si, sonra kart). Öz-test, ardından saate uygun selam ("Günaydın!" / "İyi akşamlar!") | "Açılışta kendini test ediyor; saati laptoptan öğreniyor ve saate göre selam veriyor." |
+| 1 | 0:00 | Kartı aç (önce amfi USB'si, sonra kart; robot masada dik ve sabit dursun). Köprü hazır olunca öz-test, ardından saate uygun selam ("Günaydın!" / "İyi akşamlar!") | "Açılışta kendini test ediyor; saati laptoptan öğreniyor ve saate göre selam veriyor." |
 | 2 | 0:35 | Hiçbir şey yapma: gözler kırpar, ara sıra bir şeye irkilip bakar. Robotu hafifçe yana eğ → gözler o yöne kayar | "Boşta bile canlı: göz kırpıyor, etrafa bakıyor; ivmeölçerle eğildiği yöne bakıyor." |
 | 3 | 1:00 | Dokunma sensörüne birkaç kez dokun → mutlu yüz, kalp gözler; art arda hızlı dokun → kıkırdar | "Dokunma sevilmeyi sayıyor; çok sevilince gözleri kalp oluyor, gıdıklanınca kıkırdıyor." |
 | 4 | 1:25 | Robotu salla → başı döner (DIZZY) + "vuuu"; ters çevir → şaşırır + "hop" | "Sert sallama mutluluğu düşürüyor; ters çevirince şaşırıyor." |
-| 5 | 1:50 | Buton 2'ye bas → MOD ekranı; seri monitörde kuralları göster (`/bulanik 8 0 5`) | "Bu MAT403'ün bulanık mantığı: 3 girdi, 2 çıktı, 12 kural; hangi kuralların ateşlendiği canlı görünüyor." |
+| 5 | 1:50 | Buton 2'ye bas → MOD ekranı (basış anındaki son ölçümü sabitler); seri monitörde `/durum` (`surum=2.3`) ile `/bulanik 8 0 5` ve `/bulanik 0 1.8 10` kurallarını göster | "Bu MAT403'ün bulanık mantığı: 3 girdi, 2 çıktı, 12 kural; hangi kuralların ateşlendiği canlı görünüyor." |
 | 6 | 2:40 | Buton 1'i basılı tut: "Merhaba Pıtırcık, bugün nasılsın?" → bırak. Düşünürken gözler bakınır, "hmm" der; konuşurken ağzı sesle oynar | "Ses köprüye gidiyor; OpenAI yazıya çevirip cevaplıyor. İlk cümle hazır olunca konuşmaya başlıyor, ağzı sesin şiddetiyle hareket ediyor." |
 | 7 | 3:30 | "Bugün Bartın'da hava nasıl?" | "Gerçek araç kullanıyor: hava servisinden canlı veri alıyor; yüzü de havaya göre değişiyor." |
-| 8 | 4:00 | "1 dakikalık çay zamanlayıcısı kur." → (1 dk sonra) chime + "Çay için kurduğun süre doldu!" · İsteğe bağlı: "25 dakikalık Pomodoro başlat", "Ne kadar kaldı?" | "Ders çalışma asistanı: zamanlayıcı, Pomodoro ve hatırlatıcıları robotun kendisi sayıyor." |
+| 8 | 4:00 | "1 dakikalık çay zamanlayıcısı kur." → (1 dk sonra) chime + "Çay için kurduğun süre doldu!" (**anons bitmeden sonraki adıma geçme**). İsteğe bağlı: "25 dakikalık Pomodoro başlat", "Ne kadar kaldı?" (kapanışta robotu uyutacaksan Pomodoro'yu atla) | "Ders çalışma asistanı: zamanlayıcı, Pomodoro ve hatırlatıcıları robotun kendisi sayıyor." |
 | 9 | 4:40 | "Peki az önce ne sordum?" | "Konuşma hafızası var: robot açıkken son 10 soru-cevabı hatırlıyor." |
-| 9b | 4:55 | "Bugün ne yapsam bilemedim." → robot bir soruyla biter, iki nota çalar → **butona basmadan** cevap ver ("Biraz yorgunum") | "Sohbet modu: soru sorunca butonsuz dinliyor; konuşmanın bittiğini kendisi anlıyor." |
-| 9b2 | 5:10 | Robot boştayken iki kez alkışla → merak ("?") yüzü + iki nota → "Saat kaç?" diye sor | "Butona dokunmadan iki alkışla çağırabiliyorsun; konuşma ve müzikte yanlış tetiklenmiyor." |
+| 9b | 4:55 | "Bugün ne yapsam bilemedim." → robot bir soruyla biter, iki nota çalar → **~0,5 sn bekleyip butona basmadan** cevap ver ("Biraz yorgunum") | "Sohbet modu: soru sorunca butonsuz dinliyor; konuşmanın bittiğini kendisi anlıyor." |
+| 9b2 | 5:10 | Robot boştayken iki kez alkışla → merak ("?") yüzü + `Konusmak icin BUTON 1` yazısı (otomatik kayıt açmaz) → Buton 1'e basarak "Saat kaç?" diye sor | "İki alkışla dikkatini çekip konuşmaya davet ediyor; konuşma ve müzikte yanlış tetiklenmiyor." |
 | 9c | 5:15 | "Taş kâğıt makas oynayalım, ben taş!" (ya da "İki zar at") → ekranda animasyon, sonra sonuç ve jest yüzü | "Sonuç gerçekten rastgele; önce ekranda oynuyor, sonra söylüyor. Cevaptan sonra yüzüyle jest yapıyor." |
 | 9d | 5:35 | (İsteğe bağlı) "Pıtırcık, bize neşeli bir şarkı çal!" → giriş cümlesi, ardından ~6 sn melodi ve dans eden gözler | "Melodiyi internetsiz, kendi hoparlöründe üretiyor; gözleri müzikle dans ediyor." |
 | 10 | 5:40 | Seri monitörde `/cevrimdisi` yaz, bir soru daha sor | "İnternet giderse Pıtırcık susmuyor; flash'taki hazır cümlelerle çevrimdışı konuşuyor." |
@@ -28,10 +28,10 @@ Her adımın yanında konuşmacı için tek cümlelik açıklama var.
 - [ ] Mobil Etkin Nokta açık (bant **2,4 GHz**, güç tasarrufu **kapalı**). Yedek: telefon hotspot'u, yine 2,4 GHz
 - [ ] Laptopun interneti sağlam (`curl -o NUL -w "%{time_total}" https://api.openai.com/v1/models` 1–2 sn altı)
 - [ ] `kopru_baslat.bat` açık, `OPENAI_API_KEY: VAR`
-- [ ] Robotta `/durum`: `WiFi=OK Kopru=OK openai=var`, **`ses=85`** (gece kısılmışsa `/ses 85`)
-- [ ] Robot boştayken `/demo` çalıştırıldı. Sunum profili sesi 85’e alır, hafızayı ve sayaçları sıfırlar. Seri portta Wi-Fi, köprü, OpenAI, amfi, mikrofon ve OLED durumu kontrol edildi.
+- [ ] Robotta `/durum`: `surum=2.3`, `WiFi=OK Kopru=OK openai=var`, **`ses=85`** (gece kısılmışsa `/ses 85`)
+- [ ] Robot boştayken `/demo` çalıştırıldı. Sunum profili sesi 85’e alır, hafızayı ve sayaçları sıfırlar (yanlışlıkla basılırsa `/cevrimici` ve `/demo` ile temiz başla). Seri portta Wi-Fi, köprü, OpenAI, amfi, mikrofon ve OLED durumu kontrol edildi.
 - [ ] `/sohbet` → `acik` (salon çok gürültülüyse `/sohbet kapa`)
 - [ ] Amfi USB kablosu takılı; bir deneme sorusunda ses duyuldu
 - [ ] `/cevrimdisi` denendi, `/cevrimici` ile geri dönüldü
-- [ ] Yedek plan hazır: sorun çıkarsa `/cevrimdisi` ile devam
+- [ ] Yedek plan hazır: ağ veya OpenAI gecikirse `/cevrimdisi` ile devam, normalleşince `/cevrimici`
 - [ ] Anahtar sohbette/ekranda/ekran görüntüsünde görünmüyor

@@ -1,0 +1,20 @@
+// Windows'ta kısa bir mobil dizininden gradlew -I ../windows-ndk.gradle ile çalıştırılır.
+// NDK seçimi ve CMake yolları yalnızca bu derleme süresince geçerli olur.
+gradle.beforeProject { p ->
+    if (p == p.rootProject) {
+        p.ext.ndkVersion = "28.2.13676358"
+    }
+    // Ninja'nın 260 karakter sınırı için kaynak dizinlerini CMake kısaltır.
+    if (p.name == "react-native-reanimated") {
+        p.pluginManager.withPlugin("com.android.library") {
+            p.android.externalNativeBuild.cmake.buildStagingDirectory = p.rootProject.file("../x")
+            p.android.defaultConfig.externalNativeBuild.cmake.arguments.add("-DCMAKE_OBJECT_PATH_MAX=185")
+        }
+    }
+    if (p.name == "app") {
+        p.pluginManager.withPlugin("com.android.application") {
+            p.android.externalNativeBuild.cmake.buildStagingDirectory = p.rootProject.file("../a")
+            p.android.defaultConfig.externalNativeBuild.cmake.arguments.add("-DCMAKE_OBJECT_PATH_MAX=245")
+        }
+    }
+}

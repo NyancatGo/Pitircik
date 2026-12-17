@@ -66,9 +66,34 @@ export interface YuzDilim {
   cevrimici: boolean;
 }
 
+/** Her nabızda değişen telemetri. Durum nesnesini her saniye yenilemeden teknik ekrana gider. */
+export interface CanliOlcum {
+  robot: DurumCevabi['robot'];
+  alindiMs: number;
+  kopruBagli: boolean;
+}
+
+export function olcumAl(robot: DurumCevabi['robot']): CanliOlcum {
+  return { robot, alindiMs: Date.now(), kopruBagli: true };
+}
+
+/** Köprüyle son temas ve robotun köprüye ulaşması farklı zamanlardır. */
+export function olcumDurumu(olcum: CanliOlcum | null, simdi: number) {
+  const gecen = olcum ? Math.max(0, (simdi - olcum.alindiMs) / 1000) : 0;
+  const kopruBagli = Boolean(olcum?.kopruBagli && gecen < 6);
+  const yas = olcum?.robot.son_gorulme_sn;
+  return {
+    kopruBagli,
+    canli: kopruBagli && Boolean(olcum?.robot.cevrimici),
+    sonGorulme: yas == null ? null : yas + gecen,
+    olcumMs: olcum ? olcum.alindiMs - (yas ?? 0) * 1000 : null,
+  };
+}
+
 export interface NabizBellek {
   durum: DurumCevabi | null;
   yuz: YuzDilim | null;
+  olcum?: CanliOlcum | null;
   /** Arka arkaya kaç nabız isteği zaman aşımına uğradı ya da köprüye ulaşamadı. */
   hataSayisi?: number;
 }
@@ -115,6 +140,12 @@ function yuvarla(deger: number | null | undefined): number | null | undefined {
   return Math.round(deger);
 }
 
+/** Sallanma 0–2 g. Yüzde birlik fark ekranı yeniler, küsurat titremesi yenilemez. */
+function yuvarlaYuzde(deger: number | null | undefined): number | null | undefined {
+  if (typeof deger !== 'number' || !Number.isFinite(deger)) return deger;
+  return Math.round(deger * 100) / 100;
+}
+
 /** Ekranın okuduğu alanlar. Yığın gibi görünmeyen alanlar yüzü veya halkaları etkilemez. */
 export function durumSec(onceki: DurumCevabi | null, gelen: DurumCevabi): DurumCevabi {
   if (!onceki) return gelen;
@@ -125,6 +156,11 @@ export function durumSec(onceki: DurumCevabi | null, gelen: DurumCevabi): DurumC
     && Boolean(x.cevrimici) === Boolean(y.cevrimici)
     && yuvarla(x.m) === yuvarla(y.m)
     && yuvarla(x.e) === yuvarla(y.e)
+    && yuvarla(x.s) === yuvarla(y.s)
+    && yuvarlaYuzde(x.h) === yuvarlaYuzde(y.h)
+    && yuvarla(x.i) === yuvarla(y.i)
+    && (x.kurallar ?? null) === (y.kurallar ?? null)
+    && (x.surum ?? '') === (y.surum ?? '')
     && yuvarla(x.sicaklik) === yuvarla(y.sicaklik)
     && x.ses === y.ses
     && bayrak(x.sohbet) === bayrak(y.sohbet)
@@ -141,7 +177,7 @@ export function durumSec(onceki: DurumCevabi | null, gelen: DurumCevabi): DurumC
     && x.kopru_durum === y.kopru_durum
     && bayrak(x.cevrimdisi) === bayrak(y.cevrimdisi)
     && x.uyku_sn === y.uyku_sn
-    && Boolean(onceki.kopru) === Boolean(gelen.kopru)
+    && onceki.kopru?.surum === gelen.kopru?.surum
     && bayrak(onceki.kopru?.openai) === bayrak(gelen.kopru?.openai)
     && onceki.kopru?.gunluk_istek === gelen.kopru?.gunluk_istek
     && onceki.kopru?.gunluk_sinir === gelen.kopru?.gunluk_sinir
@@ -151,7 +187,7 @@ export function durumSec(onceki: DurumCevabi | null, gelen: DurumCevabi): DurumC
 
 function yuzuDusur(hata: unknown): boolean {
   return hata instanceof ApiHatasi
-    && (hata.tur === 'zaman_asimi' || hata.tur === 'baglanti' || hata.tur === 'cevrimdisi');
+    && (hata.tur === 'zaman_asimi' || hata.tur === 'baglanti' || hata.tur === 'cevrimdisi' || hata.tur === 'anahtar');
 }
 
 function cevrimdisiYap(onceki: DurumCevabi | null): DurumCevabi | null {
@@ -169,17 +205,17 @@ export function nabizBirlestir(
       && (gelen.hata.tur === 'zaman_asimi' || gelen.hata.tur === 'baglanti');
     const hataSayisi = agHatasi ? (onceki.hataSayisi ?? 0) + 1 : 0;
     if (agHatasi && onceki.durum?.robot.cevrimici && hataSayisi < CEVRIMDISI_ESIK) {
-      // Tek takılma: son sağlıklı durumu koru, kırmızı yazı da gösterme.
-      return { durum: onceki.durum, yuz: onceki.yuz, hata: null, hataSayisi };
+      // Tek takılma: son sağlıklı durumu ve ölçümü koru, kırmızı yazı da gösterme.
+      return { durum: onceki.durum, yuz: onceki.yuz, olcum: onceki.olcum ?? null, hata: null, hataSayisi };
     }
     const durum = yuzuDusur(gelen.hata) ? cevrimdisiYap(onceki.durum) : onceki.durum;
     const yuz = anlikSec(onceki.yuz, yuzDilimi(durum?.robot.durum, Boolean(durum?.robot.cevrimici)));
-    return { durum, yuz, hata: hataYazisi(gelen.hata), hataSayisi };
+    return { durum, yuz, olcum: onceki.olcum ? { ...onceki.olcum, kopruBagli: false } : null, hata: hataYazisi(gelen.hata), hataSayisi };
   }
   const durum = durumSec(onceki.durum, gelen.durum);
   const yuz = anlikSec(onceki.yuz, yuzDilimi(gelen.durum.robot.durum, Boolean(gelen.durum.robot.cevrimici)));
   const hata = gelen.durum.robot.cevrimici ? null : hataYazisi(new ApiHatasi('cevrimdisi', ''));
-  return { durum, yuz, hata, hataSayisi: 0 };
+  return { durum, yuz, olcum: olcumAl(gelen.durum.robot), hata, hataSayisi: 0 };
 }
 
 export async function nabizAdimi(

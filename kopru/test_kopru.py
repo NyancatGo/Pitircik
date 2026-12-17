@@ -2612,10 +2612,16 @@ def sertlestirme_testleri(c, gecici):
         _p0, d0, u0 = k.al(0, 0.1)
         _p1, d1, u1 = k.al(1, 0.1)
         _p2, _d2, u2 = k.al(2, 0.05)
-        kontrol("biten üreticide devam üretilen parçaya bakar",
-                u0 == "ok" and d0 is True and u1 == "ok" and d1 is False and u2 == "yok")
+        kontrol("eksik üretimde son sağlam parça devam ister",
+                u0 == "ok" and d0 is True and u1 == "ok" and d1 is True and u2 == "eksik")
+        kim = K.cache_ekle(k)
+        saglam = c.get(f"/audio/{kim}?p=1")
+        eksik = c.get(f"/audio/{kim}?p=2")
+        kontrol("eksik son parça 502, robot yanıtı tamamlanmış saymaz",
+                saglam.status_code == 200 and saglam.headers.get("X-Devam") == "1"
+                and eksik.status_code == 502 and kim not in K._audio_cache)
         ayarlar.PARCA_BEKLEME_SN = 0.15
-        bekleyen = K.SesParcalari(2)
+        bekleyen = K.SesParcalari(1)
         kim = K.cache_ekle(bekleyen)
         r = c.get(f"/audio/{kim}?p=0")
         kontrol("al zaman aşımı 504, kayıt durur",
@@ -2800,6 +2806,9 @@ def uygulama_testleri():
                     {"tur": "zamanlayici", "kalan_sn": 90}])
         kontrol("sayı aralıkları kırpılır", (lambda d: d["m"] == 100 and d["ses"] == 0)(
             U._nabiz_dogrula(dict(nabiz, m=500, ses=-4))) is True)
+        kontrol("R12 kural biti korunur", U._nabiz_dogrula(dict(nabiz, kurallar=4304))["kurallar"] == 4304)
+        kontrol("R1..R12 maskesi korunur", U._nabiz_dogrula(dict(nabiz, kurallar=8190))["kurallar"] == 8190)
+        kontrol("kurallar bit 0 temizlenir", U._nabiz_dogrula(dict(nabiz, kurallar=4305))["kurallar"] == 4304)
         kontrol("oturum kimliği durumda yok", "oturum" not in json.dumps(robot))
 
         print("\n-- komut izin listesi --")

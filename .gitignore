@@ -9,6 +9,12 @@ dist/
 coverage/
 *.apk
 *.aab
-ciktilar/
+# Yalnızca doğrulanmış mobil dağıtım dosyalarını yayımla.
+/ciktilar/*
+!/ciktilar/mobil-1.3.0/
+/ciktilar/mobil-1.3.0/*
+!/ciktilar/mobil-1.3.0/Pitircik-1.3.0-arm64.apk
+!/ciktilar/mobil-1.3.0/SHA256.txt
+!/ciktilar/mobil-1.3.0/Sunum-Rehberi.html
 *.keystore
 firmware/pitircik_ana/build/
