@@ -231,7 +231,7 @@ def _nabiz_dogrula(ham):
         d["ip"] = ""
     surum = metin_temizle(ham.get("surum"), 16)
     d["surum"] = surum
-    for alan in ("gece", "gece_kisik", "kalici_alarm", "uzak_melodi"):
+    for alan in ("gece", "gece_kisik", "kalici_alarm", "uzak_melodi", "mimik"):
         if isinstance(ham.get(alan), bool):
             d[alan] = ham[alan]
     yanit_ms = _sayi(ham.get("ilk_yanit_ms"), 0, 120000)
@@ -479,10 +479,12 @@ def uygulama_karakter():
             return jsonify(profil=karakter.oku())
         veri = None if request.method == "DELETE" else _istek_nesnesi()
         with _kilit:
-            profil = karakter.ayarla(veri)
+            profil = karakter.ayarla(veri, surumu_denetle=True)
             if _son_durum:
                 _son_durum.pop("karakter", None)
         return jsonify(profil=profil)
+    except karakter.ProfilDegisti:
+        return _hata("Profil değişti veya silindi. Ekranı yeniden açın.", 409)
     except ValueError:
         return _hata("Profil geçersiz", 400)
     except OSError:
@@ -576,9 +578,11 @@ def _sohbet_dokun():
 # --------------------------------------------------------------------------
 @bp.route("/uygulama/sor", methods=["POST"])
 def uygulama_sor():
-    metin = metin_temizle(_istek_nesnesi().get("metin"), SORU_MAX)
+    metin = metin_temizle(_istek_nesnesi().get("metin"), SORU_MAX + 1)
     if not metin:
         return _hata("metin bos")
+    if len(metin) > SORU_MAX:
+        return _hata(f"Soru {SORU_MAX} karakteri geçemez.")
     if len(metin.encode("utf-8")) > 250:
         return _hata("Soru 250 baytı geçemez.")
     hata = _mesgul_kontrol()

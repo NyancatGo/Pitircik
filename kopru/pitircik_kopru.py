@@ -1424,16 +1424,9 @@ def _dogrudan_sonuc(cevap, duygu="notr", eylemler=None, jest=None):
 
 def _dogrudan_arac(soru, baglam):
     metin = _komut_metni(soru)
-    if metin in ("benim adim ne", "adim ne", "neyi severim", "beni taniyor musun"):
-        try:
-            profil = karakter.oku()
-        except (OSError, ValueError):
-            profil = None
-        if profil:
-            if metin == "neyi severim" and profil["favori"]:
-                return _dogrudan_sonuc(f'{profil["favori"]} sevdiğini hatırlıyorum.', "mutlu")
-            if metin != "neyi severim" and profil["ad"]:
-                return _dogrudan_sonuc(f'Seni hatırlıyorum, {profil["ad"]}!', "mutlu")
+    yanit = karakter.hatirla(metin)
+    if yanit:
+        return _dogrudan_sonuc(yanit, "mutlu")
     if metin in _SAAT_ISTEKLERI:
         return _dogrudan_sonuc(f"Saat {datetime.now():%H:%M}.")
     etiket = ""
@@ -1718,8 +1711,8 @@ def gunluk_sinir() -> int:
         return ayarlar.GUNLUK_SINIR
 
 
-def sayac_kontrol_ve_artir() -> bool:
-    """True: izin var (sayaç arttı). False: günlük sınır aşıldı."""
+def sayac_kontrol_ve_artir() -> bool | None:
+    """True izin, False dolu kota, None sayaç dosyası hatası."""
     bugun = datetime.now().strftime("%Y-%m-%d")
     with _sayac_lock:
         yol = ayarlar.SAYAC_DOSYASI
@@ -1727,13 +1720,16 @@ def sayac_kontrol_ve_artir() -> bool:
         try:
             with open(yol, "r", encoding="utf-8") as f:
                 d = json.load(f)
-            if d.get("tarih") == bugun:
-                sayi = max(0, int(d.get("sayi", 0)))
+            if type(d.get("sayi")) is not int or d["sayi"] < 0:
+                raise ValueError("Bozuk sayaç")
+            tarih = datetime.strptime(d.get("tarih", ""), "%Y-%m-%d").date()
+            if tarih.isoformat() == bugun:
+                sayi = d["sayi"]
         except FileNotFoundError:
             pass
         except (AttributeError, OSError, ValueError, TypeError, OverflowError):
             log("[Kota] Günlük sayaç okunamadı, istek durduruldu.")
-            return False
+            return None
         if sayi >= gunluk_sinir():
             return False
         try:
@@ -1749,7 +1745,7 @@ def sayac_kontrol_ve_artir() -> bool:
                 except OSError:
                     pass
             log("[Kota] Günlük sayaç yazılamadı, istek durduruldu.")
-            return False
+            return None
         return True
 
 
@@ -2174,7 +2170,10 @@ def _on_kontrol():
     """503 / 429 kontrolü; sorun yoksa None."""
     if _client is None:
         return jsonify({"hata": "OPENAI_API_KEY yok"}), 503
-    if not sayac_kontrol_ve_artir():
+    izin = sayac_kontrol_ve_artir()
+    if izin is None:
+        return jsonify({"hata": "Günlük sayaç dosyası okunamadı veya yazılamadı."}), 503
+    if not izin:
         return jsonify({"hata": "gunluk sinir asildi"}), 429
     return None
 

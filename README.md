@@ -21,7 +21,7 @@ Bartın Üniversitesi · **BTS421 Robotik Programlama** final projesi · **MAT40
 ---
 
 > [!IMPORTANT]
-> **İndirilebilir APK 1.3.0** ile Beyin, Simülasyon ve Sunum ekranlarını deneyebilirsin. **Deney ve Karakter** bu dalın kaynak kodunda yer alıyor. Yeni ekranlar için [mobil uygulamayı kaynaktan çalıştır](mobil/README.md). Canlı kullanımda köprüyü de aynı daldan başlat. Robot 2.3 ile uyumlu, yeni sensör veya kart güncellemesi gerekmiyor.
+> **İndirilebilir APK 1.3.0** ile Beyin, Simülasyon ve Sunum ekranlarını deneyebilirsin. **Deney ve Karakter** bu dalın kaynak kodunda yer alıyor. Yeni ekranlar için [mobil uygulamayı kaynaktan çalıştır](mobil/README.md). Canlı kullanımda köprüyü de aynı daldan başlat. Mevcut 2.3 kartlarla temel özellikler çalışır. Yeni otomatik OLED jestleri için bu daldaki kart yazılımı gerekir. Ek sensör gerekmez.
 
 | Ne yapmak istiyorsun? | Nereden başlamalı? |
 |---|---|
@@ -29,6 +29,18 @@ Bartın Üniversitesi · **BTS421 Robotik Programlama** final projesi · **MAT40
 | İki karar yöntemini karşılaştırmak | [Deney masası ve ölçüm sonuçları](#deney-masası) |
 | Pıtırcık'ın tepkilerini kişiselleştirmek | [Karakter ve hafıza](#karakter-ve-hafıza) |
 | Kartı ve telefonu bağlamak | [Kurulum ve çalıştırma](#kurulum-ve-çalıştırma) |
+
+## Son güncelleme · Robot ve köprü
+
+Yeni yazılım, robot boşken kısa OLED jestleri gösteriyor. Bir konuşma, alarm veya sayaç devreye girdiğinde kart yeni otomatik jesti reddediyor. Jestler uyku sayacını sıfırlamıyor. **Kartın sürüm numarası 2.3 olarak kaldı.** Köprü, yeni kartı durum mesajındaki `mimik` alanından tanıyor.
+
+| Denemek istediğin özellik | Nasıl denersin? |
+|---|---|
+| OLED jestleri | Canlı yüzler açıkken seri monitörden `/mimik happy` gönder. Kalp gözleri yaklaşık 2,2 saniye görünür. |
+| Kişisel yanıtlar | Profil oluşturduktan sonra “Beni hatırlıyor musun?” veya “Aramız nasıl?” diye sor. |
+| Profil çakışması koruması | Başka bir telefon profili değiştirirse eski formun kaydı reddedilir. Ekranı yeniden açarak güncel bilgileri al. |
+
+[Geçiş ve fiziksel prova kılavuzu](belgeler/ROBOT_DOGRULAMA.md) · [Derleme ve test sonuçları](#doğrulama-ve-testler)
 
 ## İçindekiler
 
@@ -350,6 +362,7 @@ Seri monitör **115200 baud**, satır sonu "Yeni satır". En sık kullanılanlar
 | `/bulanik S H I` | Bulanık mantığı elle dene, örn. `/bulanik 8 0 5` |
 | `/sor <metin>` | Mikrofonsuz yazılı soru |
 | `/yuz <ad>` | happy, sad, surprised, dizzy, listening, thinking, sleepy, idle |
+| `/mimik <ad>` | Güncel kart boşken kısa jest gösterir. `happy` kalp, `surprised` merak, `sad` çekingenlik, `sleepy` esneme |
 | `/ses <0-100>` | Ses seviyesi (kartta saklanır) |
 | `/uyku <sn>` | Uykuya geçme süresi |
 | `/ssid`, `/sifre`, `/kopru`, `/baglan` | Wi-Fi ve köprü ayarı |
@@ -405,7 +418,8 @@ Bu taramalarda bulanık model daha küçük adımlarla değişti. Sonuçlar seç
 Kartın 12 kuralı mutluluk ve enerjiyi hesaplar. [Köprüdeki ikinci katman](kopru/karakter.py) bu iki sonucu dokunma, hareket ve profil puanlarıyla birleştirerek merak, stres, yakınlık, etkileşim isteği ve uyku eğilimini hesaplar.
 
 - **Karakter → Profili oluştur** ile bir takma ad ve sevdiğin bir şey gir. Sesli sohbet açıkken “Adım ne?” veya “Neyi severim?” diye sor.
-- **Otomatik yüz tepkileri ve erken uyku yüzü** başlangıçta kapalıdır. Açıp kaydettiğinde robot boşken en sık 90 saniyede bir tepki verir. Telefon yeni mimikleri gösterir, OLED mevcut ifadeleri kullanır.
+- **Otomatik yüz tepkileri ve erken uyku yüzü** başlangıçta kapalıdır. Açıp kaydettiğinde robot boşken en sık 90 saniyede bir tepki verir. Güncel kart kalp, merak, çekingenlik ve esneme jestlerini gösterir. Önceki kartlarda temel yüz ifadeleri kullanılır.
+- **“Aramız nasıl?”** ve **“Bana güveniyor musun?”** sorularını dene. Hızlı yanıt yolu açıkken köprü cevapları kaydedilmiş etkileşim puanlarından seçer. Yeni konuşma metinleri profile eklenmez.
 - **Ritmi yakala** oyununda dokunma ve hafif hareketle beş adımı tamamla. Örnek modda aynı oyunu ekrandaki düğmelerle deneyebilirsin.
 - **Deney → Son 24 saat** köprü açıldığından beri veri bulunan saatlerin ortalamasını gösterir. Köprü yeniden başlatılınca bu grafik sıfırlanır.
 
@@ -442,11 +456,11 @@ Pitircik/
 
 ## Doğrulama ve testler
 
-Bu dalda **722 çevrimdışı kontrol geçti**. Web ve Android Hermes paketleri üretildi. Yeni ekranları içeren kurulabilir APK henüz hazırlanmadı. 990 örneklik eFLL karşılaştırması ve 1.3.0 APK doğrulaması önceki sürümün sonuçlarıdır.
+Son robot ve köprü kontrolünde **681 çevrimdışı kontrol geçti**. Önceki mobil doğrulamada ayrıca 49 Jest testi geçti, web ve Android Hermes paketleri üretildi. Yeni ekranları içeren kurulabilir APK henüz hazırlanmadı. 990 örneklik eFLL karşılaştırması ve 1.3.0 APK doğrulaması önceki sürümün sonuçlarıdır.
 
 | Kontrol | Sonuç |
 |---|---|
-| Köprü · çevrimdışı | 561 kontrol, 9 protokol ve 7 regresyon testi geçti |
+| Köprü · çevrimdışı | 561 kontrol, 9 protokol ve 15 regresyon testi geçti |
 | Asistan araçları | 57 kontrol geçti |
 | Dayanıklılık aracı · sahte sunucu | 28 kontrol geçti |
 | Alkış algılama · sentetik ses | 11 kontrol geçti |
@@ -455,7 +469,14 @@ Bu dalda **722 çevrimdışı kontrol geçti**. Web ve Android Hermes paketleri 
 | Telefondaki motor ile eFLL karşılaştırması | 990 örnekte aynı etkin kurallar, en büyük fark 0,0001 puanın altında |
 | Android 1.3.0 | ARM64 APK derlendi; imza, hizalama ve paket içeriği doğrulandı |
 
-Fiziksel telefonla kurulum, robotla uçtan uca prova, T8 sesli soru testi ve T15 dayanıklılık denemesi cihaz üzerinde ayrıca yapılır ([takım kılavuzu § 9](belgeler/README_TAKIM.md#9-demo-günü-kontrol-listesi)).
+### ESP32-S3 derlemesi ve ek kontroller
+
+Arduino ESP32 4.0.0 ile N16R8 hedefi için derleme başarılı oldu. Uygulama **2.611.588 / 3.145.728 bayt (%83)**, global değişkenler **62.732 / 327.680 bayt (%19)** kullandı. Kart çalışırken en yüksek RAM kullanımı henüz ölçülmedi.
+
+- **14.091 giriş** bilgisayarda kartın eFLL 1.5.1 koduyla işlendi. Mutluluk ve enerji 0–100 aralığında kaldı, tüm kural maskeleri geçerliydi.
+- **10.000 durum mesajı** geçici profille Flask test istemcisinde işlendi. Profil sürümü korundu ve puanlar sınırları aşmadı.
+
+Bu ek kontroller 681 sayısına dahil değil. Fiziksel kartta OLED, ses, Wi-Fi, T8 sesli soru ve T15 dayanıklılık testleri ile gerçek telefonda kurulum henüz doğrulanmadı. [Cihaz provası adımları](belgeler/ROBOT_DOGRULAMA.md)
 
 <details>
 <summary>Testleri kendin çalıştır</summary>
@@ -480,10 +501,15 @@ npm test
 
 ---
 
+Yeni köprünün istek sınırları, profil uyumluluğu ve cihaz provası için [robot doğrulama kılavuzuna](belgeler/ROBOT_DOGRULAMA.md) bak.
+
 ## Sorun giderme
 
 | Belirti | İlk kontrol |
 |---|---|
+| Profil kaydedilemiyor (409) | Başka bir cihaz profili değiştirmiş veya silmiş olabilir. Karakter ekranını yeniden aç. |
+| Telefonun sorusu reddediliyor (400) | Soru en fazla 200 karakter ve 250 UTF-8 baytı olabilir. Türkçe harfler birden fazla bayt tutabilir. |
+| Sayaç dosyası hatası (503) | Köprü günlüğünü ve kayıt klasörüne erişimi kontrol et. Günlük kota gerçekten dolduğunda 429 döner. |
 | Robot Wi-Fi’a bağlanmıyor | Etkin nokta **2,4 GHz** mi? "Otomatik" bant 5 GHz’e geçebilir. Güç tasarrufu kapalı mı? |
 | Robot hep çevrimdışı cümle söylüyor | `/durum` → `WiFi=OK`, `Kopru=OK`, `openai=var` olmalı. Köprü penceresi açık mı? |
 | Köprü bağlı, robot çevrimdışı | Kartta `/durum` ile köprü adresini kontrol et (`/kopru 192.168.137.1`, `/baglan`). |
@@ -512,6 +538,7 @@ Daha fazlası: [takım kılavuzu § 8](belgeler/README_TAKIM.md#8-sık-sorunlar)
 
 | Belge | İçerik |
 |---|---|
+| [Robot doğrulama kılavuzu](belgeler/ROBOT_DOGRULAMA.md) | Kart uyumluluğu, profil sürümleri, OLED jestleri ve fiziksel prova |
 | [Deney ve Karakter](belgeler/DENEY_VE_KARAKTER.md) | Deney adımları, sensör kayıtları, profil ve geri dönüş |
 | [Proje incelemesi](belgeler/PROJE_ANALIZI_2026-12-19.md) | Geliştirme öncesi bulgular ve test kapsamı |
 | [Takım kılavuzu](belgeler/README_TAKIM.md) | Kurulum, tüm seri komutlar, kullanım, sık sorunlar, demo günü listesi |

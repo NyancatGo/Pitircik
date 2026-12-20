@@ -1,0 +1,33 @@
+# Robot ve köprü doğrulama kılavuzu
+
+## Geçiş
+
+1. Köprüyü durdurup aynı kurulumdaki güncel kodla yeniden başlat. Kayıt klasörünü silme. Daha önce oluşturulmuş karakter profiline ilk okunduğunda bir kayıt sürümü eklenir.
+2. Profil düzenleme ekranı önceden açıksa kapatıp tekrar aç. Köprüden alınan profilin tüm alanlarını geri gönderen uygulama yeni sürüm bilgisini de taşır. Bir başkası profili kaydetmiş veya silmişse eski formun kaydı HTTP 409 ile reddedilir. Sensör puanları bu sırada değişebilir ve form kaydedilirken korunur.
+3. Eski kartı kullanmaya devam edebilirsin. Yeni OLED jestlerini denemek için [kart derleme adımlarını](../README.md) izle. Bu sürüm de 2.3 bildirir. Köprü, yeni desteği nabızdaki `mimik` alanından tanır.
+
+Köprü ortak bir profil tutar. Silme isteğinde mevcut uygulama revizyon iletmediği için silme işlemi o anda kayıtlı ortak profili kaldırır. Profili hiç okumamış eski bir istemcinin sürümsüz ilk kayıt isteğiyle yeni profil oluşturma isteği birbirinden ayırt edilemez.
+
+## Beklenen davranış
+
+- Telefonun soru yolunda temizlenmiş metin en fazla 200 karakter ve 250 UTF-8 baytı olabilir. İki sınırdan biri aşılırsa köprü 400 döndürür ve komut kuyruğu değişmez.
+- Kota dosyası okunamıyor, bozuk veya yazılamıyorsa sohbet isteği 503 ile durur. Köprü günlüğündeki sayaç mesajını ve kayıt klasörünün erişimini kontrol et. Gerçek kota doluluğunda 429 döner.
+- Otomatik ifadeler için profil ayarı ve karttaki canlı yüzler açık olmalı. İki ardışık boş ölçüm gerekir. Başlatma, yeniden bağlanma veya profil kaydı sonrasında ilk 90 saniyede otomatik komut verilmez. Aynı ifade yeni etkileşim veya farklı bir otomatik tepki olmadan tekrarlanmaz.
+- Yeni kartta otomatik jest yalnızca kısa bir OLED animasyonu oynatır. Manuel yüz komutunu, konuşma durumunu veya uyku zamanlayıcısını değiştirmez. Eski kartın temel yüz komutları normal etkileşim olarak sayılabilir.
+- Erken uyku seçeneği güncel kartta esneme jesti gösterir. Gerçek uyku geçişi kartın kendi zamanlayıcısına bağlıdır.
+
+## Fiziksel prova
+
+- Kart açıldığında seri monitörde başlatma hatası olmadığını ve `/durum` çıktısında Wi-Fi ile köprünün bağlı olduğunu doğrula.
+- Robot boşken seri monitörden sırayla `/mimik happy`, `/mimik surprised`, `/mimik sad`, `/mimik sleepy` gönder. Her biri yaklaşık 2,2 saniye sonra normal ekrana dönmeli.
+- Konuşma, dinleme, sayaç, hatırlatma ve alarm sırasında jestin araya girmediğini kontrol et. Aynı işlemleri bağlantıyı kesip geri getirdikten sonra tekrarla.
+- Profil açıksa “Aramız nasıl?” ve “Bana güveniyor musun?” sorularını dene. Ardından takım kılavuzundaki T8 sesli soru ve T15 dayanıklılık denemelerini yap. Yerel sahte sunucu testleri bu iki ölçümü kapsamaz.
+
+## 19 Aralık 2026 yerel doğrulaması
+
+ESP32-S3 N16R8 için Arduino ESP32 4.0.0 ile derleme başarılı oldu. Uygulama 2.611.588 / 3.145.728 bayt, global değişkenler 62.732 / 327.680 bayt kullandı. İkinci değer çalışma sırasındaki en yüksek bellek kullanımını göstermez.
+
+- Köprünün 561 kontrolü, 9 protokol testi, 15 karakter ve regresyon testi, 57 asistan kontrolü, dayanıklılık aracının 28 kontrolü ve 11 C++ alkış testi geçti.
+- Ek olarak Flask test istemcisi 10.000 durum mesajını geçici profille işledi. Profil sürümü korundu, puanlar 0–100 aralığında kaldı.
+- Kartın çıkarım fonksiyonları bilgisayarda eFLL 1.5.1 ile 14.091 girişte sınandı. Çıkışlar sonlu ve 0–100 aralığındaydı. Etkin kural maskesi her örnekte geçerliydi. Bu kontrol bütün örneklerin matematiksel doğruluğunu tek başına kanıtlamaz.
+- OLED jestlerinin komut seçimi ve meşgulken reddedilmesi bilgisayarda sınandı. Fiziksel görüntü, ses, ağ ve uzun süreli çalışma henüz doğrulanmadı.

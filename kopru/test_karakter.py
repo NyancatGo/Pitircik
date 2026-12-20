@@ -1,4 +1,6 @@
 """Gerçek kart, ağ ve kişisel kayıt gerektirmeyen regresyon testleri."""
+from concurrent.futures import ThreadPoolExecutor
+import json
 import tempfile
 import unittest
 from datetime import datetime, timezone
@@ -68,6 +70,101 @@ class Gelisim(unittest.TestCase):
         C._yol().write_text("{}", encoding="utf-8")
         self.assertEqual(self.api.post("/robot/nabiz", json=self.d).status_code, 200)
         self.assertEqual(self.api.delete(self.yol, headers=self.h).status_code, 200)
+
+    def test_eski_form_silinen_profili_diriltemez(self):
+        eski = self.api.post(self.yol, json=self.p, headers=self.h).json["profil"]
+        self.api.delete(self.yol, headers=self.h)
+        self.assertEqual(self.api.post(self.yol, json=eski, headers=self.h).status_code, 409)
+        self.assertIsNone(C.oku())
+        yeni = self.api.post(self.yol, json=self.p, headers=self.h).json["profil"]
+        self.assertNotEqual(eski["revizyon"], yeni["revizyon"])
+        self.assertEqual(self.api.post(self.yol, json=eski, headers=self.h).status_code, 409)
+
+    def test_es_zamanli_formlar(self):
+        eski = C.ayarla(self.p)
+        def gonder(ad):
+            with K.app.test_client() as c:
+                return c.post(self.yol, json=dict(eski, ad=ad), headers=self.h).status_code
+        with ThreadPoolExecutor(4) as havuz:
+            self.assertEqual(sorted(havuz.map(gonder, "ABCD")), [200, 409, 409, 409])
+
+    def test_eski_profil_ve_puan(self):
+        C._yol().write_text(json.dumps(dict(self.p, guven=49, sevgi=20, sosyal=12)))
+        form = self.api.get(self.yol, headers=self.h).json["profil"]
+        self.assertEqual(form["revizyon"], C.oku()["revizyon"])
+        C.nabiz(dict(self.d, s=1), "x", 1, True)
+        C.nabiz(dict(self.d, s=2), "x", 2, True)
+        sonuc = self.api.post(self.yol, json=dict(form, ad="Ece"), headers=self.h)
+        self.assertEqual(sonuc.json["profil"]["guven"], 50)
+        self.assertIn("Ece", K._dogrudan_arac("Beni hatırlıyor musun?", {})[0]["cevap"])
+        self.assertIn("Ece", K._dogrudan_arac("Aramız nasıl?", {})[0]["cevap"])
+        self.assertEqual(self.api.post(self.yol, json=self.p, headers=self.h).status_code, 409)
+
+    def test_soru_sinirlari(self):
+        u = K.uygulama_api
+        self.enterContext(patch.object(u, "_teslimler", type(u._teslimler)()))
+        self.api.post("/robot/nabiz", json=self.d)
+        for soru, kod in [("a"*201, 400), ("ş"*125+"a", 400), ("ş"*125, 200),
+                          ("a"*200, 200), ("🙂"*63, 400)]:
+            n = len(u._teslimler)
+            r = self.api.post("/uygulama/sor", json={"metin": soru}, headers=self.h)
+            self.assertEqual(r.status_code, kod)
+            self.assertEqual(len(u._teslimler), n + (kod == 200))
+            if kod == 200:
+                self.assertEqual(u._teslimler[-1][2]["komut"], "/sor " + soru)
+
+    def test_depolama_hatasi_kota_degil(self):
+        self.enterContext(patch.object(K, "_client", object()))
+        def sor():
+            return self.api.post("/ask_text", json={"soru": "deneme"})
+        with patch.object(K.os, "replace", side_effect=OSError):
+            self.assertEqual(sor().status_code, 503)
+        for ham in ("{}", "[]", "{", '{"tarih":"2026-01-01","sayi":-1}'):
+            ayarlar.SAYAC_DOSYASI.write_text(ham)
+            self.assertEqual(sor().status_code, 503)
+            self.assertEqual(ayarlar.SAYAC_DOSYASI.read_text(), ham)
+        ayarlar.SAYAC_DOSYASI.unlink()
+        with patch.object(K, "gunluk_sinir", return_value=0):
+            self.assertEqual(sor().status_code, 429)
+
+    def test_yeni_kart_ve_sessiz_durumlar(self):
+        C.ayarla(self.p)
+        d = dict(self.d, mimik=True)
+        for an in range(90):
+            self.assertIsNone(C.nabiz(d.copy(), "a", an, True))
+        for an, ayar in enumerate((dict(canli=False), dict(gece_kisik=True),
+                                   dict(sayaclar_ham="Z=60"), dict(cevrimdisi=True)), 90):
+            self.assertIsNone(C.nabiz(dict(d, **ayar), "a", an, True))
+        self.assertEqual(C.nabiz(d.copy(), "a", 94, True), "/mimik happy")
+        for an in range(95, 202):
+            self.assertIsNone(C.nabiz(d.copy(), "a", an, True))
+        self.assertIsNone(C.nabiz(d.copy(), "b", 202, True))
+
+    def test_kota_es_zamanli(self):
+        with patch.object(K, "gunluk_sinir", return_value=7):
+            with ThreadPoolExecutor(8) as havuz:
+                izinler = list(havuz.map(lambda _: K.sayac_kontrol_ve_artir(), range(32)))
+            self.assertEqual(izinler.count(True), 7)
+            self.assertEqual(izinler.count(False), 25)
+            self.assertEqual(K.gunluk_sohbet_oku(), 7)
+
+    def test_kopru_kart_uyumu(self):
+        u = K.uygulama_api
+        for alan in ("_teslimler", "_eylemler", "_komutlar", "_robot_istekleri"):
+            self.enterContext(patch.object(u, alan, type(getattr(u, alan))()))
+        for yeni, beklenen in ((True, "/mimik happy"), (False, "/yuz happy")):
+            C.ayarla(self.p)
+            d = dict(self.d, mimik=True) if yeni else self.d.copy()
+            def nabiz(an, **ek):
+                with patch.object(u, "_simdi", return_value=an):
+                    r = self.api.post("/robot/nabiz", json=dict(d, **ek))
+                    self.assertEqual(r.status_code, 200)
+                    return r.json["komutlar"]
+            for an in range(0, 90, 10):
+                self.assertEqual(nabiz(an), [])
+            self.assertEqual(nabiz(90, alarm_kurulu="01" * 8), [])
+            self.assertEqual(nabiz(91), [beklenen])
+            self.assertEqual(nabiz(92), [])
 
     def test_gorev(self):
         yol = "/uygulama/yapilacaklar"
