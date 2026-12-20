@@ -1,6 +1,6 @@
 import { useReducedMotion } from 'react-native-reanimated';
 import { Tabs } from 'expo-router';
-import { StyleSheet, View } from 'react-native';
+import { Platform, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Isaret } from '@/src/components/Ortak';
@@ -26,7 +26,9 @@ export default function TabLayout() {
       tabBarInactiveTintColor: tema.ikincilMetin,
       tabBarStyle: {
         backgroundColor: tema.yuzey, borderTopColor: tema.kenar,
-        height: 65 + bottom, paddingTop: 7, paddingBottom: Math.max(6, bottom),
+        // iOS'ta ev çubuğu alanı (bottom) zaten boşluk bırakır; Android'deki ek pay sekmeyi gereksiz uzatır.
+        height: (Platform.OS === 'ios' ? 56 : 65) + bottom, paddingTop: 7,
+        paddingBottom: Platform.OS === 'ios' ? bottom : Math.max(6, bottom),
       },
       tabBarItemStyle: { paddingHorizontal: 3 },
       tabBarLabelStyle: { fontSize: 12, fontWeight: '700', paddingBottom: 3 },

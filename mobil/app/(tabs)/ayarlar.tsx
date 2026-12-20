@@ -1,5 +1,5 @@
 import { useCallback, useState } from 'react';
-import { Alert, ScrollView, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
+import { Alert, Platform, ScrollView, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
 import Slider from '@react-native-community/slider';
 import Constants from 'expo-constants';
 import { router, useFocusEffect } from 'expo-router';
@@ -9,6 +9,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { hataYazisi } from '@/src/api/istemci';
 import { BaglantiKes, Kart, SayfaBasligi, Tus } from '@/src/components/Ortak';
 import { KlavyeKacin } from '@/src/components/KlavyeKacin';
+import { sayiKlavyesi } from '@/src/components/KlavyeBitti';
 import { useTema } from '@/src/tema/useTema';
 import { surumYazisi } from '@/src/veri/surum';
 
@@ -107,16 +108,16 @@ export default function AyarlarEkrani() {
           {ayarlar.filter(([, , deger]) => deger !== undefined).map(([ad, anahtarAdi, deger]) => (
             <View style={styles.satir} key={anahtarAdi}>
               <Text style={[styles.metin, { color: tema.metin }]}>{ad}</Text>
-              <Switch value={Boolean(deger)} disabled={komutKapali} onValueChange={(v) => anahtar(anahtarAdi, v)} trackColor={{ false: tema.kenar, true: tema.vurgu }} thumbColor={tema.metin} accessibilityLabel={ad} />
+              <Switch value={Boolean(deger)} disabled={komutKapali} onValueChange={(v) => anahtar(anahtarAdi, v)} trackColor={{ false: tema.kenar, true: tema.vurgu }} thumbColor={Platform.OS === 'android' ? tema.metin : undefined} accessibilityLabel={ad} />
             </View>
           ))}
           <View style={styles.satir}>
             <Text style={[styles.metin, { color: tema.metin }]}>Çevrimdışı mod</Text>
-            <Switch value={Boolean(robot?.cevrimdisi)} disabled={komutKapali} onValueChange={(v) => { if (!ornekMod) islem(() => komutGonder('cevrimdisi', { deger: v }), 'Çalışma modu robotta doğrulandı.'); }} trackColor={{ false: tema.kenar, true: tema.vurgu }} thumbColor={tema.metin} accessibilityLabel="Çevrimdışı mod" />
+            <Switch value={Boolean(robot?.cevrimdisi)} disabled={komutKapali} onValueChange={(v) => { if (!ornekMod) islem(() => komutGonder('cevrimdisi', { deger: v }), 'Çalışma modu robotta doğrulandı.'); }} trackColor={{ false: tema.kenar, true: tema.vurgu }} thumbColor={Platform.OS === 'android' ? tema.metin : undefined} accessibilityLabel="Çevrimdışı mod" />
           </View>
           <Text style={[styles.metin, { color: tema.metin }]}>Uykuya geçiş (sn)</Text>
           <View style={styles.uykuSatir}>
-            <TextInput value={uyku} onChangeText={setUykuGirdi} editable={!komutKapali} keyboardType="number-pad" maxLength={4} style={[styles.uykuGirdi, { color: tema.metin, borderColor: tema.kenar, backgroundColor: tema.zemin }]} accessibilityLabel="Uykuya geçiş süresi" />
+            <TextInput value={uyku} onChangeText={setUykuGirdi} editable={!komutKapali} keyboardType="number-pad" {...sayiKlavyesi} maxLength={4} style={[styles.uykuGirdi, { color: tema.metin, borderColor: tema.kenar, backgroundColor: tema.zemin }]} accessibilityLabel="Uykuya geçiş süresi" />
             <Tus ad="Kaydet" tema={tema} ikincil disabled={komutKapali} onPress={() => {
               const n = Number(uyku);
               if (!Number.isInteger(n) || n < 10 || n > 3600) setHata('Uyku süresi 10–3600 saniye olmalı.');
