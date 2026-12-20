@@ -76,6 +76,8 @@ export interface Robot {
   rssi?: number;
   ip?: string;
   uptime_sn?: number;
+  oyun_dokun?: number;
+  oyun_hareket?: number;
   heap?: number;
   surum?: string;
 }

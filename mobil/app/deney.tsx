@@ -3,7 +3,7 @@ import { Platform, ScrollView, Share, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Slider from '@react-native-community/slider';
 import { useBaglanti, useOlcum } from '@/src/baglanti/BaglantiContext';
-import { acikla, csv, deneySatiri, sicrama, type Cikti, type Girdi } from '@/src/bulanik/deney';
+import { acikla, csv, deneySatiri, girdiYaz, sicrama, type Cikti, type Girdi } from '@/src/bulanik/deney';
 import Yuzey from '@/src/bulanik/Yuzey';
 import { RuhGecmisi } from '@/src/bulanik/grafik';
 import { GeriTusu, Kart, SayfaBasligi, Tus } from '@/src/components/Ortak';
@@ -94,7 +94,7 @@ export default function Deney() {
       <Tus tema={t} disabled={!mevcut} ad={ornekMod ? 'Örnek ölçümü al' : 'Son robot ölçümünü al'}
         onPress={() => { if (robot && mevcut) ayarla({ s: robot.s!, h: robot.h!, i: robot.i! }); }} />
       {(['s','h','i'] as const).map((k, i) => <View key={k}>
-        <Text style={{ color: t.metin }}>{['Sevilme','Sallanma','İlgisizlik'][i]} · {g[k].toFixed(k === 'h' ? 2 : 0)}{['',' g',' sn'][i]}</Text>
+        <Text style={{ color: t.metin }}>{['Sevilme','Sallanma','İlgisizlik'][i]} · {girdiYaz(k, g[k])}{['',' g',' sn'][i]}</Text>
         <Slider maximumValue={[10,2,120][i]} step={k === 'h' ? .05 : 1} value={g[k]}
           accessibilityLabel={['Sevilme','Sallanma','İlgisizlik'][i]} minimumTrackTintColor={t.vurgu} thumbTintColor={t.vurgu}
           onValueChange={v => ayarla(eski => ({ ...eski, [k]: +v.toFixed(2) }))} />
@@ -107,7 +107,7 @@ export default function Deney() {
     </Kart>
     <Kart tema={t} style={{ gap: 10 }}>
       <Text style={baslik}>3B kontrol yüzeyi</Text>
-      <Text style={not}>Sallanma {g.h.toFixed(2)} g sabit. Yükseklik {c === 'm' ? 'mutluluk' : 'enerji'} puanı. Kırmızı 35 altı, yeşil 65 ve üzeri.</Text>
+      <Text style={not}>Sallanma {girdiYaz('h', g.h)} g sabit. Yükseklik {c === 'm' ? 'mutluluk' : 'enerji'} puanı. Kırmızı 35 altı, yeşil 65 ve üzeri.</Text>
       <Yuzey key={c+g.h} h={g.h} c={c} ters={ters} />
       <Tus ad="Sevilme eksenini ters çevir" tema={t} ikincil onPress={() => cevir(!ters)} />
     </Kart>

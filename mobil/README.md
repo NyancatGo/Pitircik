@@ -2,9 +2,13 @@
 
 ## Hazır Android uygulaması
 
-[**Pıtırcık 1.4.0 APK’yı indir**](https://github.com/NyancatGo/Pitircik/releases/download/mobil-v1.4.0/Pitircik-1.4.0-arm64.apk) · [SHA-256](https://github.com/NyancatGo/Pitircik/releases/download/mobil-v1.4.0/SHA256.txt) · [Sürüm sayfası](https://github.com/NyancatGo/Pitircik/releases/tag/mobil-v1.4.0) · [Kurulum ve eşleştirme](../README.md)
+[**Pıtırcık 1.4.1 APK’yı indir**](https://github.com/NyancatGo/Pitircik/raw/refs/heads/main/ciktilar/mobil-1.4.1/Pitircik-1.4.1-arm64.apk) · [SHA-256](https://github.com/NyancatGo/Pitircik/raw/refs/heads/main/ciktilar/mobil-1.4.1/SHA256.txt) · [Paket klasörü](https://github.com/NyancatGo/Pitircik/tree/main/ciktilar/mobil-1.4.1) · [Kurulum ve eşleştirme](../README.md)
 
 ARM64 ve Android 7.0 veya üzeri gerekir. APK’yı yükledikten sonra **Örnek modu dene** ile robot olmadan simülasyonu açabilirsin.
+
+Kumandadaki iki alan da 200 karakterle sınırlıdır. Türkçe harfler ve emojiler birden çok UTF-8 baytı kullanabilir. **Bunu söylet** 248, **Bunu sor** 250 bayta kadar kabul eder. Sınırı geçersen metni kısaltana kadar gönderim düğmesi kapanır.
+
+**Ritmi yakala** için robot 2.4 ve güncel köprüyü birlikte kullan. Her işarette bir hareket yap ve sonraki işareti bekle. Önceki kartlarda uygulama eski sensör değerleriyle çalışmaya devam eder.
 
 ## Expo Go ile geliştirme
 
@@ -35,7 +39,7 @@ Android kurulum paketi için JDK ve Android SDK gerekir. Expo Prebuild ile Andro
 
 ### APK derleme
 
-1.4.0 sürümü Android sürüm kodu 7 ile gelir. Gezinme animasyonları cihazın hareket azaltma ayarını izler. Profil çakışması uyarısında **Güncel profili yükle** işlemi kaydedilmemiş değişiklikleri sıfırlar. Silme koruması için köprüyü de güncelle.
+1.4.1 sürümü Android sürüm kodu 8 ile gelir. Gezinme animasyonları cihazın hareket azaltma ayarını izler. Profil çakışması uyarısında **Güncel profili yükle** işlemi kaydedilmemiş değişiklikleri sıfırlar. Silme koruması için köprüyü de güncelle.
 
 ```powershell
 cd mobil
@@ -48,7 +52,7 @@ cd android
 - `prebuild`'i `--clean` olmadan çalıştırın. `--clean`, `android/app/debug.keystore` dosyasını silip yenisini üretir; yeni imzalı APK telefondaki eski uygulamanın üstüne kurulmaz.
 - Çıktı: `android/app/build/outputs/apk/release/app-release.apk`. Yalnız ARM64 için derlenir.
 - Release derlemesinde R8 küçültmesi ve kullanılmayan kaynakları atma açıktır (`app.config.js`). Yeni APK açılışta çökerse `$env:PITIRCIK_KUCULT="0"` ile prebuild ve derlemeyi tekrarlayın.
-- Ayarlar ekranının altında sürüm, versionCode ve derlendiği kısa commit görünür (ör. `1.4.0 (7) · abc1234`). Sonda `+` varsa APK, commit edilmemiş değişikliklerle derlenmiştir.
+- Ayarlar ekranının altında sürüm, versionCode ve Git bilgisi varsa kısa commit görünür (ör. `1.4.1 (8) · abc1234`). Sonda `+` varsa APK, commit edilmemiş değişikliklerle derlenmiştir.
 
 Yeni firmware, telefon komutlarını uyguladıktan sonra köprüye onay bildirir. Telefon bekleme, robot reddi ve onay alınamaması durumlarını gösterir. Eski firmware ile ayarların doğrulaması robottan gelen sonraki durum paketiyle yapılır.
 

@@ -28,6 +28,31 @@ class Gelisim(unittest.TestCase):
         self.d = dict(m=82, e=80, s=8, h=.2, i=3, durum="IDLE", teslim_baslangic="1234567890abcdef")
         self.yol = "/uygulama/karakter"
 
+    def test_nabiz_hassasiyeti_ve_oyun(self):
+        veri = dict(self.d, i=15.9, h=.29996, oyun_dokun=13, oyun_hareket=6)
+        self.api.post("/robot/nabiz", json=veri)
+        robot = self.api.get("/uygulama/durum", headers=self.h).json["robot"]
+        for alan in ("i", "h", "oyun_dokun", "oyun_hareket"):
+            self.assertEqual(robot[alan], veri[alan])
+        self.assertEqual(K.uygulama_api._komut_cevir("bulanik", veri)[0], "/bulanik 8 0.29996 15.9")
+        self.assertNotIn("oyun_dokun", K.uygulama_api._nabiz_dogrula(self.d))
+
+    def test_kumanda_metin_sinirlari(self):
+        u = K.uygulama_api
+        with patch.object(u, "_mesgul_kontrol", return_value=None), patch.object(
+                u, "_kuyruga_al", return_value={"ok": True}) as kuyruk:
+            for komut, sinir in (("soyle", 248), ("sor", 250)):
+                yol = "/uygulama/" + komut
+                for metin in ("a" * 200, "ş" * (sinir // 2)):
+                    cevap = self.api.post(yol, json={"metin": metin}, headers=self.h)
+                    self.assertEqual(cevap.status_code, 200)
+                    kuyruk.assert_called_with("komut", "/" + komut + " " + metin)
+                kuyruk.reset_mock()
+                for metin in ("a" * 204, "a" * 200 + " son", "ş" * (sinir // 2) + "a"):
+                    cevap = self.api.post(yol, json={"metin": metin}, headers=self.h)
+                    self.assertEqual(cevap.status_code, 400)
+                kuyruk.assert_not_called()
+
     def test_profil(self):
         self.assertEqual(self.api.get(self.yol).status_code, 401)
         self.assertEqual(self.api.post(self.yol, json={}, headers=self.h).status_code, 400)

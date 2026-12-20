@@ -400,6 +400,9 @@ static volatile int gOfflineIdx = 0;
 
 static volatile PitircikState gState = ST_IDLE;
 static volatile uint32_t gNabizIste = 0;       // UI durum degisince erken nabiz ister (0 = yok)
+static constexpr char YAZILIM_SURUMU[] = "2.4";
+static portMUX_TYPE gOlcumMux = portMUX_INITIALIZER_UNLOCKED;
+static volatile uint32_t gOyunDokun = 0, gOyunHareket = 0;
 static volatile float gLastM = 50.0f, gLastE = 50.0f, gLastS = 0.0f, gLastH = 0.0f, gLastI = 0.0f;
 
 // Saat: /ping zaman (UTC epoch) + utc_fark_sn. Yerel = epoch + fark.
@@ -2244,12 +2247,19 @@ static void robotNabiz() {
     rq["teslim_uygulandi"] = onay.uygulandi;
   }
   rq["durum"] = stateName(gState);
-  rq["m"] = gLastM;
-  rq["e"] = gLastE;
-  rq["s"] = gLastS;
-  rq["h"] = gLastH;
-  rq["i"] = gLastI;
-  rq["kurallar"] = gFiredMask;
+  // Ayni hesaplama turunun girdilerini, ciktilarini ve kural maskesini gonder.
+  portENTER_CRITICAL(&gOlcumMux);
+  const float m = gLastM, e = gLastE, s = gLastS, h = gLastH, i = gLastI;
+  const uint16_t mask = gFiredMask;
+  portEXIT_CRITICAL(&gOlcumMux);
+  rq["m"] = m;
+  rq["e"] = e;
+  rq["s"] = s;
+  rq["h"] = h;
+  rq["i"] = i;
+  rq["kurallar"] = mask;
+  rq["oyun_dokun"] = gOyunDokun;
+  rq["oyun_hareket"] = gOyunHareket;
   float sicaklik = currentTempC();
   if (!isnan(sicaklik)) rq["sicaklik"] = sicaklik;
   rq["ses"] = gSes;
@@ -2279,7 +2289,7 @@ static void robotNabiz() {
   rq["uptime_sn"] = millis() / 1000UL;
   rq["heap"] = ESP.getFreeHeap();
   rq["mimik"] = true;             // Bosken, konusmayi kesmeden kisa jest
-  rq["surum"] = "2.3";             // uygulamanin Ayarlar ekraninda gorunur: yeni yazilim yuklendi mi
+  rq["surum"] = YAZILIM_SURUMU;             // uygulamanin Ayarlar ekraninda gorunur: yeni yazilim yuklendi mi
   String payload;
   serializeJson(rq, payload);
 
@@ -4022,11 +4032,11 @@ static void printStatus(uint32_t now) {
                          ? "CEVRIMICI" : "CEVRIMDISI";
   char rBuf[48];
   formatFiredRules(gFiredMask, rBuf, sizeof(rBuf));
-  Serial.printf("[Durum] %s | M=%.1f E=%.1f S=%.0f H=%.2f I=%.0f | Kurallar: %s | T=%.1f C | Mod=%s%s\r\n",
+  Serial.printf("[Durum] %s | M=%.2f E=%.2f S=%.0f H=%.5f I=%.3f | Kurallar: %s | T=%.1f C | Mod=%s%s\r\n",
                 stateName(gState), gLastM, gLastE, gLastS, gLastH, gLastI, rBuf, currentTempC(), mode,
                 gForceOffline ? " (zorunlu)" : "");
-  Serial.printf("[Durum] surum=2.3 WiFi=%s IP=%s RSSI=%d | Kopru=%s openai=%s | ses=%d uyku=%d sn mik_shift=%d hmm=%s yazi=%s alkis=%s canli=%s | Uptime=%lu sn\r\n",
-                (WiFi.status() == WL_CONNECTED) ? "OK" : "YOK",
+  Serial.printf("[Durum] surum=%s WiFi=%s IP=%s RSSI=%d | Kopru=%s openai=%s | ses=%d uyku=%d sn mik_shift=%d hmm=%s yazi=%s alkis=%s canli=%s | Uptime=%lu sn\r\n",
+                YAZILIM_SURUMU, (WiFi.status() == WL_CONNECTED) ? "OK" : "YOK",
                 (WiFi.status() == WL_CONNECTED) ? WiFi.localIP().toString().c_str() : "-",
                 (WiFi.status() == WL_CONNECTED) ? WiFi.RSSI() : 0,
                 gBridgeOk ? "OK" : "YOK", gBridgeOpenai ? "var" : "yok", gSes, gUykuSn, gMicShift,
@@ -4114,6 +4124,8 @@ static void uiTask(void *pv) {
   uint32_t lastBucketSwitchMs = millis();
   float curBucketMax = 0.0f;
   bool shakeArmed = true;
+  float oyunTepe = 0.0f;
+  uint32_t oyunSonHareketMs = 0;
 
   bool lastTouchRaw = false, stableTouch = false;
   uint32_t touchChgMs = 0;
@@ -4185,12 +4197,14 @@ static void uiTask(void *pv) {
     float m0 = 50.0f, e0 = 50.0f;
     uint16_t mask0 = 0;
     evalFuzzy(0.0f, 0.0f, 0.0f, &m0, &e0, &mask0);
+    portENTER_CRITICAL(&gOlcumMux);
     gLastS = 0.0f;
     gLastH = 0.0f;
     gLastI = 0.0f;
     gLastM = m0;
     gLastE = e0;
     gFiredMask = mask0;
+    portEXIT_CRITICAL(&gOlcumMux);
   }
   struct ModOlcum {
     float m, e, s, h, i;
@@ -4225,6 +4239,7 @@ static void uiTask(void *pv) {
       } else if (stableTouch && !gPttHeld && (gState == ST_IDLE || gState == ST_HAPPY || gState == ST_SLEEPY)) {
         bool uykudan = (gState == ST_SLEEPY);
         bool ozledim = uykudan && (uint32_t)(now - gUykuBasMs) >= OZLEDIM_MS;
+        gOyunDokun++;
         petTimes[petHead] = now;
         petHead = (petHead + 1) % 10;
         dokunusZaman[dokunusIdx] = now;
@@ -4409,6 +4424,15 @@ static void uiTask(void *pv) {
         float mag = sqrtf(ax * ax + ay * ay + az * az);
         float dyn = fabsf(mag - 1.0f);
         if (dyn > 2.0f) dyn = 2.0f;
+        // Oyun icin her hareketi 150 ms durgunluktan sonra bir kez say.
+        // Sert sarsintinin basini/sonunu hafif hareket sanma. H penceresi aynen kalir.
+        if (dyn >= 0.30f || (oyunTepe > 0.0f && dyn >= 0.20f)) {
+          oyunSonHareketMs = now;
+          if (dyn > oyunTepe) oyunTepe = dyn;
+        } else if (oyunTepe > 0.0f && (uint32_t)(now - oyunSonHareketMs) >= 150) {
+          if (oyunTepe <= 0.80f) gOyunHareket++;
+          oyunTepe = 0.0f;
+        }
         if (dyn > curBucketMax) curBucketMax = dyn;
         if (dyn < 0.45f) shakeArmed = true;
 
@@ -4730,7 +4754,7 @@ static void uiTask(void *pv) {
             evalFuzzy(tS, tH, tI, &mOut, &eOut, &maskOut);
             char rBuf[48];
             formatFiredRules(maskOut, rBuf, sizeof(rBuf));
-            Serial.printf("[Bulanik Test] S=%.1f H=%.2f I=%.0f -> M=%.1f E=%.1f | %s\r\n",
+            Serial.printf("[Bulanik Test] S=%.1f H=%.5f I=%.3f -> M=%.2f E=%.2f | %s\r\n",
                           tS, tH, tI, mOut, eOut, rBuf);
           } else {
             Serial.println("Kullanim: /bulanik S H I  (orn: /bulanik 3 0.6 25)");
@@ -5500,12 +5524,14 @@ static void uiTask(void *pv) {
       uint16_t maskOut = 0;
       evalFuzzy((float)sCount, hPeak, iSec, &mOut, &eOut, &maskOut);
 
+      portENTER_CRITICAL(&gOlcumMux);
       gLastS = (float)sCount;
       gLastH = hPeak;
       gLastI = iSec;
       gLastM = mOut;
       gLastE = eOut;
       gFiredMask = maskOut;
+      portEXIT_CRITICAL(&gOlcumMux);
 
       if (gState == ST_IDLE && !modOverlay && !remindOn && gOledOk) applyIdleMood(mOut, eOut);
       {
@@ -5778,7 +5804,7 @@ void setup() {
   uint32_t t0 = millis();
   while (!Serial && (millis() - t0) < 2000) delay(10);
   Serial.println();
-  Serial.println("Pitircik aciliyor (2.3)...");
+  Serial.printf("Pitircik aciliyor (%s)...\r\n", YAZILIM_SURUMU);
 #if SOC_USB_SERIAL_JTAG_SUPPORTED
   if (gUsbRxBootDrain > 0) Serial.printf("[Seri] acilis RX FIFO temizlendi (%lu bayt)\r\n", (unsigned long)gUsbRxBootDrain);
 #endif

@@ -1,5 +1,7 @@
 import { bulanikHesap, KURALLAR } from './motor';
 
+import type { Robot } from '../types/robot';
+
 export type Girdi = { s: number; h: number; i: number };
 export type Cikti = 'm' | 'e';
 
@@ -41,6 +43,17 @@ export function csv(veri: number[][]) {
     ...veri.map(s => s.map(v => +v.toFixed(5)).join(','))].join('\r\n');
 }
 
-export function oyunAdimi(hedef: 'dokun' | 'eg', once: Girdi, yeni: Girdi) {
+export function girdiYaz(k: keyof Girdi, v: number) {
+  return String(Number(v.toFixed(k === 'h' ? 5 : k === 'i' ? 3 : 0)));
+}
+
+export type OyunOlcumu = Girdi & Pick<Robot, 'oyun_dokun' | 'oyun_hareket' | 'uptime_sn'>;
+
+export function oyunAdimi(hedef: 'dokun' | 'eg', once: OyunOlcumu, yeni: OyunOlcumu) {
+  if (once.uptime_sn != null && yeni.uptime_sn != null && yeni.uptime_sn < once.uptime_sn) return false;
+  const alan = hedef === 'dokun' ? 'oyun_dokun' : 'oyun_hareket';
+  const eski = once[alan], son = yeni[alan];
+  // Yeni sayaç ilk geldiğinde sadece başlangıç değerini al. Eski kartlar S/H ile oynar.
+  if (eski != null || son != null) return eski != null && son != null && son > eski;
   return hedef === 'dokun' ? yeni.s > once.s : once.h < .3 && yeni.h >= .3 && yeni.h < .9;
 }

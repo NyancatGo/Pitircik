@@ -31,7 +31,7 @@ export const ORNEK_DURUM: DurumCevabi = {
     heap: 186000,
     uptime_sn: 1400,
     ip: '192.168.137.42',
-    surum: '2.3',
+    surum: '2.4',
   },
   kopru: { surum: '1.0.0', openai: true, gunluk_istek: 7, gunluk_sinir: 300 },
   sohbet_surum: 3,
