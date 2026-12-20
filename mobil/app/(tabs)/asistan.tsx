@@ -9,6 +9,7 @@ import { AlarmKarti } from '@/src/components/AlarmKarti';
 import KalanSure from '@/src/components/KalanSure';
 import { Isaret, Kart, SayfaBasligi, Tus } from '@/src/components/Ortak';
 import { KlavyeKacin } from '@/src/components/KlavyeKacin';
+import { sayiKlavyesi } from '@/src/components/KlavyeBitti';
 import { useTema } from '@/src/tema/useTema';
 import type { Tema } from '@/src/tema/renkler';
 
@@ -265,6 +266,7 @@ function Girdi({ ad, deger, onChange, tema, metin = false }: {
         value={deger}
         onChangeText={onChange}
         keyboardType={metin ? 'default' : 'number-pad'}
+        {...(metin ? {} : sayiKlavyesi)}
         maxLength={metin ? 170 : 3}
         style={[styles.girdi, { color: tema.metin, borderColor: tema.kenar, backgroundColor: tema.zemin }]}
         accessibilityLabel={ad}

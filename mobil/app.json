@@ -9,10 +9,13 @@
     "userInterfaceStyle": "automatic",
     "ios": {
       "supportsTablet": true,
+      "bundleIdentifier": "com.pitircik.mobil",
+      "buildNumber": "7",
       "infoPlist": {
         "NSAppTransportSecurity": {
           "NSAllowsLocalNetworking": true
         },
+        "NSLocalNetworkUsageDescription": "Pıtırcık, aynı Wi-Fi ağındaki robota ve bilgisayardaki köprüye bağlanmak için yerel ağı kullanır.",
         "NSCameraUsageDescription": "Pıtırcık eşleştirme QR kodunu okutmak için kamera gerekir."
       },
       "config": {
