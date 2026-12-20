@@ -1,6 +1,7 @@
 """Tek robot için isteğe bağlı yerel profil ve ikinci çıkarım katmanı."""
 import json
 import os
+import secrets
 import tempfile
 import threading
 from pathlib import Path
@@ -12,6 +13,11 @@ _son = None
 _son_yuz = None
 _baslangic = None
 _onceki = None
+_son_ifade = None
+
+
+class ProfilDegisti(Exception):
+    """Başka bir kayıt işlemi formun dayandığı sürümü değiştirdi."""
 
 
 def _yol():
@@ -28,6 +34,12 @@ def oku():
                 or any(type(veri.get(k)) is not int or not 0 <= veri[k] <= 100 for k in ("sevgi", "guven", "sosyal"))
                 or any(not isinstance(veri.get(k), str) for k in ("ad", "favori"))):
             raise ValueError("Profil okunamadı")
+        if "revizyon" not in veri:
+            # Eski dosyaya bir kez kimlik ver. Sensör puanları form sürümünü değiştirmez.
+            veri["revizyon"] = secrets.token_hex(16)
+            _yaz(veri)
+        if not isinstance(veri["revizyon"], str) or not veri["revizyon"]:
+            raise ValueError("Profil sürümü geçersiz")
         return veri
 
 
@@ -43,7 +55,7 @@ def _yaz(veri):
             Path(f.name).unlink(missing_ok=True)
 
 
-def ayarla(veri):
+def ayarla(veri, *, surumu_denetle=False):
     global _onceki, _son_yuz, _son
     with _kilit:
         if veri is None:
@@ -52,15 +64,46 @@ def ayarla(veri):
             return None
         if any(type(veri.get(k)) is not bool for k in ("otonom", "uyku")):
             raise ValueError("Ayar eksik")
-        profil = oku() or dict(sevgi=20, guven=50, sosyal=10)
+        mevcut = oku()
+        if surumu_denetle and veri.get("revizyon") != (mevcut or {}).get("revizyon"):
+            raise ProfilDegisti
+        profil = mevcut or dict(sevgi=20, guven=50, sosyal=10)
         for k, limit in (("ad", 24), ("favori", 60)):
             if not isinstance(veri.get(k), str) or len(veri[k]) > limit:
                 raise ValueError("Profil bilgisi geçersiz")
             profil[k] = " ".join(veri[k].split())
-        profil.update(otonom=veri["otonom"], uyku=veri["uyku"])
+        profil.update(revizyon=secrets.token_hex(16), otonom=veri["otonom"], uyku=veri["uyku"])
         _yaz(profil)
         _onceki = _son_yuz = _son = None
         return profil
+
+
+def hatirla(metin):
+    """Sadece kayıtlı alanlardan yanıtla. Profilin tamamını modele yollama."""
+    if metin not in ("benim adim ne", "adim ne", "neyi severim", "beni taniyor musun",
+                     "beni hatirliyor musun", "aramiz nasil", "bana guveniyor musun"):
+        return None
+    try:
+        p = oku()
+    except (OSError, ValueError):
+        return None
+    if not p:
+        return None
+    ad = p["ad"]
+    hitap = f", {ad}" if ad else ""
+    if metin == "neyi severim":
+        return f'{p["favori"]} sevdiğini hatırlıyorum.' if p["favori"] else None
+    if metin == "aramiz nasil":
+        if p["guven"] < 35:
+            return f"Biraz daha nazik oynayalım{hitap}."
+        if p["sevgi"] >= 60:
+            return f"Birlikte vakit geçirmek çok hoşuma gidiyor{hitap}!"
+        if p["sosyal"] >= 40:
+            return f"Sohbet etmeyi seviyoruz{hitap}. Bugün ne konuşalım?"
+        return f"Seni tanımaya devam ediyorum{hitap}. Birlikte oyun oynayalım mı?"
+    if metin == "bana guveniyor musun":
+        return ("Yanında rahatım" if p["guven"] >= 60 else "Beni yavaşça seversen rahatlarım") + hitap + "."
+    return f"Seni hatırlıyorum{hitap}!" if ad else None
 
 
 def cikar(d, p):
@@ -89,7 +132,7 @@ def cikar(d, p):
 
 
 def nabiz(d, oturum, an, bos):
-    global _onceki, _baslangic, _son_yuz, _son
+    global _onceki, _baslangic, _son_yuz, _son, _son_ifade
     with _kilit:
         p = oku()
         if not p or any(d.get(k) is None for k in ("s", "h", "i")):
@@ -97,6 +140,7 @@ def nabiz(d, oturum, an, bos):
         if _baslangic != oturum or _son is None or not 0 <= an - _son < 15:
             _onceki = None
             _son_yuz = an
+            _son_ifade = None
         _baslangic, _son = oturum, an
         eski, _onceki = _onceki, d
         if eski:
@@ -104,15 +148,19 @@ def nabiz(d, oturum, an, bos):
             sert = eski["h"] < 1.1 <= d["h"]
             sohbet = eski["durum"] != "TALKING" and d["durum"] == "TALKING"
             if sev or sert or sohbet:
+                _son_ifade = None
+                once = (p["sevgi"], p["guven"], p["sosyal"])
                 p["sevgi"] = min(100, p["sevgi"] + 2 * sev)
                 p["guven"] = max(0, min(100, p["guven"] + sev - 3 * sert))
                 p["sosyal"] = min(100, p["sosyal"] + 2 * sohbet)
-                _yaz(p)
+                if once != (p["sevgi"], p["guven"], p["sosyal"]):
+                    _yaz(p)
         sonuc = cikar(d, p)
         d["karakter"] = dict(sonuc, sevgi=p["sevgi"], guven=p["guven"], sosyal=p["sosyal"])
         yuz = sonuc["yuz"]
         if (not bos or not oturum or not eski or not yuz or d["durum"] != "IDLE"
                 or eski["durum"] != "IDLE" or d.get("sayaclar") or d.get("cevrimdisi")
+                or d.get("canli") is False or d.get("sayaclar_ham") or _son_ifade == yuz
                 or an - _son_yuz < 90):
             return None
         if yuz == "sleepy":
@@ -120,5 +168,7 @@ def nabiz(d, oturum, an, bos):
                 return None
         elif not p["otonom"] or d.get("gece_kisik") or d["i"] >= 45:
             return None
-        _son_yuz = an
+        _son_yuz, _son_ifade = an, yuz
+        if d.get("mimik"):
+            return "/mimik " + yuz
         return "/yuz " + yuz
