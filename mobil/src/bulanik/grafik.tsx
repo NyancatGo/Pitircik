@@ -74,6 +74,7 @@ export function UyelikGrafigi({ kumeler, ust, deger, tema }: GrafikProps) {
 }
 
 function zaman(sn: number) {
+  if (sn >= 3600) return Math.floor(sn / 3600) + " sa önce";
   return sn >= 60 ? Math.floor(sn / 60) + ' dk önce' : sn + ' sn önce';
 }
 

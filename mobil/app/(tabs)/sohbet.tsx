@@ -176,6 +176,13 @@ export default function SohbetEkrani() {
   async function gonder() {
     const soru = metin.trim();
     if (!soru || engelli || gonderKilit.current) return;
+    if (Array.from(soru).reduce((n, harf) => {
+      const kod = harf.codePointAt(0) ?? 0;
+      return n + (kod < 128 ? 1 : kod < 2048 ? 2 : kod < 65536 ? 3 : 4);
+    }, 0) > 250) {
+      setHata('Soru 250 baytı aşıyor. Lütfen biraz kısalt.');
+      return;
+    }
     gonderKilit.current = true;
     setGonderiliyor(true);
     setHata(null);

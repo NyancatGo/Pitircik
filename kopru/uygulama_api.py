@@ -34,6 +34,7 @@ import ayarlar
 import asistan_araclari as A
 import alarmlar
 import robot_kimlik
+import karakter
 
 bp = Blueprint("uygulama", __name__)
 
@@ -51,7 +52,7 @@ ROBOT_ISTEK_TAVAN_SN = 30.0      # firmware'in HTTP bekleme süresini az bir pay
 UYGULAMA_AKTIF_SN = 8.0         # telefon bu sürede köprüye geldiyse robot sık nabız atar (yoksa seyrek)
 SORU_MAX = 200
 SOYLE_MAX = 200                 # seri satır 255 bayt tavanına sığmalı
-GECMIS_SAAT = 1                 # ruh hâli grafiği: son 1 saat, dakikada bir örnek
+GECMIS_SAAT = 24                # ruh hâli grafiği: son 24 saat, dakikada bir örnek
 
 _DURUMLAR = ("IDLE", "LISTENING", "THINKING", "TALKING", "HAPPY", "SAD", "SURPRISED", "DIZZY", "SLEEPY")
 _YUZLER = ("happy", "sad", "surprised", "dizzy", "listening", "thinking", "sleepy", "idle")
@@ -429,6 +430,13 @@ def robot_nabiz():
         # bas-konuş kaydına daha az takılır, etkin nokta daha az yorulur.
         uygulama_aktif = ((_uygulama_son is not None and simdi - _uygulama_son < UYGULAMA_AKTIF_SN)
                           or bool(_teslimler) or bool(_komutlar) or bool(_eylemler))
+        try:
+            bos = not (ham.get("alarm_kurulu") or teslim or komutlar or eylemler or _aktif_robot_istekleri_kilitli(simdi))
+            yuz = karakter.nabiz(d, baslangic, simdi, bos)
+            if yuz:
+                komutlar.append(yuz)
+        except (OSError, ValueError):
+            pass  # Profil arızası temel nabız ve teslimi engellemez.
     cevap = {"komutlar": komutlar, "eylemler": eylemler, "uygulama_aktif": uygulama_aktif}
     if teslim:
         cevap["teslim"] = teslim
@@ -464,6 +472,23 @@ def uygulama_teslim(kimlik):
 # --------------------------------------------------------------------------
 # Durum ve sohbet
 # --------------------------------------------------------------------------
+@bp.route("/uygulama/karakter", methods=["GET", "POST", "DELETE"])
+def uygulama_karakter():
+    try:
+        if request.method == "GET":
+            return jsonify(profil=karakter.oku())
+        veri = None if request.method == "DELETE" else _istek_nesnesi()
+        with _kilit:
+            profil = karakter.ayarla(veri)
+            if _son_durum:
+                _son_durum.pop("karakter", None)
+        return jsonify(profil=profil)
+    except ValueError:
+        return _hata("Profil geçersiz", 400)
+    except OSError:
+        return _hata("Profil dosyasına erişilemedi", 503)
+
+
 @bp.route("/uygulama/durum", methods=["GET"])
 def uygulama_durum():
     with _kilit:
@@ -554,11 +579,13 @@ def uygulama_sor():
     metin = metin_temizle(_istek_nesnesi().get("metin"), SORU_MAX)
     if not metin:
         return _hata("metin bos")
+    if len(metin.encode("utf-8")) > 250:
+        return _hata("Soru 250 baytı geçemez.")
     hata = _mesgul_kontrol()
     if hata:
         return hata
     # Seri satır, sonlandırıcı hariç 255 bayt; Türkçe harf ortasında kesme.
-    satir = ("/sor " + metin).encode("utf-8")[:255].decode("utf-8", errors="ignore")
+    satir = "/sor " + metin
     return _kuyruga_al("komut", satir)
 
 
@@ -729,7 +756,8 @@ def uygulama_alarm_iptal(kimlik):
 @bp.route("/uygulama/yapilacaklar", methods=["GET"])
 def yapilacaklar_liste():
     with A._yapilacak_kilit:
-        return jsonify(A._liste_sonuc(A._yapilacak_oku()))
+        maddeler = A._yapilacak_oku()
+        return jsonify(maddeler=[dict(m, no=i) for i, m in enumerate(maddeler, 1)], sayi=len(maddeler))
 
 
 @bp.route("/uygulama/yapilacaklar", methods=["POST"])
@@ -745,6 +773,9 @@ def yapilacaklar_ekle():
 
 @bp.route("/uygulama/yapilacaklar", methods=["DELETE"])
 def yapilacaklar_sil():
+    if "id" in request.args:
+        kalan = A.kimlikle_tamamla(request.args["id"])
+        return jsonify(ok=True, kalan=kalan) if kalan is not None else _hata("Madde bulunamadı", 404)
     try:
         no = int(request.args.get("no", ""))
     except ValueError:
@@ -797,7 +828,7 @@ def uygulama_istatistik():
     with _kilit:
         simdi = _simdi()
         gecmis = [{"sn": round(simdi - an), "m": m, "e": e, "durum": durum}
-                  for an, m, e, durum in _gecmis]
+                  for an, m, e, durum in _gecmis if simdi - an <= GECMIS_SAAT * 3600]
     return jsonify({
         "bugun_soru": tur_sayisi,
         "gunluk_sinir": _kopru.gunluk_sinir() if _kopru else ayarlar.GUNLUK_SINIR,

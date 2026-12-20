@@ -33,6 +33,7 @@ from scipy.signal import butter, resample_poly, sosfilt, sosfiltfilt
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import ayarlar  # noqa: E402
+import karakter
 import asistan_araclari  # noqa: E402
 import robot_kimlik  # noqa: E402
 import uygulama_api  # noqa: E402
@@ -1423,6 +1424,16 @@ def _dogrudan_sonuc(cevap, duygu="notr", eylemler=None, jest=None):
 
 def _dogrudan_arac(soru, baglam):
     metin = _komut_metni(soru)
+    if metin in ("benim adim ne", "adim ne", "neyi severim", "beni taniyor musun"):
+        try:
+            profil = karakter.oku()
+        except (OSError, ValueError):
+            profil = None
+        if profil:
+            if metin == "neyi severim" and profil["favori"]:
+                return _dogrudan_sonuc(f'{profil["favori"]} sevdiğini hatırlıyorum.', "mutlu")
+            if metin != "neyi severim" and profil["ad"]:
+                return _dogrudan_sonuc(f'Seni hatırlıyorum, {profil["ad"]}!', "mutlu")
     if metin in _SAAT_ISTEKLERI:
         return _dogrudan_sonuc(f"Saat {datetime.now():%H:%M}.")
     etiket = ""
@@ -1717,17 +1728,28 @@ def sayac_kontrol_ve_artir() -> bool:
             with open(yol, "r", encoding="utf-8") as f:
                 d = json.load(f)
             if d.get("tarih") == bugun:
-                sayi = int(d.get("sayi", 0))
-        except (OSError, ValueError):
+                sayi = max(0, int(d.get("sayi", 0)))
+        except FileNotFoundError:
             pass
+        except (AttributeError, OSError, ValueError, TypeError, OverflowError):
+            log("[Kota] Günlük sayaç okunamadı, istek durduruldu.")
+            return False
         if sayi >= gunluk_sinir():
             return False
         try:
             os.makedirs(os.path.dirname(str(yol)), exist_ok=True)
-            with open(yol, "w", encoding="utf-8") as f:
+            with tempfile.NamedTemporaryFile("w", dir=os.path.dirname(str(yol)), delete=False, encoding="utf-8") as f:
+                gecici = f.name
                 json.dump({"tarih": bugun, "sayi": sayi + 1}, f)
+            os.replace(gecici, yol)
         except OSError:
-            pass
+            if "gecici" in locals():
+                try:
+                    os.unlink(gecici)
+                except OSError:
+                    pass
+            log("[Kota] Günlük sayaç yazılamadı, istek durduruldu.")
+            return False
         return True
 
 

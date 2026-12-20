@@ -200,6 +200,8 @@ export default function AnaEkran() {
           ['/kumanda', 'Kumanda', 'Yüz, ses, oyun'],
           ['/sunum', 'Sunum', 'Ders akışı'],
           ['/teknik', 'Durum', 'Sinyal ve süre'],
+          ['/deney', 'Deney', '3B yüzey ve CSV'],
+          ['/karakter', 'Karakter', 'Hafıza ve oyun'],
         ] as const).map(([yol, ad, alt]) => (
           <Pressable key={yol} accessibilityRole="button" accessibilityLabel={ad} onPress={() => router.push(yol)}
             style={({ pressed }) => [styles.yolTusu, { backgroundColor: tema.yuzey, borderColor: tema.kenar, opacity: pressed ? 0.75 : 1 }]}>

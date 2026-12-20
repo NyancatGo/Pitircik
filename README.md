@@ -20,6 +20,16 @@ Bartın Üniversitesi · **BTS421 Robotik Programlama** final projesi · **MAT40
 
 ---
 
+> [!IMPORTANT]
+> **İndirilebilir APK 1.3.0** ile Beyin, Simülasyon ve Sunum ekranlarını deneyebilirsin. **Deney ve Karakter** bu dalın kaynak kodunda yer alıyor. Yeni ekranlar için [mobil uygulamayı kaynaktan çalıştır](mobil/README.md). Canlı kullanımda köprüyü de aynı daldan başlat. Robot 2.3 ile uyumlu, yeni sensör veya kart güncellemesi gerekmiyor.
+
+| Ne yapmak istiyorsun? | Nereden başlamalı? |
+|---|---|
+| Robot olmadan denemek | Örnek modu dene → Beyin → Simülasyon |
+| İki karar yöntemini karşılaştırmak | [Deney masası ve ölçüm sonuçları](#deney-masası) |
+| Pıtırcık'ın tepkilerini kişiselleştirmek | [Karakter ve hafıza](#karakter-ve-hafıza) |
+| Kartı ve telefonu bağlamak | [Kurulum ve çalıştırma](#kurulum-ve-çalıştırma) |
+
 ## İçindekiler
 
 - [Neler yapabiliyor?](#neler-yapabiliyor)
@@ -369,6 +379,41 @@ Tam liste (mikrofon kazancı, sıcaklık kalibrasyonu, gece modu, hareket ve di�
 
 ---
 
+## Deney masası
+
+**Bir sensör değeri eşiği geçtiğinde robotun ruh hâli ne kadar değişiyor?** Deney ekranında klasik eşik modeliyle 12 kurallı bulanık modeli aynı girdilerle çalıştırabilirsin.
+
+1. **Örnek modu dene → Deney** yolunu aç. Sevilme **4**, sallanma **0,20 g**, ilgisizlik **20 sn** olsun.
+2. Klasik mutluluk **50**, bulanık mutluluk **73,35** çıkar. R2 ve R3 birlikte çalışır. Kural yüzdeleri, her kuralın ne kadar etkin olduğunu gösterir.
+3. Sevilmeyi **8** yap. Mutluluk **84,44**, enerji **78,20** olur. 3B yüzeyde sallanma sabitken sevilme ve ilgisizlik değişir. Yükseklik seçtiğin çıkış puanıdır.
+
+### 300 sentetik ölçümde ne gördük?
+
+Her giriş için 100 adımda bir tarama yaptık. Diğer iki girişi sabit tuttuk. Tabloda her çıktı için aynı taramadaki iki ardışık ölçüm arasında gördüğümüz **en büyük değişim** yer alıyor.
+
+| Çıkış | Klasik eşik modeli | Bulanık model |
+|---|---:|---:|
+| Mutluluk | 35 puan | 3,41 puan |
+| Enerji | 70 puan | 3,41 puan |
+
+Bu taramalarda bulanık model daha küçük adımlarla değişti. Sonuçlar seçilen eşiklere ve adım büyüklüğüne bağlı. Gerçek sensörlerle karşılaştırmak için **Yeni kayıt başlat** düğmesine dokun. En fazla 300 nabız kaydedilir. Ekrandan çıkmadan önce CSV’yi paylaş.
+
+[Deney yöntemi ve CSV alanları](belgeler/DENEY_VE_KARAKTER.md) · [Klasik model](mobil/src/bulanik/deney.ts) · [Bulanık model](mobil/src/bulanik/motor.ts)
+
+## Karakter ve hafıza
+
+Kartın 12 kuralı mutluluk ve enerjiyi hesaplar. [Köprüdeki ikinci katman](kopru/karakter.py) bu iki sonucu dokunma, hareket ve profil puanlarıyla birleştirerek merak, stres, yakınlık, etkileşim isteği ve uyku eğilimini hesaplar.
+
+- **Karakter → Profili oluştur** ile bir takma ad ve sevdiğin bir şey gir. Sesli sohbet açıkken “Adım ne?” veya “Neyi severim?” diye sor.
+- **Otomatik yüz tepkileri ve erken uyku yüzü** başlangıçta kapalıdır. Açıp kaydettiğinde robot boşken en sık 90 saniyede bir tepki verir. Telefon yeni mimikleri gösterir, OLED mevcut ifadeleri kullanır.
+- **Ritmi yakala** oyununda dokunma ve hafif hareketle beş adımı tamamla. Örnek modda aynı oyunu ekrandaki düğmelerle deneyebilirsin.
+- **Deney → Son 24 saat** köprü açıldığından beri veri bulunan saatlerin ortalamasını gösterir. Köprü yeniden başlatılınca bu grafik sıfırlanır.
+
+> [!NOTE]
+> Profil aynı köprüye bağlı herkes için ortaktır. Ad, tercih, sevgi, güven ve sosyallik puanları bilgisayarda `kayitlar/karakter.json` dosyasında tutulur. **Profili sil** seçeneği otomatik tepkileri kapatır ve profil dosyasını kaldırır. Sesli yanıtlar mevcut ses hizmetlerine ve sohbet günlüğüne girebilir. Önceki sohbet kayıtları ayrı tutulur.
+
+---
+
 ## Klasör yapısı
 
 ```
@@ -397,10 +442,15 @@ Pitircik/
 
 ## Doğrulama ve testler
 
+Bu dalda **722 çevrimdışı kontrol geçti**. Web ve Android Hermes paketleri üretildi. Yeni ekranları içeren kurulabilir APK henüz hazırlanmadı. 990 örneklik eFLL karşılaştırması ve 1.3.0 APK doğrulaması önceki sürümün sonuçlarıdır.
+
 | Kontrol | Sonuç |
 |---|---|
-| Köprü · çevrimdışı | 560 kontrol ve 9 ek test geçti |
-| Mobil · Jest | 45 test geçti, canlı API testi atlandı |
+| Köprü · çevrimdışı | 561 kontrol, 9 protokol ve 7 regresyon testi geçti |
+| Asistan araçları | 57 kontrol geçti |
+| Dayanıklılık aracı · sahte sunucu | 28 kontrol geçti |
+| Alkış algılama · sentetik ses | 11 kontrol geçti |
+| Mobil · Jest | 49 test geçti, canlı API testi atlandı |
 | Mobil · TypeScript ve ESLint | Temiz |
 | Telefondaki motor ile eFLL karşılaştırması | 990 örnekte aynı etkin kurallar, en büyük fark 0,0001 puanın altında |
 | Android 1.3.0 | ARM64 APK derlendi; imza, hizalama ve paket içeriği doğrulandı |
@@ -413,6 +463,9 @@ Fiziksel telefonla kurulum, robotla uçtan uca prova, T8 sesli soru testi ve T15
 ```powershell
 .\.venv\Scripts\python.exe kopru\test_kopru.py --offline
 .\.venv\Scripts\python.exe kopru\test_yeni_surum.py
+.\.venv\Scripts\python.exe kopru\test_karakter.py
+.\.venv\Scripts\python.exe kopru\test_zeka.py
+.\.venv\Scripts\python.exe araclar\test_dayaniklilik.py
 Set-Location mobil
 npm ci
 npm run typecheck
@@ -459,6 +512,8 @@ Daha fazlası: [takım kılavuzu § 8](belgeler/README_TAKIM.md#8-sık-sorunlar)
 
 | Belge | İçerik |
 |---|---|
+| [Deney ve Karakter](belgeler/DENEY_VE_KARAKTER.md) | Deney adımları, sensör kayıtları, profil ve geri dönüş |
+| [Proje incelemesi](belgeler/PROJE_ANALIZI_2026-12-19.md) | Geliştirme öncesi bulgular ve test kapsamı |
 | [Takım kılavuzu](belgeler/README_TAKIM.md) | Kurulum, tüm seri komutlar, kullanım, sık sorunlar, demo günü listesi |
 | [Demo senaryosu](belgeler/DEMO_SENARYOSU.md) | 7–8 dakikalık sunum akışı ve konuşmacı cümleleri |
 | [Mobil uygulama](mobil/README.md) | Expo ile geliştirme, APK derleme, yerel kontroller |

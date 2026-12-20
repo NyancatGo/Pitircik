@@ -1,0 +1,124 @@
+"""Tek robot için isteğe bağlı yerel profil ve ikinci çıkarım katmanı."""
+import json
+import os
+import tempfile
+import threading
+from pathlib import Path
+
+import ayarlar
+
+_kilit = threading.RLock()
+_son = None
+_son_yuz = None
+_baslangic = None
+_onceki = None
+
+
+def _yol():
+    return Path(ayarlar.KAYIT_KLASORU) / "karakter.json"
+
+
+def oku():
+    with _kilit:
+        try:
+            veri = json.loads(_yol().read_text(encoding="utf-8"))
+        except FileNotFoundError:
+            return None
+        if (not isinstance(veri, dict) or any(type(veri.get(k)) is not bool for k in ("otonom", "uyku"))
+                or any(type(veri.get(k)) is not int or not 0 <= veri[k] <= 100 for k in ("sevgi", "guven", "sosyal"))
+                or any(not isinstance(veri.get(k), str) for k in ("ad", "favori"))):
+            raise ValueError("Profil okunamadı")
+        return veri
+
+
+def _yaz(veri):
+    yol = _yol()
+    yol.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile("w", encoding="utf-8", dir=yol.parent, delete=False) as f:
+        try:
+            json.dump(veri, f, ensure_ascii=False)
+            f.close()
+            os.replace(f.name, yol)
+        finally:
+            Path(f.name).unlink(missing_ok=True)
+
+
+def ayarla(veri):
+    global _onceki, _son_yuz, _son
+    with _kilit:
+        if veri is None:
+            _yol().unlink(missing_ok=True)
+            _onceki = _son_yuz = _son = None
+            return None
+        if any(type(veri.get(k)) is not bool for k in ("otonom", "uyku")):
+            raise ValueError("Ayar eksik")
+        profil = oku() or dict(sevgi=20, guven=50, sosyal=10)
+        for k, limit in (("ad", 24), ("favori", 60)):
+            if not isinstance(veri.get(k), str) or len(veri[k]) > limit:
+                raise ValueError("Profil bilgisi geçersiz")
+            profil[k] = " ".join(veri[k].split())
+        profil.update(otonom=veri["otonom"], uyku=veri["uyku"])
+        _yaz(profil)
+        _onceki = _son_yuz = _son = None
+        return profil
+
+
+def cikar(d, p):
+    """Min/max üyelikler. M ve E, kartın değiştirilmemiş birinci katmanından gelir."""
+    m, e = d["m"], d["e"]
+    ilgi = min(100, d["s"] * 15)
+    uzun = min(100, d["i"] * 100 / 60)
+    sert = min(100, max(0, (d["h"] - .5) * 125))
+    stres = max(sert, min(100 - m, 100 - p["guven"]))
+    merak = min(e, 100 - stres, max(uzun, ilgi))
+    yakinlik = max(min(p["sevgi"], p["guven"]), min(m, ilgi))
+    istek = min(e, 100 - stres, max(yakinlik, p["sosyal"]))
+    uyku = min(uzun, max(100 - e, 90 if d.get("gece_kisik") else 0))
+    if stres >= 65:
+        ifade, yuz = "Tedirgin", "sad"
+    elif uyku >= 65:
+        ifade, yuz = "Uykulu", "sleepy"
+    elif istek >= 65:
+        ifade, yuz = "Sevecen", "happy"
+    elif merak >= 55:
+        ifade, yuz = "Meraklı", "surprised"
+    else:
+        ifade, yuz = "Sakin", None
+    return dict(stres=round(stres), merak=round(merak), bag=round(yakinlik),
+                istek=round(istek), uyku=round(uyku), ifade=ifade, yuz=yuz)
+
+
+def nabiz(d, oturum, an, bos):
+    global _onceki, _baslangic, _son_yuz, _son
+    with _kilit:
+        p = oku()
+        if not p or any(d.get(k) is None for k in ("s", "h", "i")):
+            return None
+        if _baslangic != oturum or _son is None or not 0 <= an - _son < 15:
+            _onceki = None
+            _son_yuz = an
+        _baslangic, _son = oturum, an
+        eski, _onceki = _onceki, d
+        if eski:
+            sev = d["s"] > eski["s"] and d["h"] < .5
+            sert = eski["h"] < 1.1 <= d["h"]
+            sohbet = eski["durum"] != "TALKING" and d["durum"] == "TALKING"
+            if sev or sert or sohbet:
+                p["sevgi"] = min(100, p["sevgi"] + 2 * sev)
+                p["guven"] = max(0, min(100, p["guven"] + sev - 3 * sert))
+                p["sosyal"] = min(100, p["sosyal"] + 2 * sohbet)
+                _yaz(p)
+        sonuc = cikar(d, p)
+        d["karakter"] = dict(sonuc, sevgi=p["sevgi"], guven=p["guven"], sosyal=p["sosyal"])
+        yuz = sonuc["yuz"]
+        if (not bos or not oturum or not eski or not yuz or d["durum"] != "IDLE"
+                or eski["durum"] != "IDLE" or d.get("sayaclar") or d.get("cevrimdisi")
+                or an - _son_yuz < 90):
+            return None
+        if yuz == "sleepy":
+            if not p["uyku"] or d["i"] < 40:
+                return None
+        elif not p["otonom"] or d.get("gece_kisik") or d["i"] >= 45:
+            return None
+        _son_yuz = an
+        return "/yuz " + yuz

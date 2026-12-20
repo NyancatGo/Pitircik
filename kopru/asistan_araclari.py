@@ -664,9 +664,16 @@ def _yapilacak_oku():
     if not isinstance(ham, list):
         return []
     temiz = []
+    eski = False
     for madde in ham:
         if isinstance(madde, dict) and str(madde.get("metin") or "").strip():
-            temiz.append({"metin": str(madde["metin"]), "tarih": str(madde.get("tarih") or "")})
+            kimlik = madde.get("id")
+            if not isinstance(kimlik, str) or not re.fullmatch("[0-9a-f]{32}", kimlik) or any(x["id"] == kimlik for x in temiz):
+                kimlik = secrets.token_hex(16)
+                eski = True
+            temiz.append({"id": kimlik, "metin": str(madde["metin"]), "tarih": str(madde.get("tarih") or "")})
+    if eski and len(temiz) == len(ham):
+        _yapilacak_yaz(temiz)
     return temiz
 
 
@@ -755,7 +762,7 @@ def _yapilacak_ekle(arg, _baglam):
         maddeler = _yapilacak_oku()
         if len(maddeler) >= int(ayarlar.YAPILACAK_MAX):
             return _hata(f"Liste dolu (en fazla {int(ayarlar.YAPILACAK_MAX)}).")
-        maddeler.append({"metin": madde, "tarih": datetime.now().strftime("%Y-%m-%d")})
+        maddeler.append({"id": secrets.token_hex(16), "metin": madde, "tarih": datetime.now().strftime("%Y-%m-%d")})
         _yapilacak_yaz(maddeler)
         return {"tamam": True, "metin": madde, "sayi": len(maddeler)}, []
 
@@ -763,6 +770,17 @@ def _yapilacak_ekle(arg, _baglam):
 def _yapilacaklari_listele(_arg, _baglam):
     with _yapilacak_kilit:
         return _liste_sonuc(_yapilacak_oku()), []
+
+
+def kimlikle_tamamla(kimlik):
+    with _yapilacak_kilit:
+        maddeler = _yapilacak_oku()
+        for i, madde in enumerate(maddeler):
+            if madde["id"] == kimlik:
+                maddeler.pop(i)
+                _yapilacak_yaz(maddeler)
+                return len(maddeler)
+    return None
 
 
 def _yapilacak_tamamla(arg, _baglam):

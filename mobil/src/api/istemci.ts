@@ -5,6 +5,7 @@ import type {
   DurumCevabi,
   Istatistik,
   KomutVerisi,
+  Profil,
   SohbetCevabi,
   YapilacakMadde,
 } from '@/src/types/robot';
@@ -232,9 +233,15 @@ export class PitircikApi {
     });
   }
 
-  yapilacakSil(no: number, sinyal = this.oturumSinyali) {
-    return this.istek<{ ok: boolean; kalan: number }>(`/uygulama/yapilacaklar?no=${no}`, {
+  yapilacakSil(no: number, sinyal = this.oturumSinyali, id?: string) {
+    return this.istek<{ ok: boolean; kalan: number }>(`/uygulama/yapilacaklar?${id ? 'id=' + encodeURIComponent(id) : 'no=' + no}`, {
       method: 'DELETE', deneme: 0, sinyal,
+    });
+  }
+
+  profil(method: 'GET' | 'POST' | 'DELETE', govde?: Profil) {
+    return this.istek<{ profil: Profil | null }>('/uygulama/karakter', {
+      method, govde, deneme: 0, sinyal: this.oturumSinyali,
     });
   }
 
