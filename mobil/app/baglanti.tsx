@@ -6,11 +6,12 @@ import { useBaglanti } from '@/src/baglanti/BaglantiContext';
 import { adresiNormalizeEt } from '@/src/api/istasyon';
 import { hataYazisi } from '@/src/api/istemci';
 import { KlavyeKacin } from '@/src/components/KlavyeKacin';
-import { Kart, SayfaBasligi, Tus } from '@/src/components/Ortak';
+import { BaglantiKes, GeriTusu, Kart, SayfaBasligi, Tus } from '@/src/components/Ortak';
 import { useTema } from '@/src/tema/useTema';
 
 export default function BaglantiEkrani() {
   const { baglanti, ornekMod, eslestir, baglantiyiKes, ornekSec, yenile } = useBaglanti();
+  const [kaydedildi, kaydet] = useState(false);
   const [adres, setAdres] = useState(baglanti?.adres ?? '');
   const [anahtar, setAnahtar] = useState(baglanti?.anahtar ?? '');
   const [hata, setHata] = useState<string | null>(null);
@@ -19,10 +20,13 @@ export default function BaglantiEkrani() {
   const insets = useSafeAreaInsets();
 
   async function elleEslestir() {
+    if (calisiyor || !adres.trim() || !anahtar.trim()) return;
+    kaydet(false);
     setCalisiyor(true);
     setHata(null);
     try {
       await eslestir({ adres: adresiNormalizeEt(adres), anahtar: anahtar.trim() });
+      kaydet(true);
     } catch (e) {
       setHata(hataYazisi(e));
     } finally {
@@ -33,15 +37,13 @@ export default function BaglantiEkrani() {
   return (
     <KlavyeKacin>
       <ScrollView style={[styles.ekran, { backgroundColor: tema.zemin }]} contentContainerStyle={[styles.icerik, { paddingTop: insets.top + 16, paddingBottom: insets.bottom + 30 }]} keyboardShouldPersistTaps="handled">
-        <View style={styles.geriSatiri}>
-          <Tus ad="Geri" tema={tema} ikincil onPress={() => router.canGoBack() ? router.back() : router.replace('/')} />
-        </View>
-        <SayfaBasligi ad="Bağlantı" aciklama={baglanti ? 'Eşleştirme kayıtlı.' : 'Pıtırcık’ı laptop köprüsüyle eşleştir.'} tema={tema} />
+        <GeriTusu tema={tema} />
+        <SayfaBasligi ad="Bağlantı" aciklama={baglanti ? 'Eşleştirme kayıtlı.' : 'Pıtırcık’ı bilgisayardaki köprüyle eşleştir.'} tema={tema} />
 
         <Kart tema={tema}>
           <Text style={[styles.kartBaslik, { color: tema.metin }]}>QR ile eşleştir</Text>
-          <Text style={[styles.aciklama, { color: tema.ikincilMetin }]}>Laptoptaki eşleştirme sayfasındaki QR kodu telefonunla okut.</Text>
-          <Tus ad="QR kodu okut" simge="baglanti" tema={tema} onPress={() => router.push('/eslestir')} />
+          <Text style={[styles.aciklama, { color: tema.ikincilMetin }]}>Telefonunu bilgisayarla aynı ağa bağla. Köprü sayfasındaki QR kodu okut.</Text>
+          <Tus ad="QR kodu okut" simge="qr" disabled={calisiyor} tema={tema} onPress={() => router.push('/eslestir')} />
         </Kart>
 
         <Kart tema={tema}>
@@ -49,7 +51,8 @@ export default function BaglantiEkrani() {
           <Text style={[styles.etiket, { color: tema.ikincilMetin }]}>Köprü adresi</Text>
           <TextInput
             value={adres}
-            onChangeText={setAdres}
+            editable={!calisiyor}
+            onChangeText={v => { setAdres(v); kaydet(false); setHata(null); }}
             placeholder="192.168.137.1:5000"
             placeholderTextColor={tema.ikincilMetin}
             autoCapitalize="none"
@@ -61,24 +64,30 @@ export default function BaglantiEkrani() {
           <Text style={[styles.etiket, { color: tema.ikincilMetin }]}>Eşleştirme anahtarı</Text>
           <TextInput
             value={anahtar}
-            onChangeText={setAnahtar}
+            editable={!calisiyor}
+            onChangeText={v => { setAnahtar(v); kaydet(false); setHata(null); }}
             placeholder="Eşleştirme anahtarı"
             placeholderTextColor={tema.ikincilMetin}
             autoCapitalize="none"
             autoCorrect={false}
+            returnKeyType="go" onSubmitEditing={elleEslestir}
             secureTextEntry
             style={[styles.girdi, { color: tema.metin, borderColor: tema.kenar, backgroundColor: tema.zemin }]}
             accessibilityLabel="Eşleştirme anahtarı"
           />
-          {hata ? <Text style={[styles.hata, { color: tema.hata }]}>{hata}</Text> : null}
-          <Tus ad={calisiyor ? 'Deneniyor…' : 'Bağlantıyı dene ve kaydet'} tema={tema} onPress={elleEslestir} disabled={calisiyor} />
+          {kaydedildi ? <Text accessibilityLiveRegion="polite" style={{ color: tema.basari }}>Köprüye bağlanıldı. Eşleştirme kaydedildi.</Text> : null}
+          {hata ? <Text accessibilityLiveRegion="polite" style={[styles.hata, { color: tema.hata }]}>{hata}</Text> : null}
+          <Tus ad={calisiyor ? 'Deneniyor…' : 'Bağlantıyı dene ve kaydet'} tema={tema} onPress={elleEslestir} disabled={calisiyor || !adres.trim() || !anahtar.trim()} />
         </Kart>
 
         <View style={styles.ikiTus}>
-          <View style={styles.esnek}><Tus ad={ornekMod ? 'Örnek modu kapat' : 'Örnek mod'} tema={tema} ikincil onPress={() => { ornekSec(!ornekMod); router.replace('/'); }} /></View>
-          <View style={styles.esnek}><Tus ad="Yenile" tema={tema} ikincil onPress={yenile} /></View>
+          <View style={styles.esnek}><Tus ad={ornekMod ? 'Örnek modu kapat' : 'Örnek mod'} tema={tema} ikincil disabled={calisiyor} onPress={() => { ornekSec(!ornekMod); router.replace('/'); }} /></View>
+          {baglanti && !ornekMod ? <View style={styles.esnek}><Tus ad="Yenile" tema={tema} ikincil disabled={calisiyor} onPress={yenile} /></View> : null}
         </View>
-        {baglanti ? <Tus ad="Bağlantıyı kes" tema={tema} ikincil onPress={baglantiyiKes} /> : null}
+        {baglanti && !calisiyor ? <BaglantiKes tema={tema} onay={async () => {
+          await baglantiyiKes();
+          setAdres(''); setAnahtar(''); kaydet(false); setHata(null);
+        }} /> : null}
       </ScrollView>
     </KlavyeKacin>
   );
@@ -88,7 +97,6 @@ const styles = StyleSheet.create({
   esnek: { flex: 1 },
   ekran: { flex: 1 },
   icerik: { padding: 20, paddingTop: 60, paddingBottom: 40, gap: 16, maxWidth: 620, width: '100%', alignSelf: 'center' },
-  geriSatiri: { alignItems: 'flex-start' },
   aciklama: { fontSize: 15, lineHeight: 22 },
   kartBaslik: { fontSize: 18, fontWeight: '700' },
   etiket: { fontSize: 14, fontWeight: '600' },

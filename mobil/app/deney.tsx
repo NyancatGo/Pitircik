@@ -1,13 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Platform, ScrollView, Share, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { router } from 'expo-router';
 import Slider from '@react-native-community/slider';
 import { useBaglanti, useOlcum } from '@/src/baglanti/BaglantiContext';
 import { acikla, csv, deneySatiri, sicrama, type Cikti, type Girdi } from '@/src/bulanik/deney';
 import Yuzey from '@/src/bulanik/Yuzey';
 import { RuhGecmisi } from '@/src/bulanik/grafik';
-import { Kart, SayfaBasligi, Tus } from '@/src/components/Ortak';
+import { GeriTusu, Kart, SayfaBasligi, Tus } from '@/src/components/Ortak';
 import { useTema } from '@/src/tema/useTema';
 
 export default function Deney() {
@@ -19,6 +18,7 @@ export default function Deney() {
   const [c, sec] = useState<Cikti>('m');
   const [ters, cevir] = useState(false);
   const [veri, kaydet] = useState<number[][]>([]);
+  const [sifirla, onayla] = useState(false);
   const [kayitta, baslat] = useState(false);
   const kayit = useRef<number[][]>([]);
   const [canliVeri, ekle] = useState<number[][]>([]);
@@ -76,9 +76,9 @@ export default function Deney() {
     } catch { bildir('Paylaşım açılamadı.'); }
   }
 
-  return <ScrollView style={{ backgroundColor: t.zemin }} contentContainerStyle={{ padding: 18, gap: 16,
+  return <ScrollView style={{ backgroundColor: t.zemin }} contentContainerStyle={{ width: '100%', maxWidth: 660, alignSelf: 'center', padding: 18, gap: 16,
     paddingTop: inset.top + 10, paddingBottom: inset.bottom + 32 }}>
-    <Tus ad="‹ Ana ekran" onPress={() => router.back()} tema={t} ikincil />
+    <GeriTusu tema={t} />
     <SayfaBasligi tema={t} ad="Deney masası" aciklama="Aynı girdiler, iki karar yöntemi. Ayarlar yalnızca telefonda değişir." />
     <Kart tema={t} style={{ gap: 12 }}>
       <Text style={baslik}>{c === 'm' ? 'Mutluluk' : 'Enerji'} nasıl hesaplandı?</Text>
@@ -119,14 +119,18 @@ export default function Deney() {
     </Kart>
     {!ornekMod ? <Kart tema={t} style={{ gap: 12 }}>
       <Text style={baslik}>Robot deneyi · {canliVeri.length}/300</Text>
-      <Text style={not}>Her yeni nabızdan bir ölçüm. Bu ekrandan çıkınca kayıt silinir. Saat, telefonun alım zamanıdır.</Text>
-      <Tus tema={t} ad={kayitta && canliVeri.length < 300 ? 'Kaydı durdur' : 'Yeni kayıt başlat'}
+      <Text style={not}>Her yeni nabızdan bir ölçüm. Paylaşmak için kaydı durdur. Ekrandan çıkınca ölçümler silinir. Saat, telefonun alım zamanıdır.</Text>
+      {kayitta && !mevcut ? <Text style={{ color: t.uyari }}>Ölçüm bekleniyor. Bağlantı dönünce kayıt devam edecek.</Text> : null}
+      {sifirla ? <Text style={not}>Yeni kayıt mevcut ölçümleri siler. Önce CSV olarak paylaşabilirsin.</Text> : null}
+      <Tus tema={t} ad={kayitta ? 'Kaydı durdur' : sifirla ? 'Ölçümleri sil ve başlat' : 'Yeni kayıt başlat'}
         disabled={!kayitta && (!mevcut || robot?.nabiz_sira == null)}
         onPress={() => {
           if (kayitta && canliVeri.length < 300) { ekle(kayit.current.slice()); baslat(false); }
-          else { kayit.current = []; ekle([]); baslat(true); }
+          else if (canliVeri.length && !sifirla) onayla(true);
+          else { onayla(false); kayit.current = []; ekle([]); baslat(true); }
         }} />
-      <Tus tema={t} ikincil ad="Sensör CSV’sini paylaş" disabled={!canliVeri.length}
+      {sifirla ? <Tus tema={t} ikincil ad="Ölçümleri koru" onPress={() => onayla(false)} /> : null}
+      <Tus tema={t} ikincil ad="Sensör CSV’sini paylaş" disabled={!canliVeri.length || kayitta}
         onPress={() => void aktar(['nabiz,unix_ms,s,h,i,m,e,maske', ...canliVeri.map(v => v.join(','))].join('\r\n'), 'sensor')} />
     </Kart> : null}
     <Kart tema={t} style={{ gap: 12 }}>

@@ -1,12 +1,12 @@
 import { useEffect, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
 import Slider from '@react-native-community/slider';
-import { router } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useRobotKomut } from '@/src/bilesen/useRobotKomut';
+import { YUZ_W, YUZ_H } from '@/src/components/yuzModel';
 import RobotYuzu from '@/src/components/RobotYuzu';
-import { Kart, Tus } from '@/src/components/Ortak';
+import { GeriTusu, Kart, Tus } from '@/src/components/Ortak';
 import { useTema } from '@/src/tema/useTema';
 import type { RobotDurumu } from '@/src/types/robot';
 
@@ -33,6 +33,8 @@ const MELODI = [
 ] as const;
 
 export default function KumandaEkrani() {
+  const { width } = useWindowDimensions();
+  const scale = Math.min(1, (width - 72) / YUZ_W);
   const komut = useRobotKomut();
   const tema = useTema();
   const insets = useSafeAreaInsets();
@@ -56,14 +58,18 @@ export default function KumandaEkrani() {
   return (
     <View style={{ flex: 1, backgroundColor: tema.zemin }}>
       <ScrollView contentContainerStyle={[styles.icerik, { paddingTop: insets.top + 12, paddingBottom: insets.bottom + 28 }]} keyboardShouldPersistTaps="handled">
-        <Pressable accessibilityRole="button" onPress={() => router.back()}><Text style={[styles.geri, { color: tema.vurgu }]}>Geri</Text></Pressable>
+        <GeriTusu tema={tema} />
         <Text accessibilityRole="header" style={[styles.baslik, { color: tema.metin }]}>Kumanda</Text>
         <Text style={[styles.alt, { color: tema.ikincilMetin }]}>
           {komut.ornekMod ? 'Örnek mod · Komutlar telefonda kalır.' : komut.mesgul ? 'Pıtırcık meşgul. Konuşma bitince devam edebilirsin.'
             : komut.olcum.canli ? 'Robot bağlı' : komut.hata ?? 'Robot bağlantısı bekleniyor.'}
         </Text>
         <View style={[styles.sahne, { backgroundColor: tema.yuzZemin }]}>
-          <RobotYuzu durum={onizlenen?.deger ?? robot?.durum} cevrimici={Boolean(onizlenen || komut.ornekMod || komut.olcum.canli)} koyu mutluluk={robot?.m} enerji={robot?.e} />
+          <View style={{ height: YUZ_H * scale, justifyContent: 'center' }}>
+            <View style={{ transform: [{ scale }] }}>
+              <RobotYuzu durum={onizlenen?.deger ?? robot?.durum} cevrimici={Boolean(onizlenen || komut.ornekMod || komut.olcum.canli)} koyu mutluluk={robot?.m} enerji={robot?.e} />
+            </View>
+          </View>
           {onizlenen ? <Text style={{ color: tema.goz, lineHeight: 19 }}>Önizleme · {onizlenen.ad}</Text> : <View style={{ height: 19 }} />}
         </View>
 
@@ -174,7 +180,6 @@ export default function KumandaEkrani() {
 
 const styles = StyleSheet.create({
   icerik: { paddingHorizontal: 20, gap: 12, width: '100%', maxWidth: 680, alignSelf: 'center' },
-  geri: { fontWeight: '700', fontSize: 16, minHeight: 36 },
   baslik: { fontSize: 34, fontWeight: '800', letterSpacing: -1.2 },
   alt: { fontSize: 14, lineHeight: 20, marginTop: -4 },
   sahne: { borderRadius: 28, paddingVertical: 18, alignItems: 'center' },

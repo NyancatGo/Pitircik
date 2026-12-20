@@ -80,6 +80,16 @@ class Gelisim(unittest.TestCase):
         self.assertNotEqual(eski["revizyon"], yeni["revizyon"])
         self.assertEqual(self.api.post(self.yol, json=eski, headers=self.h).status_code, 409)
 
+    def test_eski_ekran_guncel_profili_silemez(self):
+        eski = self.api.post(self.yol, json=self.p, headers=self.h).json["profil"]
+        yeni = self.api.post(self.yol, json=dict(eski, ad="Ece"), headers=self.h).json["profil"]
+        for surum, kod in [(eski["revizyon"], 409), ("", 409), (yeni["revizyon"], 200)]:
+            r = self.api.delete(self.yol, query_string={"revizyon": surum}, headers=self.h)
+            self.assertEqual(r.status_code, kod)
+            if kod == 409:
+                self.assertEqual(C.oku()["ad"], "Ece")
+        self.assertIsNone(C.oku())
+
     def test_es_zamanli_formlar(self):
         eski = C.ayarla(self.p)
         def gonder(ad):

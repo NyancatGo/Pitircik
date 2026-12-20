@@ -1,5 +1,5 @@
 # Telefon için Android APK'sını GitHub'da derler.
-# - main'e mobil/ altında bir değişiklik gelince ya da Actions sekmesinden "Run workflow" ile çalışır.
+# - main veya codex/pitircik-gelisim dalına mobil/ altında bir değişiklik gelince ya da Actions sekmesinden "Run workflow" ile çalışır.
 # - Çıkan APK iki yere konur: bu çalıştırmanın Artifacts kısmına (zip içinde) ve
 #   Releases'teki "apk-son" ön sürümüne (telefondan doğrudan .apk olarak indirilir).
 # İmza: repo gizli anahtarı PITIRCIK_KEYSTORE_B64 (debug.keystore dosyasının base64 hâli,
@@ -9,7 +9,7 @@ name: APK derle
 on:
   workflow_dispatch:
   push:
-    branches: [main]
+    branches: [main, 'codex/pitircik-gelisim']
     paths:
       - 'mobil/**'
       - '.github/workflows/apk.yml'
@@ -25,8 +25,6 @@ jobs:
   apk:
     runs-on: ubuntu-latest
     timeout-minutes: 60
-    env:
-      KEYSTORE_B64: ${{ secrets.PITIRCIK_KEYSTORE_B64 }}
     steps:
       - uses: actions/checkout@v4
 
@@ -62,6 +60,8 @@ jobs:
           git checkout -- package.json
 
       - name: İmza anahtarını yerleştir
+        env:
+          KEYSTORE_B64: ${{ secrets.PITIRCIK_KEYSTORE_B64 }}
         working-directory: mobil/android/app
         run: |
           if [ -n "$KEYSTORE_B64" ]; then
@@ -74,7 +74,10 @@ jobs:
 
       - name: APK derle
         working-directory: mobil/android
-        run: ./gradlew :app:assembleRelease --no-daemon
+        env:
+          NODE_ENV: production
+        run: ./gradlew :app:assembleRelease --no-daemon --max-workers=2
+
 
       - name: APK'yı adlandır
         id: apk
@@ -83,6 +86,14 @@ jobs:
           KISA=$(git rev-parse --short HEAD)
           AD="Pitircik-${SURUM}-${KISA}.apk"
           cp mobil/android/app/build/outputs/apk/release/app-release.apk "$AD"
+          TOOLS=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -1 | xargs dirname)
+          "$TOOLS/apksigner" verify --print-certs "$AD"
+          "$TOOLS/zipalign" -c 4 "$AD"
+          "$TOOLS/aapt" dump badging "$AD" > "$RUNNER_TEMP/badging"
+          grep -F "versionName='$SURUM'" "$RUNNER_TEMP/badging"
+          grep -F "native-code: 'arm64-v8a'" "$RUNNER_TEMP/badging"
+          unzip -tq "$AD"
+          sha256sum "$AD" > "$AD.sha256"
           ls -l "$AD"
           echo "ad=$AD" >> "$GITHUB_OUTPUT"
           echo "surum=$SURUM" >> "$GITHUB_OUTPUT"
@@ -105,3 +116,22 @@ jobs:
             --target "$GITHUB_SHA" \
             --title "Pıtırcık ${{ steps.apk.outputs.surum }} (${{ steps.apk.outputs.kisa }})" \
             --notes "main dalındaki son hâlden otomatik derlenen APK. Telefondan bu sayfayı açıp .apk dosyasına dokun."
+
+      - name: Geliştirme dalının sürümlü APK paketini yayımla
+        if: github.ref == 'refs/heads/codex/pitircik-gelisim'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SURUM: ${{ steps.apk.outputs.surum }}
+          AD: ${{ steps.apk.outputs.ad }}
+        run: |
+          TAG="mobil-v$SURUM"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "Bu sürüm zaten yayımlanmış. Yeni derleme Actions çıktılarında."
+            exit 0
+          fi
+          AD_SABIT="Pitircik-$SURUM-arm64.apk"
+          cp "$AD" "$AD_SABIT"
+          sha256sum "$AD_SABIT" > SHA256.txt
+          gh release create "$TAG" "$AD_SABIT" SHA256.txt --target "$GITHUB_SHA" --prerelease \
+            --title "Pıtırcık Android $SURUM · ARM64" \
+            --notes "Ders gösterimi için debug imzalı Android paketi. Telefonda APK dosyasını indirip aç. Robot olmadan denemek için Örnek modu dene seçeneğini kullan. Canlı kullanım için aynı etiketteki köprüyü çalıştır."

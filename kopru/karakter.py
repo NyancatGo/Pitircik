@@ -55,10 +55,12 @@ def _yaz(veri):
             Path(f.name).unlink(missing_ok=True)
 
 
-def ayarla(veri, *, surumu_denetle=False):
+def ayarla(veri, *, surumu_denetle=False, silme_revizyonu=None):
     global _onceki, _son_yuz, _son
     with _kilit:
         if veri is None:
+            if silme_revizyonu is not None and silme_revizyonu != (oku() or {}).get("revizyon"):
+                raise ProfilDegisti
             _yol().unlink(missing_ok=True)
             _onceki = _son_yuz = _son = None
             return None

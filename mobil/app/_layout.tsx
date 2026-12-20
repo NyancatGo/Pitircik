@@ -1,3 +1,4 @@
+import { useReducedMotion } from 'react-native-reanimated';
 import { DarkTheme, DefaultTheme, Stack, ThemeProvider } from 'expo-router';
 import { useColorScheme } from 'react-native';
 import { useEffect } from 'react';
@@ -6,7 +7,6 @@ import { StatusBar } from 'expo-status-bar';
 
 import { BaglantiSaglayici, useBaglanti } from '@/src/baglanti/BaglantiContext';
 import { useTema } from '@/src/tema/useTema';
-import 'react-native-reanimated';
 export { ErrorBoundary } from 'expo-router';
 
 SplashScreen.preventAutoHideAsync();
@@ -22,6 +22,7 @@ function AcilisEkrani() {
 }
 
 export default function RootLayout() {
+  const azalt = useReducedMotion();
   const koyu = useColorScheme() !== 'light';
   const tema = useTema();
   const gezinmeTemasi = koyu ? DarkTheme : DefaultTheme;
@@ -34,14 +35,17 @@ export default function RootLayout() {
       <StatusBar style={koyu ? 'light' : 'dark'} />
       <BaglantiSaglayici>
         <AcilisEkrani />
-        <Stack screenOptions={{ headerShown: false }}>
+        <Stack screenOptions={{ headerShown: false, animation: azalt ? 'none' : 'slide_from_right',
+          contentStyle: { backgroundColor: tema.zemin } }}>
           <Stack.Screen name="(tabs)" />
           <Stack.Screen name="baglanti" />
-          <Stack.Screen name="eslestir" options={{ presentation: 'modal' }} />
-          <Stack.Screen name="beyin" options={{ animation: 'slide_from_right' }} />
-          <Stack.Screen name="kumanda" options={{ animation: 'slide_from_right' }} />
-          <Stack.Screen name="sunum" options={{ animation: 'slide_from_right' }} />
-          <Stack.Screen name="teknik" options={{ animation: 'slide_from_right' }} />
+          <Stack.Screen name="eslestir" options={{ presentation: 'modal', animation: azalt ? 'none' : 'slide_from_bottom' }} />
+          <Stack.Screen name="beyin" />
+          <Stack.Screen name="kumanda" />
+          <Stack.Screen name="sunum" />
+          <Stack.Screen name="teknik" />
+          <Stack.Screen name="deney" />
+          <Stack.Screen name="karakter" />
         </Stack>
       </BaglantiSaglayici>
     </ThemeProvider>

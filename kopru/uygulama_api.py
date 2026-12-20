@@ -479,7 +479,8 @@ def uygulama_karakter():
             return jsonify(profil=karakter.oku())
         veri = None if request.method == "DELETE" else _istek_nesnesi()
         with _kilit:
-            profil = karakter.ayarla(veri, surumu_denetle=True)
+            profil = karakter.ayarla(veri, surumu_denetle=True,
+                                      silme_revizyonu=request.args.get("revizyon"))
             if _son_durum:
                 _son_durum.pop("karakter", None)
         return jsonify(profil=profil)

@@ -7,13 +7,13 @@ import { router, useFocusEffect } from 'expo-router';
 import { useBaglanti } from '@/src/baglanti/BaglantiContext';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { hataYazisi } from '@/src/api/istemci';
-import { Kart, SayfaBasligi, Tus } from '@/src/components/Ortak';
+import { BaglantiKes, Kart, SayfaBasligi, Tus } from '@/src/components/Ortak';
 import { KlavyeKacin } from '@/src/components/KlavyeKacin';
 import { useTema } from '@/src/tema/useTema';
 import { surumYazisi } from '@/src/veri/surum';
 
 export default function AyarlarEkrani() {
-  const { durum, ornekMod, komutGonder, istatistik, istatistikYenile, baglantiyiKes, yenile } = useBaglanti();
+  const { baglanti, durum, ornekMod, komutGonder, istatistik, istatistikYenile, baglantiyiKes, yenile } = useBaglanti();
   const robot = durum?.robot;
   const kopru = durum?.kopru;
   const [sesGirdi, setSesGirdi] = useState<number | null>(null);
@@ -23,6 +23,7 @@ export default function AyarlarEkrani() {
   const [hata, setHata] = useState<string | null>(null);
   const [bilgi, setBilgi] = useState<string | null>(null);
   const [calisiyor, setCalisiyor] = useState(false);
+  const komutKapali = calisiyor || ornekMod || !robot?.cevrimici;
   const insets = useSafeAreaInsets();
   const tema = useTema();
 
@@ -73,7 +74,9 @@ export default function AyarlarEkrani() {
   return (
     <KlavyeKacin>
       <ScrollView style={[styles.ekran, { backgroundColor: tema.zemin }]} contentContainerStyle={[styles.icerik, { paddingTop: insets.top + 16, paddingBottom: insets.bottom + 30 }]} keyboardShouldPersistTaps="handled">
-        <SayfaBasligi ad="Ayarlar" tema={tema} />
+        <SayfaBasligi ad="Ayarlar" tema={tema} aciklama={ornekMod ? 'Örnek mod · Robot ayarları salt okunur.' : undefined} />
+        {!ornekMod && !robot?.cevrimici ? <Tus ad={baglanti ? 'Bağlantıyı kontrol et' : 'Pıtırcık’ı eşleştir'}
+          simge="baglanti" tema={tema} onPress={() => router.navigate('/baglanti')} /> : null}
         {hata ? <Text style={[styles.hata, { color: tema.hata }]}>{hata}</Text> : null}
         {bilgi ? <Text style={[styles.bilgi, { color: tema.basari }]}>{bilgi}</Text> : null}
         {calisiyor ? <Text style={[styles.bilgi, { color: tema.ikincilMetin }]}>Robotun yanıtı bekleniyor…</Text> : null}
@@ -94,7 +97,7 @@ export default function AyarlarEkrani() {
             maximumTrackTintColor={tema.kenar}
             thumbTintColor={tema.vurgu}
             accessibilityLabel="Ses seviyesi"
-            disabled={calisiyor}
+            disabled={komutKapali}
           />
           <View style={styles.satir}>
             <Text style={[styles.kucuk, { color: tema.ikincilMetin }]}>0</Text>
@@ -104,17 +107,17 @@ export default function AyarlarEkrani() {
           {ayarlar.filter(([, , deger]) => deger !== undefined).map(([ad, anahtarAdi, deger]) => (
             <View style={styles.satir} key={anahtarAdi}>
               <Text style={[styles.metin, { color: tema.metin }]}>{ad}</Text>
-              <Switch value={Boolean(deger)} disabled={calisiyor} onValueChange={(v) => anahtar(anahtarAdi, v)} trackColor={{ false: tema.kenar, true: tema.vurgu }} thumbColor={tema.metin} accessibilityLabel={ad} />
+              <Switch value={Boolean(deger)} disabled={komutKapali} onValueChange={(v) => anahtar(anahtarAdi, v)} trackColor={{ false: tema.kenar, true: tema.vurgu }} thumbColor={tema.metin} accessibilityLabel={ad} />
             </View>
           ))}
           <View style={styles.satir}>
             <Text style={[styles.metin, { color: tema.metin }]}>Çevrimdışı mod</Text>
-            <Switch value={Boolean(robot?.cevrimdisi)} disabled={calisiyor} onValueChange={(v) => { if (!ornekMod) islem(() => komutGonder('cevrimdisi', { deger: v }), 'Çalışma modu robotta doğrulandı.'); }} trackColor={{ false: tema.kenar, true: tema.vurgu }} thumbColor={tema.metin} accessibilityLabel="Çevrimdışı mod" />
+            <Switch value={Boolean(robot?.cevrimdisi)} disabled={komutKapali} onValueChange={(v) => { if (!ornekMod) islem(() => komutGonder('cevrimdisi', { deger: v }), 'Çalışma modu robotta doğrulandı.'); }} trackColor={{ false: tema.kenar, true: tema.vurgu }} thumbColor={tema.metin} accessibilityLabel="Çevrimdışı mod" />
           </View>
+          <Text style={[styles.metin, { color: tema.metin }]}>Uykuya geçiş (sn)</Text>
           <View style={styles.uykuSatir}>
-            <Text style={[styles.metin, { color: tema.metin }]}>Uykuya geçiş (sn)</Text>
-            <TextInput value={uyku} onChangeText={setUykuGirdi} editable={!calisiyor} keyboardType="number-pad" maxLength={4} style={[styles.uykuGirdi, { color: tema.metin, borderColor: tema.kenar, backgroundColor: tema.zemin }]} accessibilityLabel="Uykuya geçiş süresi" />
-            <Tus ad="Kaydet" tema={tema} ikincil disabled={calisiyor} onPress={() => {
+            <TextInput value={uyku} onChangeText={setUykuGirdi} editable={!komutKapali} keyboardType="number-pad" maxLength={4} style={[styles.uykuGirdi, { color: tema.metin, borderColor: tema.kenar, backgroundColor: tema.zemin }]} accessibilityLabel="Uykuya geçiş süresi" />
+            <Tus ad="Kaydet" tema={tema} ikincil disabled={komutKapali} onPress={() => {
               const n = Number(uyku);
               if (!Number.isInteger(n) || n < 10 || n > 3600) setHata('Uyku süresi 10–3600 saniye olmalı.');
               else if (!ornekMod) void islem(() => komutGonder('uyku', { deger: n }), 'Uyku süresi robotta doğrulandı.')
@@ -126,14 +129,14 @@ export default function AyarlarEkrani() {
         <Kart tema={tema}>
           <Text style={[styles.kartBaslik, { color: tema.metin }]}>Robot ve bağlantı</Text>
           <Tus ad="Bağlantı ayarları" simge="baglanti" tema={tema} ikincil onPress={() => router.push('/baglanti')} />
-          <Tus ad="Nefes egzersizi" tema={tema} ikincil disabled={calisiyor} onPress={() => { if (!ornekMod) islem(() => komutGonder('nefes'), 'Nefes egzersizi komutu gönderildi.'); }} />
-          <Tus ad="Mutlu yüzü göster" tema={tema} ikincil disabled={calisiyor} onPress={() => { if (!ornekMod) islem(() => komutGonder('yuz', { deger: 'happy' }), 'Yüz önizlemesi gönderildi.'); }} />
+          <Tus ad="Nefes egzersizi" tema={tema} ikincil disabled={komutKapali} onPress={() => { if (!ornekMod) islem(() => komutGonder('nefes'), 'Nefes egzersizi komutu gönderildi.'); }} />
+          <Tus ad="Mutlu yüzü göster" tema={tema} ikincil disabled={komutKapali} onPress={() => { if (!ornekMod) islem(() => komutGonder('yuz', { deger: 'happy' }), 'Yüz önizlemesi gönderildi.'); }} />
           <Tus ad="Bağlantıyı yenile" tema={tema} ikincil onPress={yenile} />
-          <Tus ad="Hafızayı sıfırla" tema={tema} ikincil disabled={calisiyor} onPress={() => Alert.alert('Hafıza sıfırlansın mı?', 'Konuşma hafızası yeni bir oturumla başlar.', [
+          <Tus ad="Hafızayı sıfırla" tema={tema} ikincil disabled={komutKapali} onPress={() => Alert.alert('Hafıza sıfırlansın mı?', 'Konuşma hafızası yeni bir oturumla başlar.', [
             { text: 'Vazgeç', style: 'cancel' },
             { text: 'Sıfırla', style: 'destructive', onPress: () => { if (!ornekMod) islem(() => komutGonder('unut'), 'Hafızayı sıfırlama komutu gönderildi.'); } },
           ])} />
-          <Tus ad="Bağlantıyı kes" tema={tema} ikincil onPress={baglantiyiKes} />
+          {baglanti && !ornekMod ? <BaglantiKes tema={tema} onay={baglantiyiKes} /> : null}
         </Kart>
 
         <Kart tema={tema}>
@@ -187,12 +190,12 @@ const styles = StyleSheet.create({
   hata: { fontSize: 14, lineHeight: 20 },
   bilgi: { fontSize: 14, lineHeight: 20 },
   kartBaslik: { fontSize: 19, fontWeight: '700' },
-  satir: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', minHeight: 36 },
+  satir: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', minHeight: 44 },
   deger: { fontSize: 24, fontWeight: '700' },
-  metin: { fontSize: 15, lineHeight: 22 },
+  metin: { flexShrink: 1, fontSize: 15, lineHeight: 22 },
   kucuk: { fontSize: 12 },
   uykuSatir: { flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 6 },
-  uykuGirdi: { flex: 1, minHeight: 46, borderWidth: 1, borderRadius: 12, paddingHorizontal: 10, fontSize: 16 },
+  uykuGirdi: { minWidth: 0, flex: 1, minHeight: 46, borderWidth: 1, borderRadius: 12, paddingHorizontal: 10, fontSize: 16 },
   grafik: { height: 90, flexDirection: 'row', alignItems: 'flex-end', gap: 4 },
   cubuk: { flex: 1, borderRadius: 3, minWidth: 3 },
 });

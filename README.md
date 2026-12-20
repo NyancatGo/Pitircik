@@ -8,20 +8,18 @@ Bartın Üniversitesi · **BTS421 Robotik Programlama** final projesi · **MAT40
 
 | Robot yazılımı | Telefon uygulaması | Bulanık mantık |
 |:---:|:---:|:---:|
-| **2.3** · ESP32-S3 N16R8 | **1.3.0** · Android 7.0+ (ARM64) | **3 giriş · 2 çıkış · 12 kural** (Mamdani + ağırlık merkezi) |
+| **2.3** · ESP32-S3 N16R8 | **1.4.0** · Android 7.0+ (ARM64) | **3 giriş · 2 çıkış · 12 kural** (Mamdani + ağırlık merkezi) |
 
-**[Android APK’yı indir](https://github.com/NyancatGo/Pitircik/raw/refs/heads/main/ciktilar/mobil-1.3.0/Pitircik-1.3.0-arm64.apk)** · [Sunum rehberi](https://github.com/NyancatGo/Pitircik/raw/refs/heads/main/ciktilar/mobil-1.3.0/Sunum-Rehberi.html) · [Takım kılavuzu](belgeler/README_TAKIM.md) · [7–8 dakikalık demo senaryosu](belgeler/DEMO_SENARYOSU.md)
+**[Android APK’yı indir](https://github.com/NyancatGo/Pitircik/releases/download/mobil-v1.4.0/Pitircik-1.4.0-arm64.apk)** · [Sunum rehberi](https://github.com/NyancatGo/Pitircik/raw/refs/heads/main/ciktilar/mobil-1.3.0/Sunum-Rehberi.html) · [Takım kılavuzu](belgeler/README_TAKIM.md) · [7–8 dakikalık demo senaryosu](belgeler/DEMO_SENARYOSU.md)
 
-| Beyin | Simülasyon | Üyelik eğrileri | Sunum |
-|:---:|:---:|:---:|:---:|
-| ![Etkin kurallar ve ölçüm](belgeler/gorseller/mobil-1.3.0/beyin.png) | ![Üç girişli simülasyon](belgeler/gorseller/mobil-1.3.0/sim.png) | ![Beş değişkenin üyelik eğrileri](belgeler/gorseller/mobil-1.3.0/grafik.png) | ![Sunum kumandası](belgeler/gorseller/mobil-1.3.0/sunum.png) |
+| İlk açılış · açık tema | Örnek mod · koyu tema | 1.4.0 ile gelenler |
+|:---:|:---:|:---|
+| <img src="belgeler/gorseller/mobil-1.4.0/ana.png" width="235" alt="Eşleştirme ve Keşfet ekranı"> | <img src="belgeler/gorseller/mobil-1.4.0/ornek.png" width="235" alt="Örnek modda robot yüzü ve ölçümler"> | **Keşfet** bölümünden altı araca ulaş. <br><br> **Deney masasında** yöntemleri karşılaştır ve ölçümleri CSV olarak dışa aktar. <br><br> **Karakter** ekranında ortak profili düzenle ve hareket oyununu dene. <br><br> **Sohbet** yazarken 200 karakter ve 250 UTF-8 bayt sınırını gösterir. |
 
-*Görüntüler uygulamanın örnek modunda alınmıştır.*
-
----
+*Görseller mobil web önizlemesinden alınmıştır. Örnek moddaki ölçümler temsilidir.*
 
 > [!IMPORTANT]
-> **İndirilebilir APK 1.3.0** ile Beyin, Simülasyon ve Sunum ekranlarını deneyebilirsin. **Deney ve Karakter** bu dalın kaynak kodunda yer alıyor. Yeni ekranlar için [mobil uygulamayı kaynaktan çalıştır](mobil/README.md). Canlı kullanımda köprüyü de aynı daldan başlat. Mevcut 2.3 kartlarla temel özellikler çalışır. Yeni otomatik OLED jestleri için bu daldaki kart yazılımı gerekir. Ek sensör gerekmez.
+> Profil kaydetme ve silme işlemlerinde çakışmaları önlemek için uygulamayla birlikte **aynı sürümdeki köprüyü** çalıştır. Mevcut 2.3 kartlarla temel özellikler çalışır. Otomatik OLED jestleri için bu daldaki kart yazılımı gerekir. Ek sensör gerekmez.
 
 | Ne yapmak istiyorsun? | Nereden başlamalı? |
 |---|---|
@@ -315,20 +313,22 @@ Ardından köprüyü yeniden başlat.
 
 ### 4. Telefona uygulamayı kur
 
-| Android 1.3.0 · sürüm kodu 6 | İndirme kodu |
-|---|:---:|
-| [**Pıtırcık 1.3.0 APK**](https://github.com/NyancatGo/Pitircik/raw/refs/heads/main/ciktilar/mobil-1.3.0/Pitircik-1.3.0-arm64.apk) · 35,6 MiB<br>Android 7.0 ve üzeri · ARM64 · Robot yazılımı 2.3<br>[SHA-256](ciktilar/mobil-1.3.0/SHA256.txt) · [Paket klasörü](ciktilar/mobil-1.3.0) | <img src="belgeler/gorseller/mobil-1.3.0/apk-qr.png" width="150" alt="GitHub üzerinden APK indir"> |
+[**Pıtırcık 1.4.0 APK’yı indir**](https://github.com/NyancatGo/Pitircik/releases/download/mobil-v1.4.0/Pitircik-1.4.0-arm64.apk) · [SHA-256](https://github.com/NyancatGo/Pitircik/releases/download/mobil-v1.4.0/SHA256.txt) · [Sürüm sayfası](https://github.com/NyancatGo/Pitircik/releases/tag/mobil-v1.4.0)
 
-1. Telefonda APK bağlantısını aç ya da kodu kamerayla okut. GitHub oturum isterse depoya erişimi olan hesapla gir.
-2. APK’yı aç, gerekirse Android’in yükleme iznini onayla. Paket ders gösterimi için projenin Android debug sertifikasıyla imzalandı.
-3. **Robot olmadan denemek için:** **Örnek modu dene → Beyin → Simülasyon**. Örnek mod robota komut göndermez.
+**Android 7.0 ve üzeri · ARM64 · sürüm kodu 7**
+
+Önceki [1.3.0 paketi ve sunum rehberi](ciktilar/mobil-1.3.0) arşivde kalır.
+
+1. Telefonda depoya erişimi olan GitHub hesabınla oturum aç ve APK’yı indir.
+2. APK’yı aç, gerekirse Android’in yükleme iznini onayla. Ders gösterimi için debug imzası kullanılır. Android imza uyuşmazlığı bildirirse eski uygulamayı kaldırmadan önce eşleştirme bilgilerini sakla.
+3. **Örnek modu dene → Keşfet → Beyin → Simülasyon** yolunu izle. Örnek mod robota komut göndermez.
 
 Kurulu APK için Metro ya da Expo Go gerekmez. Geliştirme ve APK derleme: [`mobil/README.md`](mobil/README.md).
 
 ### 5. Telefonu eşleştir
 
 1. Bilgisayarda eşleştirme sayfasını aç: `http://127.0.0.1:5000/uygulama/eslestir`
-2. Telefonda **Pıtırcık’ı eşleştir → QR kodu okut**. Bu sayfadaki kodu kullan; README’deki kod yalnızca APK’yı indirir.
+2. Telefonda **Pıtırcık’ı eşleştir → QR kodu okut**. Kamera izni vermek istemiyorsan **Elle bağlan** seçeneğiyle köprü adresini ve eşleştirme anahtarını gir.
 3. **Sunum** ekranında Köprü ve Robot göstergeleri **Bağlı** olmalı. **Selam** ile sesi dene.
 
 Telefon ve robot, bilgisayarla aynı yerel ağda olmalı. Başka ağdan bağlanmak için Tailscale kurulumu [takım kılavuzunda](belgeler/README_TAKIM.md#telefonu-her-yerden-bağlama-tailscale).
@@ -456,16 +456,17 @@ Pitircik/
 
 ## Doğrulama ve testler
 
-Son robot ve köprü kontrolünde **681 çevrimdışı kontrol geçti**. Önceki mobil doğrulamada ayrıca 49 Jest testi geçti, web ve Android Hermes paketleri üretildi. Yeni ekranları içeren kurulabilir APK henüz hazırlanmadı. 990 örneklik eFLL karşılaştırması ve 1.3.0 APK doğrulaması önceki sürümün sonuçlarıdır.
+Son robot ve köprü kontrolünde **682 çevrimdışı kontrol geçti**. Mobil doğrulamada ayrıca 55 Jest testi geçti, web ve Android Hermes paketleri üretildi. 990 örneklik eFLL karşılaştırması ve 1.3.0 APK doğrulaması önceki sürümün sonuçlarıdır.
 
 | Kontrol | Sonuç |
 |---|---|
-| Köprü · çevrimdışı | 561 kontrol, 9 protokol ve 15 regresyon testi geçti |
+| Köprü · çevrimdışı | 561 kontrol, 9 protokol ve 16 regresyon testi geçti |
 | Asistan araçları | 57 kontrol geçti |
 | Dayanıklılık aracı · sahte sunucu | 28 kontrol geçti |
 | Alkış algılama · sentetik ses | 11 kontrol geçti |
-| Mobil · Jest | 49 test geçti, canlı API testi atlandı |
+| Mobil · Jest | 55 test geçti, canlı API testi atlandı |
 | Mobil · TypeScript ve ESLint | Temiz |
+| Mobil web · 12 ekran | 320, 390 ve 768 piksel genişliklerinde kontroller geçti. Altı araçtan geri dönüş, QR ekranından elle bağlantıya geçiş ve örnek sohbet denendi. |
 | Telefondaki motor ile eFLL karşılaştırması | 990 örnekte aynı etkin kurallar, en büyük fark 0,0001 puanın altında |
 | Android 1.3.0 | ARM64 APK derlendi; imza, hizalama ve paket içeriği doğrulandı |
 
@@ -476,7 +477,7 @@ Arduino ESP32 4.0.0 ile N16R8 hedefi için derleme başarılı oldu. Uygulama **
 - **14.091 giriş** bilgisayarda kartın eFLL 1.5.1 koduyla işlendi. Mutluluk ve enerji 0–100 aralığında kaldı, tüm kural maskeleri geçerliydi.
 - **10.000 durum mesajı** geçici profille Flask test istemcisinde işlendi. Profil sürümü korundu ve puanlar sınırları aşmadı.
 
-Bu ek kontroller 681 sayısına dahil değil. Fiziksel kartta OLED, ses, Wi-Fi, T8 sesli soru ve T15 dayanıklılık testleri ile gerçek telefonda kurulum henüz doğrulanmadı. [Cihaz provası adımları](belgeler/ROBOT_DOGRULAMA.md)
+Bu ek kontroller 682 sayısına dahil değil. Fiziksel kartta OLED, ses, Wi-Fi, T8 sesli soru ve T15 dayanıklılık testleri ile gerçek telefonda kurulum henüz doğrulanmadı. [Cihaz provası adımları](belgeler/ROBOT_DOGRULAMA.md)
 
 <details>
 <summary>Testleri kendin çalıştır</summary>
@@ -497,7 +498,7 @@ npm test
 
 </details>
 
-[GitHub Actions](.github/workflows/apk.yml), `mobil/` klasöründe değişiklik olunca ya da elle başlatılınca ayrı bir APK derler.
+[GitHub Actions](.github/workflows/apk.yml), ana dalda ve geliştirme dalında mobil değişiklikleri derler. Geliştirme dalında her yeni sürüm numarası için ayrı bir ön sürüm yayımlanır. Aynı numaralı sonraki derlemeler Actions çıktılarında kalır.
 
 ---
 
@@ -507,7 +508,7 @@ Yeni köprünün istek sınırları, profil uyumluluğu ve cihaz provası için 
 
 | Belirti | İlk kontrol |
 |---|---|
-| Profil kaydedilemiyor (409) | Başka bir cihaz profili değiştirmiş veya silmiş olabilir. Karakter ekranını yeniden aç. |
+| Profil kaydedilemiyor veya silinemiyor (409) | Başka bir cihaz profili değiştirmiş veya silmiş olabilir. Karakter ekranında **Güncel profili yükle** seçeneğini kullan. Kaydedilmemiş düzenlemeler sıfırlanır. |
 | Telefonun sorusu reddediliyor (400) | Soru en fazla 200 karakter ve 250 UTF-8 baytı olabilir. Türkçe harfler birden fazla bayt tutabilir. |
 | Sayaç dosyası hatası (503) | Köprü günlüğünü ve kayıt klasörüne erişimi kontrol et. Günlük kota gerçekten dolduğunda 429 döner. |
 | Robot Wi-Fi’a bağlanmıyor | Etkin nokta **2,4 GHz** mi? "Otomatik" bant 5 GHz’e geçebilir. Güç tasarrufu kapalı mı? |

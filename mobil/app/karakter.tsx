@@ -1,10 +1,10 @@
-import { useEffect, useState } from 'react';
+import { ApiHatasi, hataYazisi } from '@/src/api/istemci';
+import { useEffect, useRef, useState } from 'react';
 import { ScrollView, Switch, Text, TextInput, View } from 'react-native';
-import { router } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useBaglanti, useOlcum } from '@/src/baglanti/BaglantiContext';
 import { onizle } from '@/src/bulanik/karakter';
-import { Kart, SayfaBasligi, Tus } from '@/src/components/Ortak';
+import { GeriTusu, Kart, SayfaBasligi, Tus } from '@/src/components/Ortak';
 import HareketOyunu from '@/src/components/HareketOyunu';
 import { useTema } from '@/src/tema/useTema';
 import type { Profil } from '@/src/types/robot';
@@ -34,6 +34,8 @@ function Icerik() {
   const [hazir, hazirla] = useState(ornekMod);
   const [bekle, kilitle] = useState(false);
   const [sil, sor] = useState(false);
+  const [yenileme, yenile] = useState(0);
+  const kilit = useRef(false);
   const [sahne, sec] = useState(0);
   const bilgi = { color: t.ikincilMetin, lineHeight: 21 };
   const baslik = { color: t.metin, fontSize: 19, fontWeight: '800' as const };
@@ -45,27 +47,33 @@ function Icerik() {
       if (!aktif) return;
       degistir(profil ?? bos);
       varMi(!!profil);
-      hazirla(true);
-    }).catch(() => { if (aktif) yaz('Profil alınamadı. Güncel köprüyü ve bağlantıyı kontrol et.'); });
+      yaz(profil && !profil.revizyon ? 'Bu köprü profil sürümünü bildirmiyor. Düzenlemek için köprüyü güncelle.' : '');
+      hazirla(!profil || !!profil.revizyon);
+    }).catch(e => {
+      if (aktif) yaz(e instanceof ApiHatasi && e.kod === 404 ? 'Bu köprü profili desteklemiyor. Köprüyü güncelle.' : hataYazisi(e));
+    });
     return () => { aktif = false; };
-  }, [api, ornekMod]);
+  }, [api, ornekMod, yenileme]);
 
   async function uygula(kaldir: boolean) {
-    if (bekle || !hazir) return;
+    if (kilit.current || !hazir || (!ornekMod && !api)) return;
+    kilit.current = true;
     kilitle(true);
     try {
       const profil = ornekMod ? (kaldir ? null : p)
-        : (await api!.profil(kaldir ? 'DELETE' : 'POST', kaldir ? undefined : p)).profil;
+        : (await api!.profil(kaldir ? 'DELETE' : 'POST', p)).profil;
       degistir(profil ?? bos);
       varMi(!!profil);
       yaz(ornekMod ? 'Yalnızca bu önizlemede değişti.' : profil ? 'Profil köprüye kaydedildi.' : 'Profil silindi. Otomatik tepkiler kapalı.');
-    } catch { yaz('İşlem doğrulanamadı. Ekranı yeniden açıp kontrol et.'); }
-    finally { kilitle(false); sor(false); }
+    } catch (e) {
+      hazirla(false);
+      yaz(hataYazisi(e) + ' Güncel profili yükleyerek sonucu kontrol et. Kaydedilmemiş değişiklikler sıfırlanır.');
+    } finally { kilit.current = false; kilitle(false); sor(false); }
   }
 
   return <ScrollView style={{ backgroundColor: t.zemin }} keyboardShouldPersistTaps="handled"
-    contentContainerStyle={{ padding: 18, gap: 16, paddingTop: inset.top + 10, paddingBottom: inset.bottom + 42 }}>
-    <Tus ad="‹ Ana ekran" tema={t} ikincil onPress={() => router.back()} />
+    contentContainerStyle={{ width: '100%', maxWidth: 660, alignSelf: 'center', padding: 18, gap: 16, paddingTop: inset.top + 10, paddingBottom: inset.bottom + 42 }}>
+    <GeriTusu tema={t} />
     <SayfaBasligi tema={t} ad="Karakter" aciklama={ornekMod ? 'Örnek mod · Değişiklikler saklanmaz.' : 'Dokunuş, hareket ve konuşma geçmişiyle değişen yerel profil.'} />
     {k ? <Kart tema={t} style={{ gap: 12 }}>
       <View style={{ backgroundColor: t.yuzZemin, borderRadius: 20, paddingVertical: 22, alignItems: 'center', gap: 10 }}>
@@ -89,18 +97,20 @@ function Icerik() {
       {(['ad','favori'] as const).map((alan,i) => <TextInput key={alan} value={p[alan]} maxLength={i ? 60 : 24}
         placeholder={i ? 'Sevdiğin şey, ör. satranç oynamayı' : 'Adın veya takma adın'} placeholderTextColor={t.ikincilMetin}
         accessibilityLabel={i ? 'Sevdiğin şey' : 'Adın'} editable={hazir && !bekle}
-        onChangeText={v => { degistir({ ...p, [alan]: v }); yaz(''); }}
+        onChangeText={v => { sor(false); degistir({ ...p, [alan]: v }); yaz(''); }}
         style={{ backgroundColor: t.yuzey2, color: t.metin, padding: 13, borderRadius: 12 }} />)}
       {(['otonom','uyku'] as const).map((alan,i) => <View key={alan} style={{ flexDirection: 'row', alignItems: 'center' }}>
         <Text style={{ flex: 1, color: t.metin }}>{i ? 'Yorgunken erken uyku yüzü' : 'Otomatik yüz tepkileri'}</Text>
-        <Switch disabled={!hazir || bekle} value={p[alan]} onValueChange={v => { degistir({ ...p, [alan]: v }); yaz(''); }} />
+        <Switch disabled={!hazir || bekle} value={p[alan]} onValueChange={v => { sor(false); degistir({ ...p, [alan]: v }); yaz(''); }} />
       </View>)}
       <Text style={bilgi}>Ayarlar kaydedince etkinleşir. Robot boşken en sık 90 saniyede bir yüz değişir. Uyku yüzü için en az 40 saniye ilgisizlik gerekir.</Text>
       {!api && !ornekMod ? <Text style={bilgi}>Önce köprüyle eşleş veya örnek modu aç.</Text> : null}
-      <Tus tema={t} ad={kayit ? 'Değişiklikleri kaydet' : 'Profili oluştur'} disabled={!hazir || bekle} onPress={() => void uygula(false)} />
-      {kayit ? <Tus tema={t} ikincil ad={sil ? 'Evet, profili ve puanları sil' : 'Profili sil'} disabled={bekle} onPress={() => sil ? void uygula(true) : sor(true)} /> : null}
+      <Tus tema={t} ad={kayit ? 'Değişiklikleri kaydet' : 'Profili oluştur'} disabled={!hazir || bekle || sil} onPress={() => void uygula(false)} />
+      {kayit ? <Tus tema={t} ikincil ad={sil ? 'Evet, profili ve puanları sil' : 'Profili sil'} disabled={!hazir || bekle} onPress={() => sil ? void uygula(true) : sor(true)} /> : null}
       {sil ? <Tus tema={t} ad="Vazgeç" ikincil onPress={() => sor(false)} /> : null}
-      {mesaj ? <Text accessibilityLiveRegion="polite" style={bilgi}>{mesaj}</Text> : null}
+      {mesaj ? <Text accessibilityLiveRegion="polite" style={hazir ? bilgi : { ...bilgi, color: t.hata }}>{mesaj}</Text> : null}
+      {api && !ornekMod && !hazir && mesaj ? <Tus tema={t} ad="Güncel profili yükle" ikincil
+        onPress={() => { yaz(''); yenile(n => n + 1); }} /> : null}
     </Kart>
     <HareketOyunu />
   </ScrollView>;

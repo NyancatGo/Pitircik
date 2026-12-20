@@ -6,7 +6,7 @@
 2. Profil düzenleme ekranı önceden açıksa kapatıp tekrar aç. Köprüden alınan profilin tüm alanlarını geri gönderen uygulama yeni sürüm bilgisini de taşır. Bir başkası profili kaydetmiş veya silmişse eski formun kaydı HTTP 409 ile reddedilir. Sensör puanları bu sırada değişebilir ve form kaydedilirken korunur.
 3. Eski kartı kullanmaya devam edebilirsin. Yeni OLED jestlerini denemek için [kart derleme adımlarını](../README.md) izle. Bu sürüm de 2.3 bildirir. Köprü, yeni desteği nabızdaki `mimik` alanından tanır.
 
-Köprü ortak bir profil tutar. Silme isteğinde mevcut uygulama revizyon iletmediği için silme işlemi o anda kayıtlı ortak profili kaldırır. Profili hiç okumamış eski bir istemcinin sürümsüz ilk kayıt isteğiyle yeni profil oluşturma isteği birbirinden ayırt edilemez.
+Köprü ortak bir profil tutar. Kaydetme ve silme işlemlerinde sürüm denetimi için hem uygulamayı hem köprüyü güncelle. Güncel uygulama silme isteğinde profil sürümünü gönderir. Sürüm değişmişse köprü HTTP 409 döndürür ve profili korur. **Güncel profili yükle** seçeneği kaydedilmemiş düzenlemeleri sıfırlar. Eski köprü bu silme denetimini yapmaz. Geriye dönük uyumluluk için güncel köprü de eski uygulamaların sürümsüz silme isteklerini kabul eder. Profili hiç okumamış eski bir istemcinin sürümsüz ilk kayıt isteğiyle yeni profil oluşturma isteği birbirinden ayırt edilemez.
 
 ## Beklenen davranış
 
