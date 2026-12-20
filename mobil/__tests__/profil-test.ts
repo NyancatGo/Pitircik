@@ -42,6 +42,9 @@ test('geçersiz yanıt profil silindi sayılmaz', async () => {
 });
 
 test('soru sınırları karakterleri ve UTF-8 baytlarını ayrı değerlendirir', () => {
+  expect(soruOlc('ş'.repeat(124), 'soyle').uzun).toBe(false);
+  expect(soruOlc('ş'.repeat(124) + 'a', 'soyle').uzun).toBe(true);
+  expect(soruOlc('a'.repeat(204), 'soyle').uzun).toBe(true);
   expect(soruOlc('a'.repeat(200)).uzun).toBe(false);
   expect(soruOlc('a'.repeat(201)).uzun).toBe(true);
   expect(soruOlc('ş'.repeat(125))).toMatchObject({ uzun: false, bayt: 250 });

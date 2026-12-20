@@ -3,6 +3,7 @@ import { Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions
 import Slider from '@react-native-community/slider';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { soruOlc } from '@/src/api/soru';
 import { useRobotKomut } from '@/src/bilesen/useRobotKomut';
 import { YUZ_W, YUZ_H } from '@/src/components/yuzModel';
 import RobotYuzu from '@/src/components/RobotYuzu';
@@ -47,6 +48,13 @@ export default function KumandaEkrani() {
   }, [onizleme]);
   const [metin, setMetin] = useState('');
   const [soru, setSoru] = useState('');
+  const soyle = soruOlc(metin, 'soyle');
+  const sor = soruOlc(soru);
+  const sayac = (olcum: ReturnType<typeof soruOlc>) => (
+    <Text accessibilityLiveRegion="polite" style={{ color: olcum.uzun ? tema.hata : tema.ikincilMetin }}>
+      {olcum.uzun ? 'Metni kısalt · ' : ''}{olcum.karakter}/200 karakter · {olcum.bayt}/{olcum.sinir} bayt
+    </Text>
+  );
   const [ses, setSes] = useState<number | null>(null);
   const [oyunNotu, setOyunNotu] = useState<string | null>(null);
   const sesDeger = ses ?? robot?.ses ?? 85;
@@ -105,15 +113,17 @@ export default function KumandaEkrani() {
         <Kart tema={tema}>
           <Text style={[styles.kart, { color: tema.metin }]}>Söyle ve sor</Text>
           <TextInput value={metin} onChangeText={setMetin} placeholder="Söylenecek cümle" placeholderTextColor={tema.ikincilMetin}
-            style={[styles.girdi, { color: tema.metin, borderColor: tema.kenar }]} maxLength={300} accessibilityLabel="Söylenecek cümle" />
-          <Tus ad="Bunu söylet" tema={tema} disabled={cakismaz || !metin.trim()} onPress={() => {
-            const cumle = metin.trim();
+            style={[styles.girdi, { color: tema.metin, borderColor: tema.kenar }]} accessibilityLabel="Söylenecek cümle" />
+          {sayac(soyle)}
+          <Tus ad="Bunu söylet" tema={tema} disabled={cakismaz || !soyle.soru || soyle.uzun} onPress={() => {
+            const cumle = soyle.soru;
             void komut.calistir(() => komut.soyleGonder(cumle), 'Cümle robota iletildi.');
           }} />
           <TextInput value={soru} onChangeText={setSoru} placeholder="Sorulacak soru" placeholderTextColor={tema.ikincilMetin}
-            style={[styles.girdi, { color: tema.metin, borderColor: tema.kenar }]} maxLength={200} accessibilityLabel="Sorulacak soru" />
-          <Tus ad="Bunu sor" tema={tema} ikincil disabled={cakismaz || !soru.trim()} onPress={() => {
-            const cumle = soru.trim();
+            style={[styles.girdi, { color: tema.metin, borderColor: tema.kenar }]} accessibilityLabel="Sorulacak soru" />
+          {sayac(sor)}
+          <Tus ad="Bunu sor" tema={tema} ikincil disabled={cakismaz || !sor.soru || sor.uzun} onPress={() => {
+            const cumle = sor.soru;
             void komut.calistir(() => komut.sorGonder(cumle), 'Soru robota iletildi.');
           }} />
         </Kart>

@@ -172,21 +172,29 @@ def _teslim_kimligi(deger):
     return deger if isinstance(deger, str) and _TESLIM_KIMLIK.fullmatch(deger) else None
 
 
-def metin_temizle(deger, tavan):
+def metin_temizle(deger, tavan=None):
     """Tek satır, denetim karakterisiz, kırpılmış metin. Boşsa ''."""
     if not isinstance(deger, str):
         return ""
     metin = " ".join(_DENETIM_RE.sub(" ", deger).split())
-    return metin[:tavan].rstrip() if len(metin) > tavan else metin
+    return metin[:tavan].rstrip() if tavan is not None and len(metin) > tavan else metin
 
 
-def _sayi(deger, alt, ust, ondalik=False):
+def _olcum(deger, alt, ust):
+    """H ve I değerlerini yuvarlamak etkin kural kümesini değiştirebilir."""
     if isinstance(deger, bool) or not isinstance(deger, (int, float)):
         return None
     deger = float(deger)
     if deger != deger or deger in (float("inf"), float("-inf")):
         return None
-    return round(max(alt, min(ust, deger)), 2) if ondalik else int(max(alt, min(ust, deger)))
+    return max(alt, min(ust, deger))
+
+
+def _sayi(deger, alt, ust, ondalik=False):
+    deger = _olcum(deger, alt, ust)
+    if deger is None:
+        return None
+    return round(deger, 2) if ondalik else int(deger)
 
 
 def _bool(deger):
@@ -209,8 +217,8 @@ def _nabiz_dogrula(ham):
     d = {
         "durum": durum, "m": m, "e": e,
         "s": _sayi(ham.get("s"), 0, 10),
-        "h": _sayi(ham.get("h"), 0.0, 2.0, True),
-        "i": _sayi(ham.get("i"), 0, 120),
+        "h": _olcum(ham.get("h"), 0.0, 2.0),
+        "i": _olcum(ham.get("i"), 0, 120),
         "kurallar": (lambda k: (k & 0x1FFE) if k is not None else None)(_sayi(ham.get("kurallar"), 0, 8190)),
         "sicaklik": _sayi(ham.get("sicaklik"), -40, 125, True),
         "ses": _sayi(ham.get("ses"), 0, 100),
@@ -234,6 +242,10 @@ def _nabiz_dogrula(ham):
     for alan in ("gece", "gece_kisik", "kalici_alarm", "uzak_melodi", "mimik"):
         if isinstance(ham.get(alan), bool):
             d[alan] = ham[alan]
+    for alan in ("oyun_dokun", "oyun_hareket"):
+        sayac = ham.get(alan)
+        if type(sayac) is int and 0 <= sayac <= 0xFFFFFFFF:
+            d[alan] = sayac
     yanit_ms = _sayi(ham.get("ilk_yanit_ms"), 0, 120000)
     if yanit_ms is not None:
         d["ilk_yanit_ms"] = yanit_ms
@@ -579,7 +591,7 @@ def _sohbet_dokun():
 # --------------------------------------------------------------------------
 @bp.route("/uygulama/sor", methods=["POST"])
 def uygulama_sor():
-    metin = metin_temizle(_istek_nesnesi().get("metin"), SORU_MAX + 1)
+    metin = metin_temizle(_istek_nesnesi().get("metin"))
     if not metin:
         return _hata("metin bos")
     if len(metin) > SORU_MAX:
@@ -596,14 +608,16 @@ def uygulama_sor():
 
 @bp.route("/uygulama/soyle", methods=["POST"])
 def uygulama_soyle():
-    metin = metin_temizle(_istek_nesnesi().get("metin"), SOYLE_MAX)
+    metin = metin_temizle(_istek_nesnesi().get("metin"))
     if not metin:
         return _hata("metin bos")
+    if len(metin) > SOYLE_MAX:
+        return _hata(f"Cümle {SOYLE_MAX} karakteri geçemez.")
+    if len(metin.encode("utf-8")) > 248:
+        return _hata("Cümle 248 baytı geçemez.")
     hata = _mesgul_kontrol()
     if hata:
         return hata
-    if len(("/soyle " + metin).encode("utf-8")) > 255:
-        return _hata("metin cok uzun")
     return _kuyruga_al("komut", "/soyle " + metin)
 
 
@@ -634,11 +648,11 @@ def _komut_cevir(ad, veri):
         return ("/cevrimdisi" if b else "/cevrimici", None, None) if b is not None else (None, None, "deger true/false olmali")
     if ad == "bulanik":
         s = _sayi(veri.get("s"), 0, 10)
-        h = _sayi(veri.get("h"), 0.0, 2.0, True)
-        i = _sayi(veri.get("i"), 0, 120)
+        h = _olcum(veri.get("h"), 0.0, 2.0)
+        i = _olcum(veri.get("i"), 0, 120)
         if s is None or h is None or i is None:
             return None, None, "bulanik icin S(0-10), H(0-2), I(0-120) gerekli"
-        return f"/bulanik {s} {h} {i}", None, None
+        return f"/bulanik {s} {h} {int(i) if i == int(i) else i}", None, None
     if ad == "sayac_iptal":
         hedef = str(veri.get("deger") or "hepsi").strip().lower()
         if hedef not in _IPTAL_HEDEFLERI:

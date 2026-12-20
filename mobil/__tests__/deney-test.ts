@@ -1,4 +1,5 @@
 import { acikla, csv, deneySatiri, oyunAdimi, sicrama } from '@/src/bulanik/deney';
+import { bulanikHesap } from '@/src/bulanik/motor';
 import { onizle } from '@/src/bulanik/karakter';
 
 const g = { s: 4, h: .2, i: 20 };
@@ -15,6 +16,21 @@ test('üç tarama ve seri sınırında sıçrama yok', () => {
   expect(veri.flat().every(Number.isFinite)).toBe(true);
   expect(sicrama([[1,0],[1,1],[2,99]],1)).toBe(1);
   expect(sicrama(veri, 5)).toBeLessThan(sicrama(veri, 4));
+});
+
+test('kesirli süre kural maskesini ve merkezi korur', () => {
+  const hesap = bulanikHesap(4, .2, 15.9);
+  expect(hesap.maske).toBe(396);
+  expect(hesap.m).toBeCloseTo(81.59, 2);
+});
+
+test('oyun doymuş S ve yüksek kalan H sırasında yalnızca yeni olayı sayar', () => {
+  const ilk = { ...g, s: 10, h: 1, oyun_dokun: 11, oyun_hareket: 8, uptime_sn: 42 };
+  expect(oyunAdimi('dokun', ilk, { ...ilk, oyun_dokun: 12 })).toBe(true);
+  expect(oyunAdimi('eg', ilk, { ...ilk, oyun_hareket: 9 })).toBe(true);
+  expect(oyunAdimi('eg', ilk, ilk)).toBe(false);
+  expect(oyunAdimi('dokun', g, ilk)).toBe(false);
+  expect(oyunAdimi('eg', ilk, { ...ilk, oyun_hareket: 9, uptime_sn: 1 })).toBe(false);
 });
 
 test('oyun sabit ve sert hareketi saymaz', () => {

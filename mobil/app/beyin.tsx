@@ -4,6 +4,7 @@ import Slider from '@react-native-community/slider';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useBaglanti, useOlcum } from '@/src/baglanti/BaglantiContext';
+import { girdiYaz } from '@/src/bulanik/deney';
 import { RuhGecmisi, UyelikGrafigi } from '@/src/bulanik/grafik';
 import { CIKTILAR, GIRDILER, KURALLAR, bulanikHesap, kuralAcik, sinir } from '@/src/bulanik/motor';
 import { GeriTusu, Kart, Tus } from '@/src/components/Ortak';
@@ -14,7 +15,7 @@ const girisler = ['s', 'h', 'i'] as const;
 const cikislar = ['m', 'e'] as const;
 const baslangic = { s: 4, h: 0.2, i: 20 };
 const birim = { s: '', h: ' g', i: ' sn' };
-const degerYaz = (k: keyof typeof baslangic, v: number) => v.toFixed(k === 'h' ? 2 : 0) + birim[k];
+const degerYaz = (k: keyof typeof baslangic, v: number) => girdiYaz(k, v) + birim[k];
 
 type Kare = { robot: Robot; zaman: number };
 
