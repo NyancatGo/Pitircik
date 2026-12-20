@@ -20,7 +20,31 @@ export interface Sayac {
   tur_sayisi?: number;
 }
 
+export interface Profil {
+  revizyon?: string;
+  ad: string;
+  favori: string;
+  otonom: boolean;
+  uyku: boolean;
+  sevgi: number;
+  guven: number;
+  sosyal: number;
+}
+
+export interface Karakter {
+  ifade: string;
+  stres: number;
+  merak: number;
+  bag: number;
+  istek: number;
+  uyku: number;
+  sevgi: number;
+  guven: number;
+  sosyal: number;
+}
+
 export interface Robot {
+  karakter?: Karakter;
   cevrimici: boolean;
   son_gorulme_sn: number | null;
   nabiz_sira?: number;
@@ -89,6 +113,7 @@ export interface SohbetCevabi {
 }
 
 export interface YapilacakMadde {
+  id?: string;
   no: number;
   metin: string;
   tarih: string;

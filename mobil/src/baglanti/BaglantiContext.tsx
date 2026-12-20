@@ -27,7 +27,7 @@ interface BaglantiDeger {
   yapilacaklar: YapilacakMadde[];
   yapilacakYenile: () => Promise<void>;
   yapilacakEkle: (metin: string) => Promise<void>;
-  yapilacakSil: (no: number) => Promise<void>;
+  yapilacakSil: (no: number, id?: string) => Promise<void>;
   istatistik: Istatistik | null;
   istatistikYenile: () => Promise<void>;
   /** Kayıtlı eşleşme okundu ve (eşleşme varsa) ilk durum geldi ya da süre doldu: açılış ekranı kapanabilir. */
@@ -304,14 +304,14 @@ export function BaglantiSaglayici({ children }: { children: React.ReactNode }) {
     if (!sinyal.aborted) await yapilacakYenile();
   }, [api, ornekMod, yapilacakYenile]);
 
-  const yapilacakSil = useCallback(async (no: number) => {
+  const yapilacakSil = useCallback(async (no: number, id?: string) => {
     if (ornekMod) {
       setOrnekYapilacaklar((onceki) => onceki.filter((m) => m.no !== no));
       return;
     }
     const sinyal = oturum.current?.signal;
     if (!api || !sinyal || sinyal.aborted) throw new ApiHatasi('baglanti', 'Köprüye ulaşılamadı.');
-    await api.yapilacakSil(no, sinyal);
+    await api.yapilacakSil(no, sinyal, id);
     if (!sinyal.aborted) await yapilacakYenile();
   }, [api, ornekMod, yapilacakYenile]);
 

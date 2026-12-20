@@ -1,3 +1,5 @@
+import { useReducedMotion } from 'react-native-reanimated';
+import { soruOlc } from '@/src/api/soru';
 import { memo, useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, FlatList, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { router, useFocusEffect } from 'expo-router';
@@ -6,7 +8,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useBaglanti } from '@/src/baglanti/BaglantiContext';
 import { ApiHatasi, hataYazisi } from '@/src/api/istemci';
 import { KlavyeKacin } from '@/src/components/KlavyeKacin';
-import { Isaret, PitiSimge } from '@/src/components/Ortak';
+import { Isaret, PitiSimge, Tus } from '@/src/components/Ortak';
 import { useTema } from '@/src/tema/useTema';
 import type { Tema } from '@/src/tema/renkler';
 import type { SohbetTuru } from '@/src/types/robot';
@@ -56,12 +58,14 @@ function simdiSaat(): string {
 
 /** Yalnız kendisi yeniden çizilen üç nokta; sohbet listesini her 400 ms'de çizdirmez. */
 function Noktalar({ renk }: { renk: string }) {
+  const azalt = useReducedMotion();
   const [n, setN] = useState(1);
   useEffect(() => {
+    if (azalt) return;
     const zaman = setInterval(() => setN((x) => (x % 3) + 1), 400);
     return () => clearInterval(zaman);
-  }, []);
-  return <Text style={[styles.mesaj, { color: renk }]}>{'.'.repeat(n)}</Text>;
+  }, [azalt]);
+  return <Text style={[styles.mesaj, { color: renk }]}>{'.'.repeat(azalt ? 3 : n)}</Text>;
 }
 
 function CanliBalon({ bekleyen, yazi, tema }: { bekleyen: BekleyenSoru | null; yazi: string | null; tema: Tema }) {
@@ -118,6 +122,8 @@ const Mesaj = memo(function Mesaj({ tur, tema }: { tur: SohbetTuru; tema: Tema }
 
 export default function SohbetEkrani() {
   const { durum, sohbet, sorGonder, sohbetYenile, ornekMod, baglanti } = useBaglanti();
+  const azalt = useReducedMotion();
+  const [odakta, odakla] = useState(false);
   const [metin, setMetin] = useState('');
   const [gonderiliyor, setGonderiliyor] = useState(false);
   const [hata, setHata] = useState<string | null>(null);
@@ -166,16 +172,17 @@ export default function SohbetEkrani() {
   useEffect(() => {
     const uzunluk = sohbet.turlar.length;
     // Sohbet ilk kez dolunca liste en üstten aşağı kaymasın, doğrudan en altta açılsın.
-    const animasyonlu = oncekiUzunluk.current > 0;
+    const animasyonlu = !azalt && oncekiUzunluk.current > 0;
     oncekiUzunluk.current = uzunluk;
     if (uzunluk === 0 && !canliVar) return;
     const zaman = setTimeout(() => liste.current?.scrollToEnd({ animated: animasyonlu }), animasyonlu ? 100 : 0);
     return () => clearTimeout(zaman);
-  }, [sohbet.turlar.length, sohbet.sohbet_surum, canliVar]);
+  }, [sohbet.turlar.length, sohbet.sohbet_surum, canliVar, azalt]);
 
+  const { soru, uzun, karakter, bayt } = soruOlc(metin);
+  const gonderilemez = engelli || !soru || uzun;
   async function gonder() {
-    const soru = metin.trim();
-    if (!soru || engelli || gonderKilit.current) return;
+    if (gonderilemez || gonderKilit.current) return;
     gonderKilit.current = true;
     setGonderiliyor(true);
     setHata(null);
@@ -199,7 +206,7 @@ export default function SohbetEkrani() {
     }
   }
 
-  const altBaslik = ornekMod ? 'Örnek mod' : cevrimdisi ? 'Robot çevrimdışı'
+  const altBaslik = ornekMod ? 'Örnek mod' : cevrimdisi ? (baglanti ? 'Robot çevrimdışı' : 'Henüz eşleşmedi')
     : mesgul ? 'Robot meşgul' : 'Yanıtı robot seslendirir';
   const ipucu = gunlukDoldu ? 'Günlük soru sınırı doldu' : cevrimdisi ? 'Robot çevrimdışı' : mesgul ? 'Pıtırcık meşgul…' : 'Bir soru yaz…';
 
@@ -237,10 +244,8 @@ export default function SohbetEkrani() {
               <PitiSimge boyut={58} />
               <Text style={[styles.bosBaslik, { color: tema.metin }]}>{cevrimdisi ? (baglanti ? 'Pıtırcık çevrimdışı' : 'Pıtırcık’la eşleş') : 'İlk sorunu sor'}</Text>
               {cevrimdisi ? (
-                <Pressable accessibilityRole="button" onPress={() => router.push('/baglanti')} style={styles.baglan}>
-                  <Text style={[styles.ornekMetin, { color: tema.vurgu }]}>{baglanti ? 'Bağlantıyı kontrol et' : 'Eşleştirmeyi aç'}</Text>
-                  <Isaret ad="ok" renk={tema.vurgu} boyut={15} />
-                </Pressable>
+                <Tus tema={tema} simge="baglanti" ad={baglanti ? 'Bağlantıyı kontrol et' : 'Eşleştirmeyi aç'}
+                  onPress={() => router.navigate('/baglanti')} />
               ) : (
                 <View style={styles.ornekler}>
                   {ornekSorular.map((soru) => (
@@ -259,23 +264,26 @@ export default function SohbetEkrani() {
         {hata || yenilemeHatasi ? (
           <View>
             <Text accessibilityLiveRegion="polite" style={[styles.hata, { color: tema.hata }]}>{hata || yenilemeHatasi}</Text>
-            {hata && metin.trim() && !hata.includes('ulaşmış olabilir') ? (
+            {hata && !gonderilemez && !hata.includes('ulaşmış olabilir') ? (
               <Pressable accessibilityRole="button" onPress={gonder} style={styles.baglan}>
                 <Text style={[styles.ornekMetin, { color: tema.vurgu }]}>Yeniden dene</Text>
               </Pressable>
             ) : null}
           </View>
         ) : null}
-        <View style={[styles.yazma, { backgroundColor: tema.yuzey, borderColor: tema.kenar }]}>
-          <TextInput ref={girdi} value={metin} onChangeText={setMetin} onSubmitEditing={gonder} returnKeyType="send"
+        {karakter > 0 ? <Text accessibilityLiveRegion={uzun ? 'polite' : 'none'} style={{ color: uzun ? tema.hata : tema.ikincilMetin, textAlign: 'right', marginVertical: 4 }}>
+          {uzun ? 'Soruyu kısalt · ' : ''}{karakter}/200 karakter · {bayt}/250 bayt
+        </Text> : null}
+        {cevrimdisi && sohbet.turlar.length === 0 ? null : <View style={[styles.yazma, { backgroundColor: tema.yuzey, borderColor: uzun ? tema.hata : odakta ? tema.vurgu : tema.kenar }]}>
+          <TextInput ref={girdi} onFocus={() => odakla(true)} onBlur={() => odakla(false)} value={metin} onChangeText={setMetin} onSubmitEditing={gonder} returnKeyType="send"
             placeholder={ipucu} placeholderTextColor={tema.ikincilMetin} style={[styles.girdi, { color: tema.metin }]}
-            maxLength={200} editable={!engelli} accessibilityLabel="Pıtırcık’a soru" />
-          <Pressable accessibilityRole="button" accessibilityLabel="Soruyu gönder" accessibilityState={{ disabled: engelli || !metin.trim() }}
-            disabled={engelli || !metin.trim()} onPress={gonder}
-            style={({ pressed }) => [styles.gonder, { backgroundColor: tema.anaEylem, opacity: engelli || !metin.trim() ? 0.45 : pressed ? 0.7 : 1 }]}>
+            editable={!engelli} accessibilityLabel="Pıtırcık’a soru" />
+          <Pressable accessibilityRole="button" accessibilityLabel="Soruyu gönder" accessibilityState={{ disabled: gonderilemez }}
+            disabled={gonderilemez} onPress={gonder}
+            style={({ pressed }) => [styles.gonder, { backgroundColor: tema.anaEylem, opacity: gonderilemez ? 0.45 : pressed ? 0.7 : 1 }]}>
             <Isaret ad="gonder" renk={tema.eylemMetin} boyut={21} />
           </Pressable>
-        </View>
+        </View>}
       </View>
     </KlavyeKacin>
   );

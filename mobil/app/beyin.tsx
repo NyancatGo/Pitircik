@@ -1,13 +1,12 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import Slider from '@react-native-community/slider';
-import { router } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useBaglanti, useOlcum } from '@/src/baglanti/BaglantiContext';
 import { RuhGecmisi, UyelikGrafigi } from '@/src/bulanik/grafik';
 import { CIKTILAR, GIRDILER, KURALLAR, bulanikHesap, kuralAcik, sinir } from '@/src/bulanik/motor';
-import { Kart, Tus } from '@/src/components/Ortak';
+import { GeriTusu, Kart, Tus } from '@/src/components/Ortak';
 import { useTema } from '@/src/tema/useTema';
 import type { Robot } from '@/src/types/robot';
 
@@ -71,8 +70,8 @@ export default function BeyinEkrani() {
   return (
     <ScrollView style={{ backgroundColor: tema.zemin }} contentContainerStyle={[st.icerik, { paddingTop: insets.top + 6, paddingBottom: insets.bottom + 32 }]}>
       <View style={st.satir}>
-        <Pressable accessibilityRole="button" onPress={() => router.back()} style={st.tus}><Text style={[st.link, { color: tema.vurgu }]}>Geri</Text></Pressable>
-        <Text style={kisa}>Mamdani · 12 kural · Alan merkezi</Text>
+        <GeriTusu tema={tema} />
+        <Text style={[kisa, { flexShrink: 1, textAlign: 'right' }]}>Mamdani · 12 kural · Alan merkezi</Text>
       </View>
       <Text accessibilityRole="header" style={[st.buyuk, { color: tema.metin }]}>Beyin</Text>
       <View style={[st.secim, { backgroundColor: tema.yuzey2 }]}>

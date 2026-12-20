@@ -1,9 +1,17 @@
+import { useState } from 'react';
+import { router } from 'expo-router';
 import { Pressable, StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
 import { SymbolView } from 'expo-symbols';
 import * as Haptics from 'expo-haptics';
 import type { Tema } from '@/src/tema/renkler';
 
 const isaretler = {
+  geri: { ios: 'chevron.left', android: 'chevron_left', web: 'chevron_left' },
+  beyin: { ios: 'brain', android: 'psychology', web: 'psychology' },
+  sunum: { ios: 'play.rectangle', android: 'slideshow', web: 'slideshow' },
+  sinyal: { ios: 'waveform.path.ecg', android: 'monitor_heart', web: 'monitor_heart' },
+  deney: { ios: 'flask', android: 'science', web: 'science' },
+  qr: { ios: 'qrcode.viewfinder', android: 'qr_code_scanner', web: 'qr_code_scanner' },
   sohbet: { ios: 'bubble.left', android: 'chat', web: 'chat' },
   baglanti: { ios: 'link', android: 'link', web: 'link' },
   yenile: { ios: 'arrow.clockwise', android: 'refresh', web: 'refresh' },
@@ -32,6 +40,17 @@ export function PitiSimge({ boyut = 42 }: { boyut?: number }) {
       <View style={[styles.goz, { width: boyut * 0.16, height: boyut * 0.28 }]} />
       <View style={[styles.goz, { width: boyut * 0.16, height: boyut * 0.28 }]} />
     </View>
+  );
+}
+
+export function GeriTusu({ tema }: { tema: Tema }) {
+  return (
+    <Pressable accessibilityRole="button" accessibilityLabel="Geri"
+      onPress={() => router.canGoBack() ? router.back() : router.replace('/')}
+      style={({ pressed }) => [styles.geri, { backgroundColor: pressed ? tema.vurguYumusak : tema.yuzey, borderColor: tema.kenar }]}>
+      <Isaret ad="geri" renk={tema.vurgu} boyut={20} />
+      <Text style={{ color: tema.metin, fontWeight: '700' }}>Geri</Text>
+    </Pressable>
   );
 }
 
@@ -85,20 +104,40 @@ export function Tus({ ad, onPress, tema, ikincil = false, disabled = false, acce
   );
 }
 
+export function BaglantiKes({ tema, onay }: { tema: Tema; onay: () => Promise<void> }) {
+  const [sor, setSor] = useState(false);
+  const [bekle, setBekle] = useState(false);
+  const [hata, setHata] = useState(false);
+  if (!sor) return <Tus ad="Bağlantıyı kes" tema={tema} ikincil onPress={() => setSor(true)} />;
+  return (
+    <View style={{ gap: 8 }}>
+      <Text accessibilityLiveRegion="polite" style={{ color: hata ? tema.hata : tema.metin }}>
+        {hata ? 'Eşleştirme kaldırılamadı. Tekrar dene.' : 'Kayıtlı eşleştirme bu cihazdan silinecek. Devam edilsin mi?'}
+      </Text>
+      <Tus ad="Vazgeç" tema={tema} disabled={bekle} onPress={() => { setSor(false); setHata(false); }} />
+      <Tus ad="Eşleştirmeyi kaldır" tema={tema} ikincil disabled={bekle} onPress={async () => {
+        setBekle(true);
+        try { await onay(); } catch { setHata(true); } finally { setBekle(false); }
+      }} />
+    </View>
+  );
+}
+
 export function Kart({ children, tema, style }: { children: React.ReactNode; tema: Tema; style?: StyleProp<ViewStyle> }) {
   return <View style={[styles.kart, { backgroundColor: tema.yuzey, borderColor: tema.kenar }, style]}>{children}</View>;
 }
 
 const styles = StyleSheet.create({
+  geri: { minHeight: 44, flexDirection: 'row', alignSelf: 'flex-start', alignItems: 'center', paddingLeft: 7, paddingRight: 14, borderRadius: 22, borderWidth: 1 },
   rozet: { flexDirection: 'row', alignItems: 'center', gap: 6, borderWidth: 1, borderRadius: 20, paddingHorizontal: 11, paddingVertical: 7 },
   nokta: { width: 7, height: 7, borderRadius: 4 },
   rozetMetin: { fontSize: 13, fontWeight: '600' },
   tus: { minHeight: 50, borderRadius: 16, borderWidth: 1, flexDirection: 'row', gap: 8, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 14, paddingVertical: 11 },
   tusMetin: { fontSize: 15, fontWeight: '700', flexShrink: 1, textAlign: 'center' },
-  kart: { borderRadius: 23, borderWidth: 1, padding: 16, gap: 12 },
+  kart: { borderRadius: 20, borderWidth: 1, padding: 16, gap: 12 },
   piti: { backgroundColor: '#2B2230', flexDirection: 'row', alignItems: 'center', justifyContent: 'center' },
   goz: { backgroundColor: '#FFCC8F', borderRadius: 20 },
   sayfaBasligi: { gap: 7 },
-  sayfaAdi: { fontSize: 39, lineHeight: 45, fontWeight: '800', letterSpacing: -1.7 },
+  sayfaAdi: { fontSize: 34, lineHeight: 41, fontWeight: '800', letterSpacing: -1.1 },
   aciklama: { fontSize: 15, lineHeight: 21 },
 });

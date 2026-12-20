@@ -1,3 +1,4 @@
+import { useReducedMotion } from 'react-native-reanimated';
 import { Tabs } from 'expo-router';
 import { StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -13,11 +14,14 @@ const sekmeler = [
 ] as const;
 
 export default function TabLayout() {
+  const azalt = useReducedMotion();
   const tema = useTema();
   const { bottom } = useSafeAreaInsets();
   return (
     <Tabs screenOptions={{
       headerShown: false,
+      animation: azalt ? 'none' : 'fade',
+      sceneStyle: { backgroundColor: tema.zemin },
       tabBarActiveTintColor: tema.vurgu,
       tabBarInactiveTintColor: tema.ikincilMetin,
       tabBarStyle: {
@@ -25,7 +29,7 @@ export default function TabLayout() {
         height: 65 + bottom, paddingTop: 7, paddingBottom: Math.max(6, bottom),
       },
       tabBarItemStyle: { paddingHorizontal: 3 },
-      tabBarLabelStyle: { fontSize: 11, fontWeight: '700', paddingBottom: 3 },
+      tabBarLabelStyle: { fontSize: 12, fontWeight: '700', paddingBottom: 3 },
       tabBarHideOnKeyboard: true,
     }}>
       {sekmeler.map(([name, title, simge]) => (
@@ -43,5 +47,5 @@ export default function TabLayout() {
 }
 
 const styles = StyleSheet.create({
-  simge: { width: 50, height: 30, borderRadius: 13, alignItems: 'center', justifyContent: 'center' },
+  simge: { width: 54, height: 30, borderRadius: 15, alignItems: 'center', justifyContent: 'center' },
 });
