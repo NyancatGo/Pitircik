@@ -315,12 +315,16 @@ Ardından köprüyü yeniden başlat.
 
 [**Pıtırcık 1.4.0 APK’yı indir**](https://github.com/NyancatGo/Pitircik/releases/download/mobil-v1.4.0/Pitircik-1.4.0-arm64.apk) · [SHA-256](https://github.com/NyancatGo/Pitircik/releases/download/mobil-v1.4.0/SHA256.txt) · [Sürüm sayfası](https://github.com/NyancatGo/Pitircik/releases/tag/mobil-v1.4.0)
 
-**Android 7.0 ve üzeri · ARM64 · sürüm kodu 7**
+**Android 7.0 ve üzeri · ARM64 · 35,7 MiB · sürüm kodu 7**
+
+[Doğrulanmış derleme](https://github.com/NyancatGo/Pitircik/actions/runs/50611351383) · [Aynı sürümün köprü kodu](https://github.com/NyancatGo/Pitircik/tree/mobil-v1.4.0/kopru)
+
+SHA-256  `bfc13c2f7243057a8f17ec100e84466200ab92707d463d9221ec28693889958c`
 
 Önceki [1.3.0 paketi ve sunum rehberi](ciktilar/mobil-1.3.0) arşivde kalır.
 
 1. Telefonda depoya erişimi olan GitHub hesabınla oturum aç ve APK’yı indir.
-2. APK’yı aç, gerekirse Android’in yükleme iznini onayla. Ders gösterimi için debug imzası kullanılır. Android imza uyuşmazlığı bildirirse eski uygulamayı kaldırmadan önce eşleştirme bilgilerini sakla.
+2. APK’yı aç, gerekirse Android’in yükleme iznini onayla. Ders gösterimi için debug imzası kullanılır. Arşivdeki 1.3.0 ile paket adı ve imza sertifikası aynı. Önce mevcut uygulamayı kaldırmadan güncellemeyi dene.
 3. **Örnek modu dene → Keşfet → Beyin → Simülasyon** yolunu izle. Örnek mod robota komut göndermez.
 
 Kurulu APK için Metro ya da Expo Go gerekmez. Geliştirme ve APK derleme: [`mobil/README.md`](mobil/README.md).
@@ -456,7 +460,7 @@ Pitircik/
 
 ## Doğrulama ve testler
 
-Son robot ve köprü kontrolünde **682 çevrimdışı kontrol geçti**. Mobil doğrulamada ayrıca 55 Jest testi geçti, web ve Android Hermes paketleri üretildi. 990 örneklik eFLL karşılaştırması ve 1.3.0 APK doğrulaması önceki sürümün sonuçlarıdır.
+Son robot ve köprü kontrolünde **682 çevrimdışı kontrol geçti**. Mobil doğrulamada ayrıca 55 Jest testi geçti, web ve Android Hermes paketleri üretildi. 990 örneklik eFLL karşılaştırması önceki sürüme aittir.
 
 | Kontrol | Sonuç |
 |---|---|
@@ -468,7 +472,7 @@ Son robot ve köprü kontrolünde **682 çevrimdışı kontrol geçti**. Mobil d
 | Mobil · TypeScript ve ESLint | Temiz |
 | Mobil web · 12 ekran | 320, 390 ve 768 piksel genişliklerinde kontroller geçti. Altı araçtan geri dönüş, QR ekranından elle bağlantıya geçiş ve örnek sohbet denendi. |
 | Telefondaki motor ile eFLL karşılaştırması | 990 örnekte aynı etkin kurallar, en büyük fark 0,0001 puanın altında |
-| Android 1.3.0 | ARM64 APK derlendi; imza, hizalama ve paket içeriği doğrulandı |
+| Android 1.4.0 | ARM64 APK derlendi. İmza, ZIP hizalaması, arşiv bütünlüğü ve sürüm bilgileri doğrulandı. |
 
 ### ESP32-S3 derlemesi ve ek kontroller
 
