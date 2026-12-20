@@ -1,11 +1,10 @@
 import { useEffect } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { router } from 'expo-router';
+import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { RuhGecmisi } from '@/src/bulanik/grafik';
 import { useBaglanti, useOlcum } from '@/src/baglanti/BaglantiContext';
-import { Kart } from '@/src/components/Ortak';
+import { GeriTusu, Kart } from '@/src/components/Ortak';
 import { useTema } from '@/src/tema/useTema';
 import type { Tema } from '@/src/tema/renkler';
 
@@ -25,7 +24,7 @@ export default function TeknikEkran() {
 
   return (
     <ScrollView style={{ backgroundColor: tema.zemin }} contentContainerStyle={[styles.icerik, { paddingTop: insets.top + 12, paddingBottom: insets.bottom + 28 }]}>
-      <Pressable accessibilityRole="button" onPress={() => router.back()}><Text style={[styles.geri, { color: tema.vurgu }]}>Geri</Text></Pressable>
+      <GeriTusu tema={tema} />
       <Text accessibilityRole="header" style={[styles.baslik, { color: tema.metin }]}>Durum</Text>
       <Text style={[styles.alt, { color: tema.ikincilMetin }]}>
         {ornekMod ? 'Örnek mod. Bu sayılar canlı ölçüm değildir.' : son ? 'Köprüden son yanıt · ' + son : 'Köprüden veri bekleniyor.'}
@@ -98,7 +97,6 @@ function Satir({ ad, deger, tema }: { ad: string; deger: string; tema: Tema }) {
 
 const styles = StyleSheet.create({
   icerik: { paddingHorizontal: 20, gap: 12, width: '100%', maxWidth: 680, alignSelf: 'center' },
-  geri: { fontWeight: '700', fontSize: 16, minHeight: 36 },
   baslik: { fontSize: 34, fontWeight: '800', letterSpacing: -1.2 },
   alt: { fontSize: 14, lineHeight: 20, marginTop: -4 },
   kart: { fontSize: 18, fontWeight: '800' },

@@ -1,5 +1,5 @@
 import { useCallback, useState } from 'react';
-import { useFocusEffect } from 'expo-router';
+import { router, useFocusEffect } from 'expo-router';
 import { Alert, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import { useBaglanti } from '@/src/baglanti/BaglantiContext';
@@ -42,6 +42,7 @@ export default function AsistanEkrani() {
   const insets = useSafeAreaInsets();
   const tema = useTema();
   const robot = durum?.robot;
+  const komutKapali = calisiyor || (!ornekMod && (!api || !robot?.cevrimici));
 
   // Sekme açık kaldığı için her gelişte tazele: robota sesle eklenen maddeler de görünsün.
   useFocusEffect(useCallback(() => {
@@ -67,6 +68,8 @@ export default function AsistanEkrani() {
   }
 
   async function sayacKur() {
+    setBilgi(null);
+    setTeslim(null);
     const n = Number(dakika.trim());
     if (tur !== 'pomodoro' && (!Number.isInteger(n) || n < 1 || n > 180)) {
       setHata('Dakika 1–180 arasında bir tam sayı olmalı.');
@@ -78,20 +81,23 @@ export default function AsistanEkrani() {
       setHata('Çalışma ve mola 0–180 dakika arası, tur sayısı 1–12 olmalı.');
       return;
     }
-    if (ornekMod || !api) {
-      setBilgi('Sayaç örnek modda kuruldu.');
+    if (ornekMod) {
+      setHata(null);
+      setBilgi('Örnek modda denendi. Gerçek sayaç kurulmadı.');
       return;
     }
+    if (!api) return;
     await islem(async () => { await api.sayac(tur === 'pomodoro'
       ? { tur, calisma_dk: c, mola_dk: m, tur_sayisi: t }
       : { tur, dakika: n, etiket, mesaj: etiket }, setTeslim); }, 'Sayaç komutu gönderildi.');
   }
 
   async function oyun(turAdi: 'zar' | 'yazitura' | 'tkm', oyuncu?: 'tas' | 'kagit' | 'makas') {
-    if (ornekMod || !api) {
+    if (ornekMod) {
       setBilgi('Oyun örnek modda başlatıldı.');
       return;
     }
+    if (!api) return;
     await islem(async () => {
       const { sonuc } = await api.oyun({ tur: turAdi, adet: turAdi === 'zar' ? 2 : undefined, oyuncu }, setTeslim);
       if (turAdi === 'zar' && Array.isArray(sonuc?.sonuclar)) return 'Zarlar: ' + sonuc.sonuclar.join(' ve ');
@@ -103,7 +109,7 @@ export default function AsistanEkrani() {
   return (
     <KlavyeKacin>
       <ScrollView style={[styles.ekran, { backgroundColor: tema.zemin }]} contentContainerStyle={[styles.icerik, { paddingTop: insets.top + 16, paddingBottom: insets.bottom + 30 }]} keyboardShouldPersistTaps="handled">
-        <SayfaBasligi ad="Asistan" tema={tema} />
+        <SayfaBasligi ad="Asistan" tema={tema} aciklama={ornekMod ? 'Örnek mod · Komutlar robota gönderilmez.' : undefined} />
         <View style={[styles.bolumler, { backgroundColor: tema.yuzey2, borderColor: tema.kenar }]}>
           {BOLUMLER.map(([ad, simge]) => {
             const secili = bolum === ad;
@@ -118,6 +124,9 @@ export default function AsistanEkrani() {
             );
           })}
         </View>
+        {!ornekMod && (!api || (!robot?.cevrimici && bolum !== 'Listem')) ?
+          <Tus tema={tema} simge="baglanti" ad={api ? 'Bağlantıyı kontrol et' : 'Pıtırcık’ı eşleştir'}
+            onPress={() => router.navigate('/baglanti')} /> : null}
         {hata ? <Text style={[styles.hata, { color: tema.hata }]}>{hata}</Text> : null}
         {teslim && !(teslim === 'uygulandi' && bilgi) ? <Text accessibilityLiveRegion="polite"
           style={[styles.bilgi, { color: teslim === 'uygulandi' ? tema.basari : tema.ikincilMetin }]}>
@@ -136,7 +145,7 @@ export default function AsistanEkrani() {
                 <KalanSure kalanSn={s.kalan_sn} style={[styles.sayacSure, { color: tema.vurgu }]} />
               </View>
             ))}
-            <Tus ad="Tüm sayaçları iptal et" tema={tema} ikincil disabled={calisiyor} onPress={() => {
+            <Tus ad="Tüm sayaçları iptal et" tema={tema} ikincil disabled={komutKapali} onPress={() => {
               if (!ornekMod) islem(() => komutGonder('sayac_iptal', { deger: 'hepsi' }), 'Sayaçlar iptal edildi.');
             }} />
           </Kart>
@@ -146,7 +155,7 @@ export default function AsistanEkrani() {
           <Text style={[styles.kartBaslik, { color: tema.metin }]}>Yeni sayaç</Text>
           <View style={styles.secimler}>
             {(['zamanlayici', 'hatirlatma', 'pomodoro'] as const).map((ad) => (
-              <Pressable key={ad} onPress={() => setTur(ad)} style={[styles.secim, { borderColor: tur === ad ? tema.vurgu : tema.kenar }]} accessibilityRole="button" accessibilityLabel={ad}>
+              <Pressable key={ad} onPress={() => setTur(ad)} style={[styles.secim, { backgroundColor: tur === ad ? tema.vurguYumusak : 'transparent', borderColor: tur === ad ? tema.vurgu : tema.kenar }]} accessibilityRole="button" accessibilityState={{ selected: tur === ad }}>
                 <Text style={{ color: tur === ad ? tema.vurgu : tema.ikincilMetin, fontWeight: '600' }}>{ad === 'zamanlayici' ? 'Zamanlayıcı' : ad === 'hatirlatma' ? 'Hatırlatma' : 'Pomodoro'}</Text>
               </Pressable>
             ))}
@@ -163,7 +172,7 @@ export default function AsistanEkrani() {
               <Girdi ad={tur === 'hatirlatma' ? 'Mesaj' : 'Etiket (isteğe bağlı)'} deger={etiket} onChange={setEtiket} tema={tema} metin />
             </>
           )}
-          <Tus ad={calisiyor ? 'Gönderiliyor…' : 'Sayacı kur'} tema={tema} onPress={sayacKur} disabled={calisiyor} />
+          <Tus ad={calisiyor ? 'Gönderiliyor…' : 'Sayacı kur'} tema={tema} onPress={sayacKur} disabled={komutKapali} />
         </Kart>
 
         {api && !ornekMod && robot?.kalici_alarm ? <AlarmKarti key={api.adres} api={api} tema={tema} /> : null}
@@ -186,14 +195,14 @@ export default function AsistanEkrani() {
         <Kart tema={tema}>
           <Text style={[styles.kartBaslik, { color: tema.metin }]}>Küçük oyunlar</Text>
           <View style={styles.ikiTus}>
-            <View style={styles.esnek}><Tus ad="2 zar" simge="zar" tema={tema} ikincil disabled={calisiyor} onPress={() => oyun('zar')} /></View>
-            <View style={styles.esnek}><Tus ad="Yazı-tura" simge="para" tema={tema} ikincil disabled={calisiyor} onPress={() => oyun('yazitura')} /></View>
+            <View style={styles.esnek}><Tus ad="2 zar" simge="zar" tema={tema} ikincil disabled={komutKapali} onPress={() => oyun('zar')} /></View>
+            <View style={styles.esnek}><Tus ad="Yazı-tura" simge="para" tema={tema} ikincil disabled={komutKapali} onPress={() => oyun('yazitura')} /></View>
           </View>
           <Text style={[styles.metin, { color: tema.ikincilMetin }]}>Taş · Kâğıt · Makas</Text>
           <View style={styles.ikiTus}>
             {([['Taş', 'tas'], ['Kâğıt', 'kagit'], ['Makas', 'makas']] as const).map(([ad, kimlik]) => (
               <View key={kimlik} style={styles.esnek}>
-                <Tus ad={ad} tema={tema} ikincil disabled={calisiyor} onPress={() => oyun('tkm', kimlik)} />
+                <Tus ad={ad} tema={tema} ikincil disabled={komutKapali} onPress={() => oyun('tkm', kimlik)} />
               </View>
             ))}
           </View>
@@ -205,11 +214,12 @@ export default function AsistanEkrani() {
           <Text style={[styles.kartBaslik, { color: tema.metin }]}>Yapılacaklar</Text>
           <View style={styles.ekleme}>
             <TextInput
+              editable={!calisiyor && (ornekMod || !!api)}
               value={yeniMadde}
               onChangeText={setYeniMadde}
               onSubmitEditing={() => {
                 const metin = yeniMadde.trim();
-                if (metin) islem(() => yapilacakEkle(metin), 'Madde eklendi.').then((tamam) => { if (tamam) setYeniMadde(''); });
+                if (metin && !calisiyor && (ornekMod || api)) islem(() => yapilacakEkle(metin), 'Madde eklendi.').then((tamam) => { if (tamam) setYeniMadde(''); });
               }}
               placeholder="Yeni bir iş ekle…"
               placeholderTextColor={tema.ikincilMetin}
@@ -220,7 +230,7 @@ export default function AsistanEkrani() {
             <Tus ad="Ekle" tema={tema} onPress={() => {
               const metin = yeniMadde.trim();
               if (metin) islem(() => yapilacakEkle(metin), 'Madde eklendi.').then((tamam) => { if (tamam) setYeniMadde(''); });
-            }} disabled={!yeniMadde.trim() || calisiyor} />
+            }} disabled={!yeniMadde.trim() || calisiyor || (!ornekMod && !api)} />
           </View>
           {yapilacaklar.length === 0 ? <Text style={[styles.metin, { color: tema.ikincilMetin }]}>Henüz yapılacak eklenmedi.</Text> : null}
           {yapilacaklar.map((madde) => (
@@ -267,7 +277,7 @@ const styles = StyleSheet.create({
   ekran: { flex: 1 },
   icerik: { padding: 20, paddingTop: 56, paddingBottom: 40, gap: 16, maxWidth: 620, width: '100%', alignSelf: 'center' },
   bolumler: { borderWidth: 1, padding: 4, borderRadius: 18, flexDirection: 'row', gap: 3 },
-  bolumTusu: { flex: 1, minHeight: 44, borderWidth: 1, borderRadius: 14, gap: 5, paddingHorizontal: 4, flexDirection: 'row', alignItems: 'center', justifyContent: 'center' },
+  bolumTusu: { flex: 1, minHeight: 44, borderWidth: 1, borderRadius: 14, gap: 5, paddingVertical: 7, paddingHorizontal: 2, flexDirection: 'column', alignItems: 'center', justifyContent: 'center' },
   bolumYazi: { fontSize: 12, fontWeight: '700', flexShrink: 1, textAlign: 'center' },
   hata: { fontSize: 14, lineHeight: 20 },
   bilgi: { fontSize: 14, lineHeight: 20 },
@@ -275,12 +285,12 @@ const styles = StyleSheet.create({
   metin: { fontSize: 15, lineHeight: 22 },
   sayacSatir: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 },
   sayacSure: { fontSize: 25, fontWeight: '700', fontVariant: ['tabular-nums'] },
-  secimler: { flexDirection: 'row', gap: 7 },
-  secim: { borderWidth: 1, borderRadius: 12, paddingHorizontal: 10, paddingVertical: 9 },
+  secimler: { flexDirection: 'row', flexWrap: 'wrap', gap: 7 },
+  secim: { flexGrow: 1, minHeight: 44, justifyContent: 'center', alignItems: 'center', borderWidth: 1, borderRadius: 12, paddingHorizontal: 10, paddingVertical: 9 },
   ikiGirdi: { gap: 10 },
   girdiKart: { gap: 6 },
   etiket: { fontSize: 13, fontWeight: '600' },
-  girdi: { minHeight: 46, borderWidth: 1, borderRadius: 12, paddingHorizontal: 12, fontSize: 16 },
+  girdi: { minWidth: 0, minHeight: 46, borderWidth: 1, borderRadius: 12, paddingHorizontal: 12, fontSize: 16 },
   ikiTus: { flexDirection: 'row', gap: 10 },
   esnek: { flex: 1 },
   ekleme: { flexDirection: 'row', alignItems: 'center', gap: 8 },

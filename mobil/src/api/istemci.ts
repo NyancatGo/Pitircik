@@ -10,7 +10,7 @@ import type {
   YapilacakMadde,
 } from '@/src/types/robot';
 
-export type ApiHataTuru = 'baglanti' | 'zaman_asimi' | 'anahtar' | 'mesgul' | 'cevrimdisi' | 'sunucu' | 'gecersiz';
+export type ApiHataTuru = 'profil_degisti' | 'baglanti' | 'zaman_asimi' | 'anahtar' | 'mesgul' | 'cevrimdisi' | 'sunucu' | 'gecersiz';
 
 export class ApiHatasi extends Error {
   constructor(
@@ -144,6 +144,10 @@ export class PitircikApi {
         }
         if (!yanit.ok) {
           const mesaj = typeof veri.hata === 'string' ? veri.hata : `HTTP ${yanit.status}`;
+          if (yol.startsWith('/uygulama/karakter')) {
+            if (yanit.status === 409) throw new ApiHatasi('profil_degisti', 'Profil başka bir cihazda değişti veya silindi.', 409);
+            if (yanit.status === 503) throw new ApiHatasi('sunucu', 'Köprü profil dosyasına erişemiyor.', 503);
+          }
           const tur: ApiHataTuru = yanit.status === 401
             ? 'anahtar'
             : yanit.status === 409
@@ -239,10 +243,19 @@ export class PitircikApi {
     });
   }
 
-  profil(method: 'GET' | 'POST' | 'DELETE', govde?: Profil) {
-    return this.istek<{ profil: Profil | null }>('/uygulama/karakter', {
-      method, govde, deneme: 0, sinyal: this.oturumSinyali,
+  async profil(method: 'GET' | 'POST' | 'DELETE', govde?: Profil) {
+    if (method === 'DELETE' && !govde?.revizyon) {
+      throw new ApiHatasi('gecersiz', 'Silmek için köprüyü güncelleyip profili yeniden yükle.');
+    }
+    const ek = method === 'DELETE' ? '?revizyon=' + encodeURIComponent(govde!.revizyon!) : '';
+    const sonuc = await this.istek<{ profil: Profil | null }>('/uygulama/karakter' + ek, {
+      method, govde: method === 'POST' ? govde : undefined, deneme: 0, sinyal: this.oturumSinyali,
     });
+    const p = sonuc?.profil;
+    if ((p === null && method !== 'POST') || (method !== 'DELETE' && p && typeof p.ad === 'string'
+      && typeof p.favori === 'string' && typeof p.uyku === 'boolean' && typeof p.otonom === 'boolean'
+      && (p.revizyon === undefined || typeof p.revizyon === 'string'))) return sonuc;
+    throw new ApiHatasi('gecersiz', 'Köprüden geçerli bir profil yanıtı alınamadı.');
   }
 
   istatistik(sinyal = this.oturumSinyali) {

@@ -4,7 +4,7 @@ import { router } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useRobotKomut } from '@/src/bilesen/useRobotKomut';
-import { Isaret, Kart, Tus, type IsaretAdi } from '@/src/components/Ortak';
+import { GeriTusu, Isaret, Kart, Tus, type IsaretAdi } from '@/src/components/Ortak';
 import { useTema } from '@/src/tema/useTema';
 
 export default function SunumEkrani() {
@@ -54,7 +54,7 @@ export default function SunumEkrani() {
   return (
     <ScrollView style={{ backgroundColor: tema.zemin }} contentContainerStyle={[st.icerik, { paddingTop: insets.top + 6, paddingBottom: insets.bottom + 28 }]}>
       <View style={st.satir}>
-        <Pressable accessibilityRole="button" style={st.link} onPress={() => router.back()}><Text style={{ color: tema.vurgu, fontWeight: '700' }}>Geri</Text></Pressable>
+        <GeriTusu tema={tema} />
         <Pressable accessibilityRole="button" style={st.link} onPress={() => router.push('/beyin')}>
           <Text style={{ color: tema.vurgu, fontWeight: '700' }}>Beyin paneli</Text><Isaret ad="ok" renk={tema.vurgu} boyut={18} />
         </Pressable>

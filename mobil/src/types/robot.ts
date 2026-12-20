@@ -21,6 +21,7 @@ export interface Sayac {
 }
 
 export interface Profil {
+  revizyon?: string;
   ad: string;
   favori: string;
   otonom: boolean;
