@@ -230,7 +230,7 @@ export default function AsistanEkrani() {
                 if (ornekMod) yapilacakSil(madde.no);
                 else Alert.alert('Madde tamamlandı mı?', madde.metin, [
                   { text: 'Vazgeç', style: 'cancel' },
-                  { text: 'Tamamla', onPress: () => islem(() => yapilacakSil(madde.no), 'Madde tamamlandı.') },
+                  { text: 'Tamamla', onPress: () => islem(() => yapilacakSil(madde.no, madde.id), 'Madde tamamlandı.') },
                 ]);
               }} accessibilityRole="button" accessibilityLabel={`${madde.metin} tamamlandı`}>
                 <Text style={[styles.tamam, { color: tema.basari }]}>Tamamla</Text>

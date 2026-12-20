@@ -2897,8 +2897,9 @@ def uygulama_testleri():
         c.post("/robot/nabiz", json=nabiz)
         kontrol("boş soru 400", post("/uygulama/sor", {"metin": "  \n "}).status_code == 400)
         uzun = "ç" * 400
-        post("/uygulama/sor", {"metin": uzun})
-        kontrol("soru 255 bayta UTF-8 bozulmadan kırpılır", U._komutlar[-1][1] == "/sor " + "ç" * 125)
+        kontrol("uzun soru kesilmeden reddedilir", post("/uygulama/sor", {"metin": uzun}).status_code == 400)
+        post("/uygulama/sor", {"metin": "ç" * 125})
+        kontrol("255 baytlık komut eksiksiz iletilir", U._komutlar[-1][1] == "/sor " + "ç" * 125)
         post("/uygulama/soyle", {"metin": "Merhaba dünya"})
         kontrol("söyle kuyruğa gider", U._komutlar[-1][1] == "/soyle Merhaba dünya")
         U._komutlar.clear()
