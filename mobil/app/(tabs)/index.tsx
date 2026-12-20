@@ -68,7 +68,7 @@ export default function AnaEkran() {
   const kilit = useRef(false);
   const tema = useTema();
   const insets = useSafeAreaInsets();
-  const { width } = useWindowDimensions();
+  const { width, fontScale } = useWindowDimensions();
   const robot = durum?.robot;
   const kopru = durum?.kopru;
   const eslesmis = Boolean(baglanti || ornekMod);
@@ -76,8 +76,8 @@ export default function AnaEkran() {
   const mesgul = !ornekMod && ['LISTENING', 'THINKING', 'TALKING'].includes(robot?.durum ?? '');
   const olcu = robotHazir ? robot : undefined;
   const sahneDurumu = ornekMod ? robot?.durum : yuz?.durum;
-  const yuzOlcek = Math.min(0.8, Math.max(0.64, (width - 76) / 300));
-  const rozet = ornekMod ? 'Örnek mod' : robotHazir ? 'Robot bağlı' : eslesmis ? 'Robot çevrimdışı' : 'Eşleştirme bekleniyor';
+  const yuzOlcek = Math.min(0.72, Math.max(0.5, (width - 124) / 320));
+  const rozet = ornekMod ? 'Örnek mod' : robotHazir ? 'Robot bağlı' : eslesmis ? 'Robot çevrimdışı' : 'Henüz eşleşmedi';
   const rozetRenk = robotHazir && !ornekMod ? '#A2E9CB' : '#FFD0A1';
 
   async function eylem(ad: Eylem) {
@@ -141,7 +141,7 @@ export default function AnaEkran() {
         </Pressable>
       </View>
 
-      <View style={[styles.sahne, { backgroundColor: tema.yuzey, borderColor: tema.kenar }]}>
+      <View style={styles.sahne}>
         <View style={styles.sahneUst}>
           <View style={styles.durumRozeti}>
             <View style={[styles.nokta, { backgroundColor: rozetRenk }]} />
@@ -155,24 +155,30 @@ export default function AnaEkran() {
           ) : null}
         </View>
         <View style={styles.yuzSahnesi}>
+          <View pointerEvents="none" style={styles.hale} />
+          <View pointerEvents="none" style={[styles.hale, { width: 354, height: 354 }]} />
+          <Text accessible={false} style={[styles.yildiz, { left: 1 }]}>✦</Text>
+          <Text accessible={false} style={[styles.yildiz, { right: 1, top: 87, color: '#9EE4CE' }]}>✦</Text>
           <View style={[styles.yuzGovdesi, { transform: [{ scale: yuzOlcek }] }]}>
-            <RobotYuzu durum={sahneDurumu} cevrimici={ornekMod ? robotHazir : Boolean(yuz?.cevrimici)}
+            <View style={[styles.kulak, { left: -15 }]} />
+            <View style={[styles.kulak, { right: -15 }]} />
+            <RobotYuzu durum={eslesmis ? sahneDurumu : 'IDLE'} cevrimici={!eslesmis || (ornekMod ? robotHazir : Boolean(yuz?.cevrimici))}
               koyu mutluluk={robot?.m} enerji={robot?.e} />
           </View>
         </View>
-        <Text style={[styles.yanitDurumu, { color: tema.metin }]}>
+        <Text style={styles.yanitDurumu}>
           {!eslesmis ? 'Pıtırcık’la tanış' : robot ? durumYazisi(robot) : 'Bağlantı bekleniyor'}
         </Text>
-        <Text style={[styles.sahneAciklama, { color: tema.ikincilMetin }]}>
-          {!eslesmis ? 'Robotunu eşleştir veya örnek modu aç.' : ornekMod ? 'Başka bir yüz için sağdaki simgeye dokun.' :
+        <Text style={styles.sahneAciklama}>
+          {!eslesmis ? 'Robotun yanında değilse örnek modu dene.' : ornekMod ? 'Yüzü değiştirmek için simgeye dokun.' :
             !robotHazir ? 'Köprü bağlantısını kontrol et.' : mesgul ? 'Konuşma bitince hızlı eylemler açılacak.' :
               kopru?.openai === false ? 'Yerel kontroller kullanılabilir.' : 'Sohbet ve robot kontrolleri hazır.'}
         </Text>
       </View>
 
       <View style={styles.birincil}>
-        <Tus ad={eslesmis ? 'Sohbeti aç' : 'Pıtırcık’ı eşleştir'} tema={tema} simge={eslesmis ? 'sohbet' : 'baglanti'}
-          onPress={() => router.push(eslesmis ? '/sohbet' : '/baglanti')} />
+        <Tus ad={robotHazir ? 'Sohbeti aç' : eslesmis ? 'Bağlantıyı kontrol et' : 'Pıtırcık’ı eşleştir'} tema={tema} simge={robotHazir ? 'sohbet' : 'baglanti'}
+          onPress={() => router.navigate(robotHazir ? '/sohbet' : '/baglanti')} />
         {!eslesmis || ornekMod ? (
           <Pressable accessibilityRole="button" onPress={() => ornekSec(!ornekMod)} style={styles.metinTusu}>
             <Text style={[styles.baglantiMetni, { color: tema.vurgu }]}>{ornekMod ? 'Örnek moddan çık' : 'Örnek modu dene'}</Text>
@@ -186,30 +192,39 @@ export default function AnaEkran() {
         </View>
       ) : null}
 
-      <Kart tema={tema} style={styles.olcuKarti}>
+      {olcu ? <Kart tema={tema} style={styles.olcuKarti}>
         <Olcu ad="Mutluluk" deger={olcu?.m != null ? Math.round(olcu.m).toString() : '—'} oran={olcu?.m} tema={tema} />
         <View style={[styles.ayrac, { backgroundColor: tema.kenar }]} />
         <Olcu ad="Enerji" deger={olcu?.e != null ? Math.round(olcu.e).toString() : '—'} oran={olcu?.e} tema={tema} />
         <View style={[styles.ayrac, { backgroundColor: tema.kenar }]} />
         <Olcu ad="Sıcaklık" deger={olcu?.sicaklik != null ? Math.round(olcu.sicaklik) + '°' : '—'} tema={tema} />
-      </Kart>
+      </Kart> : null}
 
+      <Text accessibilityRole="header" style={[styles.bolumAdi, { color: tema.metin }]}>Keşfet</Text>
       <View style={styles.yol}>
         {([
-          ['/beyin', 'Beyin', 'Kurallar ve üyelik'],
-          ['/kumanda', 'Kumanda', 'Yüz, ses, oyun'],
-          ['/sunum', 'Sunum', 'Ders akışı'],
-          ['/teknik', 'Durum', 'Sinyal ve süre'],
-        ] as const).map(([yol, ad, alt]) => (
-          <Pressable key={yol} accessibilityRole="button" accessibilityLabel={ad} onPress={() => router.push(yol)}
-            style={({ pressed }) => [styles.yolTusu, { backgroundColor: tema.yuzey, borderColor: tema.kenar, opacity: pressed ? 0.75 : 1 }]}>
+          ['/beyin', 'beyin', 'Beyin', 'Kurallar ve üyelik'],
+          ['/kumanda', 'oyun', 'Kumanda', 'Yüz, ses, oyun'],
+          ['/sunum', 'sunum', 'Sunum', 'Ders akışı'],
+          ['/teknik', 'sinyal', 'Durum', 'Sinyal ve süre'],
+          ['/deney', 'deney', 'Deney', '3B yüzey ve CSV'],
+          ['/karakter', 'yuz', 'Karakter', 'Hafıza ve oyun'],
+        ] as const).map(([yol, simge, ad, alt], i) => (
+          <Pressable key={yol} accessibilityRole="button" accessibilityLabel={ad} accessibilityHint={alt} onPress={() => router.navigate(yol)}
+            style={({ pressed }) => [styles.yolTusu, { width: width < 318 || fontScale > 1.25 ? '100%' : '48%', backgroundColor: pressed ? tema.yuzey2 : tema.yuzey, borderColor: tema.kenar }]}>
+            <View style={styles.bolumUst}>
+              <View style={[styles.eylemSimge, { backgroundColor: i % 2 ? tema.basariYumusak : tema.vurguYumusak }]}>
+                <Isaret ad={simge} renk={i % 2 ? tema.basari : tema.vurgu} boyut={21} />
+              </View>
+              <Isaret ad="ok" renk={tema.ikincilMetin} boyut={16} />
+            </View>
             <Text style={[styles.yolAd, { color: tema.metin }]}>{ad}</Text>
             <Text style={[styles.yolAlt, { color: tema.ikincilMetin }]}>{alt}</Text>
           </Pressable>
         ))}
       </View>
 
-      <View style={styles.hizliBolum}>
+      {eslesmis ? <View style={styles.hizliBolum}>
         <View style={styles.bolumUst}>
           <Text accessibilityRole="header" style={[styles.bolumAdi, { color: tema.metin }]}>Hızlı eylemler</Text>
           <Pressable onPress={() => router.push('/asistan')} accessibilityRole="button" style={styles.asistanTusu}>
@@ -230,7 +245,7 @@ export default function AnaEkran() {
               calisiyor={calisanEylem === kimlik} onPress={() => eylem(kimlik)} />
           ))}
         </View>
-      </View>
+      </View> : null}
 
       {robotHazir && robot?.sayaclar?.length ? (
         <Kart tema={tema}>
@@ -256,24 +271,27 @@ export default function AnaEkran() {
 const styles = StyleSheet.create({
   icerik: { paddingHorizontal: 20, paddingBottom: 26, gap: 15, width: '100%', maxWidth: 620, alignSelf: 'center' },
   ust: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 2 },
-  marka: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  baslik: { fontSize: 29, fontWeight: '800', letterSpacing: -1.3 },
+  marka: { flexShrink: 1, flexDirection: 'row', alignItems: 'center', gap: 10 },
+  baslik: { flexShrink: 1, fontSize: 29, fontWeight: '800', letterSpacing: -1.3 },
   baglantiTusu: { height: 46, width: 46, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderRadius: 15 },
-  sahne: { borderRadius: 28, borderWidth: 1, padding: 14, overflow: 'hidden' },
-  sahneUst: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  durumRozeti: { alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center', gap: 7, backgroundColor: '#392B38', borderRadius: 20, paddingHorizontal: 10, paddingVertical: 7 },
+  hale: { position: 'absolute', width: 260, height: 260, borderRadius: 180, borderWidth: 1, borderColor: '#48394F' },
+  yildiz: { position: 'absolute', top: 25, color: '#FFCA88', fontSize: 20 },
+  kulak: { position: 'absolute', top: 48, width: 14, height: 56, backgroundColor: '#FFBC79', borderRadius: 8 },
+  sahne: { backgroundColor: '#2B2133', borderRadius: 28, padding: 16, paddingBottom: 20, overflow: 'hidden' },
+  sahneUst: { zIndex: 1, minHeight: 44, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  durumRozeti: { flexShrink: 1, flexDirection: 'row', alignItems: 'center', gap: 7, backgroundColor: '#463448', borderRadius: 20, paddingHorizontal: 10, paddingVertical: 7 },
   nokta: { width: 7, height: 7, borderRadius: 4 },
   rozetMetni: { fontWeight: '700', fontSize: 12 },
-  yenile: { width: 37, height: 37, borderWidth: 1, borderColor: '#67495D', borderRadius: 12, alignItems: 'center', justifyContent: 'center', backgroundColor: '#392B38' },
-  yuzSahnesi: { height: 148, alignItems: 'center', justifyContent: 'center' },
-  yuzGovdesi: { position: 'absolute', borderWidth: 2, borderRadius: 31, borderColor: '#533946', backgroundColor: '#19131C',
+  yenile: { width: 44, height: 44, borderWidth: 1, borderColor: '#67495D', borderRadius: 12, alignItems: 'center', justifyContent: 'center', backgroundColor: '#392B38' },
+  yuzSahnesi: { height: 135, alignItems: 'center', justifyContent: 'center' },
+  yuzGovdesi: { position: 'absolute', borderWidth: 5, borderRadius: 33, borderColor: '#826075', backgroundColor: '#19131C',
     shadowColor: '#040105', shadowOffset: { width: 0, height: 11 }, shadowOpacity: 0.32, shadowRadius: 18 },
-  yanitDurumu: { fontSize: 24, fontWeight: '800', letterSpacing: -0.55, textAlign: 'center', lineHeight: 29 },
-  sahneAciklama: { fontSize: 13, lineHeight: 19, textAlign: 'center', marginTop: 3, marginBottom: 2 },
-  yol: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  yanitDurumu: { color: '#FFF8F0', fontSize: 24, fontWeight: '800', letterSpacing: -0.55, textAlign: 'center', lineHeight: 29 },
+  sahneAciklama: { color: '#E2D5E6', fontSize: 13, lineHeight: 19, textAlign: 'center', marginTop: 3, marginBottom: 2 },
+  yol: { marginTop: -5, flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   yolTusu: { width: '48%', flexGrow: 1, borderWidth: 1, borderRadius: 16, paddingHorizontal: 12, paddingVertical: 12, minHeight: 64, justifyContent: 'center' },
-  yolAd: { fontSize: 16, fontWeight: '800' },
-  yolAlt: { fontSize: 12, marginTop: 2 },
+  yolAd: { marginTop: 10, fontSize: 16, fontWeight: '800' },
+  yolAlt: { fontSize: 13, marginTop: 2 },
   birincil: { gap: 5 },
   metinTusu: { alignSelf: 'center', alignItems: 'center', justifyContent: 'center', minHeight: 44, paddingHorizontal: 12 },
   baglantiMetni: { fontSize: 14, fontWeight: '700' },

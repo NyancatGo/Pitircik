@@ -2278,6 +2278,7 @@ static void robotNabiz() {
   rq["ip"] = WiFi.localIP().toString();
   rq["uptime_sn"] = millis() / 1000UL;
   rq["heap"] = ESP.getFreeHeap();
+  rq["mimik"] = true;             // Bosken, konusmayi kesmeden kisa jest
   rq["surum"] = "2.3";             // uygulamanin Ayarlar ekraninda gorunur: yeni yazilim yuklendi mi
   String payload;
   serializeJson(rq, payload);
@@ -3995,7 +3996,7 @@ static bool uzakKomutIzinli(const char *line) {
   if (!line || line[0] != '/') return false;
   static const char *const izinliler[] = {
     "/baglan", "/sor", "/soyle", "/nefes", "/ses", "/cevrimdisi", "/cevrimici",
-    "/bulanik", "/sicaklik", "/yuz", "/uyku", "/hmm", "/yazi", "/hareket",
+    "/bulanik", "/sicaklik", "/mimik", "/yuz", "/uyku", "/hmm", "/yazi", "/hareket",
     "/sohbet", "/alkis", "/canli", "/gece", "/unut", "/sayac", "/demo"
   };
   for (size_t k = 0; k < sizeof(izinliler) / sizeof(izinliler[0]); k++) {
@@ -4734,6 +4735,23 @@ static void uiTask(void *pv) {
           } else {
             Serial.println("Kullanim: /bulanik S H I  (orn: /bulanik 3 0.6 25)");
           }
+        } else if (strncmp(line, "/mimik ", 7) == 0) {
+          // Nabiz ile teslim arasinda durum degisebilir. Manuel /yuz gibi
+          // gActiveReqId, lastInteractMs veya bas-konus durumuna dokunma.
+          if (!gCanliAcik || !gOledOk || gState != ST_IDLE || gPttHeld || modOverlay ||
+              remindOn || ozel != OY_YOK || otoZaman || alarmBekliyor || alarmCaliyor ||
+              alarmMesaj || gTepkiCal || modTekBas || gOyunVar || gForceOffline) return false;
+          for (int j = 0; j < SAYAC_MAX; ++j) if (gSayac[j].tur) return false;
+          const char *arg = line + 7;
+          if (strcmp(arg, "happy") == 0) ozelJest = JEST_KALP;
+          else if (strcmp(arg, "surprised") == 0) ozelJest = JEST_MERAK;
+          else if (strcmp(arg, "sad") == 0) ozelJest = JEST_UTANMA;
+          else if (strcmp(arg, "sleepy") == 0) ozelJest = JEST_UYKULU;
+          else return false;
+          ozel = OY_JEST;
+          ozelBas = now;
+          ozelSure = JEST_MS;
+          return true;
         } else if (strncmp(line, "/yuz", 4) == 0 && (line[4] == ' ' || line[4] == '\0')) {
           const char *arg = line + 4;
           while (*arg == ' ') arg++;
@@ -5779,6 +5797,10 @@ void setup() {
   qHmm = xQueueCreate(3, sizeof(SesIstek));
   qEylem = xQueueCreate(6, sizeof(EylemMsg));
   qUzak = xQueueCreate(QUZAK_LEN, sizeof(UzakCmd));
+  if (!xTextMutex || !xFuzzyMutex || !xAmpMutex || !qCmd || !qEvt || !qHmm) {
+    Serial.println("[Baslatma] Temel kuyruk veya kilit icin bellek yetersiz. Gorevler baslatilmadi.");
+    return;
+  }
   if (!qEylem) Serial.printf("[Sayac] kuyruk kurulamadi\r\n");
   if (!qUzak) Serial.printf("[Uzak] kuyruk kurulamadi\r\n");
 
@@ -5839,10 +5861,19 @@ void setup() {
 
   initFuzzy();
 
-  xTaskCreatePinnedToCore(uiTask, "uiTask", 8192, NULL, 2, &gUiTask, 1);
-  xTaskCreatePinnedToCore(netTask, "netTask", 16384, NULL, 1, &gNetTask, 0);
+  if (xTaskCreatePinnedToCore(uiTask, "uiTask", 8192, NULL, 2, &gUiTask, 1) != pdPASS) {
+    Serial.println("[Baslatma] UI gorevi baslatilamadi.");
+    return;
+  }
+  if (xTaskCreatePinnedToCore(netTask, "netTask", 16384, NULL, 1, &gNetTask, 0) != pdPASS) {
+    Serial.println("[Baslatma] Ag ve ses gorevi baslatilamadi.");
+    return;
+  }
   // UI (2) altinda. Net HTTP'de blokluyken klip calar.
-  xTaskCreatePinnedToCore(hmmTask, "hmmTask", 4096, NULL, 1, &gHmmTask, 0);
+  if (xTaskCreatePinnedToCore(hmmTask, "hmmTask", 4096, NULL, 1, &gHmmTask, 0) != pdPASS) {
+    gHmmAcik = false;
+    Serial.println("[Baslatma] Hmm gorevi baslatilamadi.");
+  }
 }
 
 void loop() {

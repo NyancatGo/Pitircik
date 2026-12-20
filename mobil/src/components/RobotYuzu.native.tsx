@@ -4,6 +4,7 @@ import Animated, {
   cancelAnimation,
   Easing,
   useAnimatedStyle,
+  useReducedMotion,
   useSharedValue,
   withRepeat,
   withSequence,
@@ -23,6 +24,7 @@ interface Props {
 }
 
 export default function RobotYuzu({ durum, cevrimici, koyu, mutluluk, enerji }: Props) {
+  const azalt = useReducedMotion();
   const temel = yuzModeli(durum, cevrimici);
   const model = durum === 'IDLE' && cevrimici ? (boslukYuzu(mutluluk, enerji) ?? temel) : temel;
   const yer = oledYerlesim(model);
@@ -40,7 +42,7 @@ export default function RobotYuzu({ durum, cevrimici, koyu, mutluluk, enerji }: 
   }, []);
 
   useEffect(() => {
-    if (!onPlan) {
+    if (azalt || !onPlan) {
       cancelAnimation(kirpma);
       cancelAnimation(bakma);
       cancelAnimation(agiz);
@@ -72,7 +74,7 @@ export default function RobotYuzu({ durum, cevrimici, koyu, mutluluk, enerji }: 
     sallanma.value = model.stil === 'dizzy'
       ? withRepeat(withTiming(1, { duration: 180 }), -1, true)
       : withTiming(0.5, { duration: 160 });
-  }, [agiz, bakma, kirpma, model.konusuyor, model.stil, onPlan, sallanma]);
+  }, [azalt, agiz, bakma, kirpma, model.konusuyor, model.stil, onPlan, sallanma]);
 
   const kapakStili = useAnimatedStyle(() => ({ transform: [{ scaleY: kirpma.value }] }));
   const bakisStili = useAnimatedStyle(() => ({

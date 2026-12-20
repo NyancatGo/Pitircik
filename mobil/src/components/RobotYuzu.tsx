@@ -1,3 +1,4 @@
+import { useReducedMotion } from 'react-native-reanimated';
 import { useEffect, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
@@ -14,12 +15,14 @@ interface Props {
 }
 
 export default function RobotYuzu({ durum, cevrimici, koyu, mutluluk, enerji }: Props) {
+  const azalt = useReducedMotion();
   const temel = yuzModeli(durum, cevrimici);
   const model = durum === 'IDLE' && cevrimici ? (boslukYuzu(mutluluk, enerji) ?? temel) : temel;
   const yer = oledYerlesim(model);
   const tema = koyu ? renkler.koyu : renkler.acik;
   const [kapali, setKapali] = useState(false);
   useEffect(() => {
+    if (azalt) return;
     let iptal = false;
     let zaman: ReturnType<typeof setTimeout>;
     const bekle = () => {
@@ -38,7 +41,7 @@ export default function RobotYuzu({ durum, cevrimici, koyu, mutluluk, enerji }: 
       iptal = true;
       clearTimeout(zaman);
     };
-  }, [model.uyku]);
+  }, [azalt, model.uyku]);
   const goz = (x: number) => (
     <View key={x} style={[styles.gozKapsayici, { left: x, top: yer.ust, width: yer.w, height: yer.h }]}>
       <View style={{ width: yer.w, height: kapali ? Math.max(4, yer.h * 0.12) : yer.h, borderRadius: yer.r, backgroundColor: tema.goz, overflow: 'hidden' }}>

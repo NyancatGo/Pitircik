@@ -193,6 +193,8 @@ def nabiz(simdi, kurulu, basladi, denendi):
                 _bitir(db, row, "belirsiz", simdi)
             elif row["durum"] == "iptal_bekliyor" and olay != kurulu:
                 _bitir(db, row, "iptal", simdi)
+            elif row["durum"] == "kuruldu" and olay != kurulu:
+                db.execute("UPDATE alarm SET durum='bekliyor' WHERE id=?", (row["id"],))
             elif row["durum"] == "gonderildi" and olay == kurulu:
                 db.execute("UPDATE alarm SET durum='kuruldu' WHERE id=?", (row["id"],))
         _gecenleri_kapat(db, simdi, cihaz_bildiriyor=True)
