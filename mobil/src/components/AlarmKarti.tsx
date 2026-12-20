@@ -4,6 +4,7 @@ import { StyleSheet, Switch, Text, TextInput, View } from 'react-native';
 
 import { hataYazisi, type PitircikApi } from '@/src/api/istemci';
 import { Kart, Tus } from '@/src/components/Ortak';
+import { sayiKlavyesi } from '@/src/components/KlavyeBitti';
 import type { Tema } from '@/src/tema/renkler';
 import type { Alarm, AlarmDurumu } from '@/src/types/robot';
 
@@ -75,7 +76,7 @@ export function AlarmKarti({ api, tema }: { api: PitircikApi; tema: Tema }) {
         ] as const).map(([ad, deger, degistir]) => (
           <View key={ad} style={styles.girdiSutun}>
             <Text style={{ color: tema.ikincilMetin }}>{ad}</Text>
-            <TextInput accessibilityLabel={ad} keyboardType="number-pad" maxLength={2}
+            <TextInput accessibilityLabel={ad} keyboardType="number-pad" {...sayiKlavyesi} maxLength={2}
               value={deger} onChangeText={degistir} editable={!bekliyor}
               style={[styles.girdi, { color: tema.metin, borderColor: tema.kenar }]} />
           </View>
