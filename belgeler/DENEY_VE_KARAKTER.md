@@ -1,6 +1,6 @@
-# Deney ve Karakter · Robot 2.3 ile kullanım
+# Deney ve Karakter · Robot 2.4 ile kullanım
 
-Bu geliştirme kaynak kodundadır. Depodaki 1.3.0 APK eski sürümdür. Yeni ekranları görmek için mobil uygulamayı bu daldan çalıştırın veya [Android kılavuzuyla](../mobil/README.md) yeni paket üretin. Canlı kullanımda aynı daldaki köprüyü yeniden başlatın. Karta yazılım yüklemek gerekmez.
+[Android 1.4.1 paketini](../mobil/README.md) kurun ve aynı daldaki köprüyü yeniden başlatın. Ölçümler telefona kesirli saniye ve g değerleriyle iletilir. Eski kartla temel özellikler çalışır. Oyundaki bağımsız olay sayaçları için robot yazılımını 2.4’e güncelleyin.
 
 ## İki dakikalık gösterim
 
@@ -35,7 +35,7 @@ Bu deneyde bulanık model daha küçük adımlarla değişti. Sonuç eşiklere v
 - **Karakter → Profili oluştur** yalnızca istenirse kullanılır. Tek ortak profil bilgisayarda kayitlar/karakter.json dosyasına yazılır. Ad ve tercih dışındaki kişisel bilgiler otomatik öğrenilmez. “Adım ne?” ve “Neyi severim?” sorularını normal sohbet açıkken deneyin. Yanıtlar ses hizmetlerine, konuşma geçmişine ve günlüğe girebilir. Profili silmek bu kayıtları temizlemez.
 - Nazik dokunma artışı sevgiye 2 ve güvene 1 ekler. Sert hareket eşiğinin yukarı geçilmesi güvenden 3 düşürür. Konuşma durumuna geçiş sosyalliğe 2 ekler. Puanlar 0–100 arasındadır. Bunlar robot davranışını modelleyen göstergelerdir.
 - [İkinci katman](../kopru/karakter.py) min/max işlemleriyle stres, merak, bağ, etkileşim isteği ve uyku eğilimi çıkarır. Yeni mimikler telefonda gösterilir. Kart mevcut yüzlerini kullanır. İki otomatik seçenek başlangıçta kapalıdır. Açıp kaydettikten sonra iki ardışık boş durum ve 90 saniyelik bekleme gerekir. Sayaç, kurulu alarm veya bekleyen komut varken otomatik yüz gönderilmez. Uyku yüzü için en az 40 saniye ilgisizlik gerekir. Bu özellik kartın uyku ayarını değiştirmez.
-- Oyunda robot durgunken hafif hareketi deneyin. Nabızlar arasındaki kısa hareketler kaçabilir. Hareketi sertleştirmeden durgun ölçümü bekleyip tekrar deneyin.
+- Oyunda her adımda tek işareti takip edin. Robot 2.4, son dakikadaki sevilme puanı 10 olsa bile yeni dokunuşu sayar. Hareket 0,30 g ile başlar ve 0,20 g altında 150 ms durgunluktan sonra tamamlanır. Tepe 0,80 g değerini aşarsa puan verilmez. Her yeni adım için telefonun işaretini bekleyin. Eski kartlarda dokunma sayısının veya son hareket tepesinin düşmesini beklemek gerekebilir.
 
 ## Uyumluluk ve geri dönüş
 

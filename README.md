@@ -8,9 +8,9 @@ Bartın Üniversitesi · **BTS421 Robotik Programlama** final projesi · **MAT40
 
 | Robot yazılımı | Telefon uygulaması | Bulanık mantık |
 |:---:|:---:|:---:|
-| **2.3** · ESP32-S3 N16R8 | **1.4.0** · Android 7.0+ (ARM64) | **3 giriş · 2 çıkış · 12 kural** (Mamdani + ağırlık merkezi) |
+| **2.4** · ESP32-S3 N16R8 | **1.4.1** · Android 7.0+ (ARM64) | **3 giriş · 2 çıkış · 12 kural** (Mamdani + ağırlık merkezi) |
 
-**[Android APK’yı indir](https://github.com/NyancatGo/Pitircik/releases/download/mobil-v1.4.0/Pitircik-1.4.0-arm64.apk)** · [Sunum rehberi](https://github.com/NyancatGo/Pitircik/raw/refs/heads/main/ciktilar/mobil-1.3.0/Sunum-Rehberi.html) · [Takım kılavuzu](belgeler/README_TAKIM.md) · [7–8 dakikalık demo senaryosu](belgeler/DEMO_SENARYOSU.md)
+**[Android APK’yı indir](https://github.com/NyancatGo/Pitircik/raw/refs/heads/main/ciktilar/mobil-1.4.1/Pitircik-1.4.1-arm64.apk)** · [Sunum rehberi](https://github.com/NyancatGo/Pitircik/raw/refs/heads/main/ciktilar/mobil-1.3.0/Sunum-Rehberi.html) · [Takım kılavuzu](belgeler/README_TAKIM.md) · [7–8 dakikalık demo senaryosu](belgeler/DEMO_SENARYOSU.md)
 
 | İlk açılış · açık tema | Örnek mod · koyu tema | 1.4.0 ile gelenler |
 |:---:|:---:|:---|
@@ -19,7 +19,7 @@ Bartın Üniversitesi · **BTS421 Robotik Programlama** final projesi · **MAT40
 *Görseller mobil web önizlemesinden alınmıştır. Örnek moddaki ölçümler temsilidir.*
 
 > [!IMPORTANT]
-> Profil kaydetme ve silme işlemlerinde çakışmaları önlemek için uygulamayla birlikte **aynı sürümdeki köprüyü** çalıştır. Mevcut 2.3 kartlarla temel özellikler çalışır. Otomatik OLED jestleri için bu daldaki kart yazılımı gerekir. Ek sensör gerekmez.
+> Profil kaydetme ve silme işlemlerinde çakışmaları önlemek için uygulamayla birlikte **aynı sürümdeki köprüyü** çalıştır. Mevcut 2.3 kartlarla temel özellikler çalışır. Oyunun yeni dokunma ve hareket sayaçları için robot yazılımını 2.4’e güncelle. Ek sensör gerekmez.
 
 | Ne yapmak istiyorsun? | Nereden başlamalı? |
 |---|---|
@@ -30,7 +30,11 @@ Bartın Üniversitesi · **BTS421 Robotik Programlama** final projesi · **MAT40
 
 ## Son güncelleme · Robot ve köprü
 
-Yeni yazılım, robot boşken kısa OLED jestleri gösteriyor. Bir konuşma, alarm veya sayaç devreye girdiğinde kart yeni otomatik jesti reddediyor. Jestler uyku sayacını sıfırlamıyor. **Kartın sürüm numarası 2.3 olarak kaldı.** Köprü, yeni kartı durum mesajındaki `mimik` alanından tanıyor.
+Yeni yazılım, robot boşken kısa OLED jestleri gösteriyor. Bir konuşma, alarm veya sayaç devreye girdiğinde kart yeni otomatik jesti reddediyor. Jestler uyku sayacını sıfırlamıyor. **Kart artık 2.4 bildiriyor.** Köprü, OLED jesti desteğini durum mesajındaki `mimik` alanından tanıyor.
+
+- **Beyin ve Deney** ekranlarına hareket ile ilgisizlik süresi kesirli olarak ulaşır. Örneğin `/bulanik 4 0.2 15.9` için mutluluk yaklaşık 81,59 ve kural maskesi 396 olur.
+- **Kumanda** uzun metni kesmeden uyarır. Üst sınır 200 karakterdir. Söyletme için 248, soru için 250 UTF-8 baytı kullanılabilir.
+- **Ritmi yakala** son dakikadaki dokunuş sayısı 10’a çıktığında da yeni dokunuşları algılar. Hafif hareketten sonra robotu sabit tut ve bir sonraki işareti bekle. [Oyun ve ölçümler](belgeler/DENEY_VE_KARAKTER.md)
 
 | Denemek istediğin özellik | Nasıl denersin? |
 |---|---|
@@ -265,7 +269,7 @@ Pencerede `OPENAI_API_KEY: VAR` ve `KOPRU HAZIR` satırlarını gör. Güvenlik 
 
 1. Bilgisayarda **Mobil etkin nokta**yı aç. Bandı **2,4 GHz** seç ve güç tasarrufunu kapat. Windows etkin noktasında bilgisayarın adresi her zaman `192.168.137.1` olur.
 2. Robot USB’deyken seri monitörü kapat ve [`araclar/wifi_ayarla.bat`](araclar/wifi_ayarla.bat) dosyasını çalıştır. Betik ağ adını ve köprü adresini bulur, şifreyi gizli sorar ve karta gönderir. Şifre dosyaya yazılmaz.
-3. Seri monitörü **115200 baud** ile açıp `/durum` yaz. `surum=2.3`, `WiFi=OK`, `Kopru=OK` ve `openai=var` görmelisin.
+3. Seri monitörü **115200 baud** ile açıp `/durum` yaz. `surum=2.4`, `WiFi=OK`, `Kopru=OK` ve `openai=var` görmelisin.
 
 <details>
 <summary>Elle bağlama</summary>
@@ -313,13 +317,13 @@ Ardından köprüyü yeniden başlat.
 
 ### 4. Telefona uygulamayı kur
 
-[**Pıtırcık 1.4.0 APK’yı indir**](https://github.com/NyancatGo/Pitircik/releases/download/mobil-v1.4.0/Pitircik-1.4.0-arm64.apk) · [SHA-256](https://github.com/NyancatGo/Pitircik/releases/download/mobil-v1.4.0/SHA256.txt) · [Sürüm sayfası](https://github.com/NyancatGo/Pitircik/releases/tag/mobil-v1.4.0)
+[**Pıtırcık 1.4.1 APK’yı indir**](https://github.com/NyancatGo/Pitircik/raw/refs/heads/main/ciktilar/mobil-1.4.1/Pitircik-1.4.1-arm64.apk) · [SHA-256](https://github.com/NyancatGo/Pitircik/raw/refs/heads/main/ciktilar/mobil-1.4.1/SHA256.txt) · [Paket klasörü](https://github.com/NyancatGo/Pitircik/tree/main/ciktilar/mobil-1.4.1)
 
-**Android 7.0 ve üzeri · ARM64 · 35,7 MiB · sürüm kodu 7**
+**Android 7.0 ve üzeri · ARM64 · 35,7 MiB · sürüm kodu 8**
 
-[Doğrulanmış derleme](https://github.com/NyancatGo/Pitircik/actions/runs/50611351383) · [Aynı sürümün köprü kodu](https://github.com/NyancatGo/Pitircik/tree/mobil-v1.4.0/kopru)
+[Bu paketin kaynak kodu](https://github.com/NyancatGo/Pitircik/tree/614f6b9dfd54f1c6463a90d8b4c910587cf24c8e) · [Köprü kodu](kopru/) · [Robot yazılımı](firmware/pitircik_ana/)
 
-SHA-256  `bfc13c2f7243057a8f17ec100e84466200ab92707d463d9221ec28693889958c`
+SHA-256  `e10cf1ce28d3df025fe885fe41edd5bc04b72b6e32146f91b17e030d82a4b8f7`
 
 Önceki [1.3.0 paketi ve sunum rehberi](ciktilar/mobil-1.3.0) arşivde kalır.
 
@@ -452,7 +456,8 @@ Pitircik/
 │   └── __tests__/           Jest testleri
 ├── araclar/                 Wi-Fi kurulumu, robot eşleştirme, ses üretimi, dayanıklılık testi
 ├── belgeler/                Takım kılavuzu, demo senaryosu, raporlar, ekran görüntüleri
-├── ciktilar/mobil-1.3.0/    Doğrulanmış APK, SHA-256 ve sunum rehberi
+├── ciktilar/mobil-1.3.0/    Önceki paket ve sunum rehberi
+├── ciktilar/mobil-1.4.1/    Güncel ARM64 APK ve SHA-256
 └── .github/workflows/       APK’yı GitHub Actions’ta derleyen iş akışı
 ```
 
@@ -460,28 +465,30 @@ Pitircik/
 
 ## Doğrulama ve testler
 
-Son robot ve köprü kontrolünde **682 çevrimdışı kontrol geçti**. Mobil doğrulamada ayrıca 55 Jest testi geçti, web ve Android Hermes paketleri üretildi. 990 örneklik eFLL karşılaştırması önceki sürüme aittir.
+Bu sürümde köprü için 561 çevrimdışı kontrol ve 18 regresyon testi, mobilde 57 Jest testi geçti. TypeScript ve ESLint hata bildirmedi. Protokol, asistan, dayanıklılık, alkış, mobil web ve eFLL sonuçları önceki doğrulamaya aittir.
 
 | Kontrol | Sonuç |
 |---|---|
-| Köprü · çevrimdışı | 561 kontrol, 9 protokol ve 16 regresyon testi geçti |
+| Köprü · çevrimdışı | 561 kontrol ve 18 regresyon testi geçti. Önceki sürümde 9 protokol testi geçti. |
 | Asistan araçları | 57 kontrol geçti |
 | Dayanıklılık aracı · sahte sunucu | 28 kontrol geçti |
 | Alkış algılama · sentetik ses | 11 kontrol geçti |
-| Mobil · Jest | 55 test geçti, canlı API testi atlandı |
+| Mobil · Jest | 57 test geçti, canlı API testi atlandı |
 | Mobil · TypeScript ve ESLint | Temiz |
 | Mobil web · 12 ekran | 320, 390 ve 768 piksel genişliklerinde kontroller geçti. Altı araçtan geri dönüş, QR ekranından elle bağlantıya geçiş ve örnek sohbet denendi. |
 | Telefondaki motor ile eFLL karşılaştırması | 990 örnekte aynı etkin kurallar, en büyük fark 0,0001 puanın altında |
-| Android 1.4.0 | ARM64 APK derlendi. İmza, ZIP hizalaması, arşiv bütünlüğü ve sürüm bilgileri doğrulandı. |
+| Android 1.4.1 | ARM64 APK derlendi. İmza, ZIP hizalaması, arşiv bütünlüğü ve sürüm bilgileri doğrulandı. |
 
 ### ESP32-S3 derlemesi ve ek kontroller
 
-Arduino ESP32 4.0.0 ile N16R8 hedefi için derleme başarılı oldu. Uygulama **2.611.588 / 3.145.728 bayt (%83)**, global değişkenler **62.732 / 327.680 bayt (%19)** kullandı. Kart çalışırken en yüksek RAM kullanımı henüz ölçülmedi.
+Arduino ESP32 4.0.0 ile N16R8 hedefi için derleme başarılı oldu. Uygulama **2.611.864 / 3.145.728 bayt (%83)**, global değişkenler **62.748 / 327.680 bayt (%19)** kullandı. Kart çalışırken en yüksek RAM kullanımı henüz ölçülmedi.
+
+Hareket sayacı bilgisayarda örnek ivme dizileriyle kontrol edildi. İki ayrı hafif hareket iki olay, tek kesintisiz hareket bir olay üretti. Sert sallama sayılmadı.
 
 - **14.091 giriş** bilgisayarda kartın eFLL 1.5.1 koduyla işlendi. Mutluluk ve enerji 0–100 aralığında kaldı, tüm kural maskeleri geçerliydi.
 - **10.000 durum mesajı** geçici profille Flask test istemcisinde işlendi. Profil sürümü korundu ve puanlar sınırları aşmadı.
 
-Bu ek kontroller 682 sayısına dahil değil. Fiziksel kartta OLED, ses, Wi-Fi, T8 sesli soru ve T15 dayanıklılık testleri ile gerçek telefonda kurulum henüz doğrulanmadı. [Cihaz provası adımları](belgeler/ROBOT_DOGRULAMA.md)
+Bu iki ek kontrol önceki sürümde yapıldı. Fiziksel kartta OLED, ses, Wi-Fi, T8 sesli soru ve T15 dayanıklılık testleri ile gerçek telefonda kurulum henüz doğrulanmadı. [Cihaz provası adımları](belgeler/ROBOT_DOGRULAMA.md)
 
 <details>
 <summary>Testleri kendin çalıştır</summary>

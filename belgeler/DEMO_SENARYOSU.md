@@ -10,7 +10,7 @@ Her adımın yanında konuşmacı için tek cümlelik açıklama var.
 | 2 | 0:35 | Hiçbir şey yapma: gözler kırpar, ara sıra bir şeye irkilip bakar. Robotu hafifçe yana eğ → gözler o yöne kayar | "Boşta bile canlı: göz kırpıyor, etrafa bakıyor; ivmeölçerle eğildiği yöne bakıyor." |
 | 3 | 1:00 | Dokunma sensörüne birkaç kez dokun → mutlu yüz, kalp gözler; art arda hızlı dokun → kıkırdar | "Dokunma sevilmeyi sayıyor; çok sevilince gözleri kalp oluyor, gıdıklanınca kıkırdıyor." |
 | 4 | 1:25 | Robotu salla → başı döner (DIZZY) + "vuuu"; ters çevir → şaşırır + "hop" | "Sert sallama mutluluğu düşürüyor; ters çevirince şaşırıyor." |
-| 5 | 1:50 | Buton 2'ye bas → MOD ekranı (basış anındaki son ölçümü sabitler); seri monitörde `/durum` (`surum=2.3`) ile `/bulanik 8 0 5` ve `/bulanik 0 1.8 10` kurallarını göster | "Bu MAT403'ün bulanık mantığı: 3 girdi, 2 çıktı, 12 kural; hangi kuralların ateşlendiği canlı görünüyor." |
+| 5 | 1:50 | Buton 2'ye bas → MOD ekranı (basış anındaki son ölçümü sabitler); seri monitörde `/durum` (`surum=2.4`) ile `/bulanik 8 0 5` ve `/bulanik 0 1.8 10` kurallarını göster | "Bu MAT403'ün bulanık mantığı: 3 girdi, 2 çıktı, 12 kural; hangi kuralların ateşlendiği canlı görünüyor." |
 | 6 | 2:40 | Buton 1'i basılı tut: "Merhaba Pıtırcık, bugün nasılsın?" → bırak. Düşünürken gözler bakınır, "hmm" der; konuşurken ağzı sesle oynar | "Ses köprüye gidiyor; OpenAI yazıya çevirip cevaplıyor. İlk cümle hazır olunca konuşmaya başlıyor, ağzı sesin şiddetiyle hareket ediyor." |
 | 7 | 3:30 | "Bugün Bartın'da hava nasıl?" | "Gerçek araç kullanıyor: hava servisinden canlı veri alıyor; yüzü de havaya göre değişiyor." |
 | 8 | 4:00 | "1 dakikalık çay zamanlayıcısı kur." → (1 dk sonra) chime + "Çay için kurduğun süre doldu!" (**anons bitmeden sonraki adıma geçme**). İsteğe bağlı: "25 dakikalık Pomodoro başlat", "Ne kadar kaldı?" (kapanışta robotu uyutacaksan Pomodoro'yu atla) | "Ders çalışma asistanı: zamanlayıcı, Pomodoro ve hatırlatıcıları robotun kendisi sayıyor." |
@@ -28,7 +28,7 @@ Her adımın yanında konuşmacı için tek cümlelik açıklama var.
 - [ ] Mobil Etkin Nokta açık (bant **2,4 GHz**, güç tasarrufu **kapalı**). Yedek: telefon hotspot'u, yine 2,4 GHz
 - [ ] Laptopun interneti sağlam (`curl -o NUL -w "%{time_total}" https://api.openai.com/v1/models` 1–2 sn altı)
 - [ ] `kopru_baslat.bat` açık, `OPENAI_API_KEY: VAR`
-- [ ] Robotta `/durum`: `surum=2.3`, `WiFi=OK Kopru=OK openai=var`, **`ses=85`** (gece kısılmışsa `/ses 85`)
+- [ ] Robotta `/durum`: `surum=2.4`, `WiFi=OK Kopru=OK openai=var`, **`ses=85`** (gece kısılmışsa `/ses 85`)
 - [ ] Robot boştayken `/demo` çalıştırıldı. Sunum profili sesi 85’e alır, hafızayı ve sayaçları sıfırlar (yanlışlıkla basılırsa `/cevrimici` ve `/demo` ile temiz başla). Seri portta Wi-Fi, köprü, OpenAI, amfi, mikrofon ve OLED durumu kontrol edildi.
 - [ ] `/sohbet` → `acik` (salon çok gürültülüyse `/sohbet kapa`)
 - [ ] Amfi USB kablosu takılı; bir deneme sorusunda ses duyuldu
