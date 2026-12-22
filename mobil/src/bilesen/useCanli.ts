@@ -12,7 +12,12 @@ export function useCanli(): boolean {
   const [onPlan, setOnPlan] = useState(AppState.currentState === 'active');
   useEffect(() => {
     const abone = AppState.addEventListener('change', (yeni) => setOnPlan(yeni === 'active'));
-    return () => abone.remove();
+    // Soğuk açılışta ilk çizim 'background' okuyup dinleyici kurulmadan 'active' olmuş olabilir; sahne donuk kalmasın.
+    const esitle = setTimeout(() => setOnPlan(AppState.currentState === 'active'), 0);
+    return () => {
+      abone.remove();
+      clearTimeout(esitle);
+    };
   }, []);
   return odakta && onPlan && !azalt;
 }

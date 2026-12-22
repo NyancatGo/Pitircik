@@ -87,6 +87,16 @@ test('bütün yüzler çizilir; çevrimdışı ve ekran arkadayken sürekli hare
   await kapat();
 });
 
+test('soğuk açılışta uygulama sonradan ön plana geçse de sahne canlanır', async () => {
+  AppState.currentState = 'background';
+  const { kapat } = await kur(sahne('IDLE'));
+  expect(mockSay).not.toHaveBeenCalledWith('withRepeat');
+  AppState.currentState = 'active';                      // olay dinleyiciden önce geçti
+  await act(async () => { jest.advanceTimersByTime(5); });
+  expect(mockSay).toHaveBeenCalledWith('withRepeat');
+  await kapat();
+});
+
 test('hareket azaltma açıkken hiçbir animasyon başlamaz, yüz ve oyun sonucu yine görünür', async () => {
   mockAyar.azalt = true;
   const yuz = await kur(sahne('HAPPY', 80, 80, 5));
