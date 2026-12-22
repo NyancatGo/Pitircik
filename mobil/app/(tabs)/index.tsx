@@ -1,6 +1,6 @@
-import { memo, useRef, useState } from 'react';
+import { memo, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
-import Animated from 'react-native-reanimated';
+import Animated, { useReducedMotion } from 'react-native-reanimated';
 import * as Haptics from 'expo-haptics';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
@@ -96,6 +96,14 @@ export default function AnaEkran() {
   const [hizliHata, setHizliHata] = useState<string | null>(null);
   const [oyun, setOyun] = useState<OynananOyun | null>(null);
   const oyunNo = useRef(0);
+  const kaydirma = useRef<React.ComponentRef<typeof ScrollView>>(null);
+  const azalt = useReducedMotion();
+  // Oyun sahnesi tuşların altında açılır: tuşlar parmağın altından kaymaz, sonuç görünür.
+  useEffect(() => {
+    if (!oyun) return;
+    const zaman = setTimeout(() => kaydirma.current?.scrollToEnd({ animated: !azalt }), 60);
+    return () => clearTimeout(zaman);
+  }, [oyun, azalt]);
   const [bekliyor, setBekliyor] = useState(false);
   const [calisanEylem, setCalisanEylem] = useState<Eylem | null>(null);
   const kilit = useRef(false);
@@ -115,7 +123,7 @@ export default function AnaEkran() {
 
   function oyunuGoster(sonuc: OyunSonucu) {
     setHizliMesaj(null);
-    setOyun({ ...sonuc, no: ++oyunNo.current });
+    setOyun({ ...sonuc, no: ++oyunNo.current, ornek: ornekMod });
   }
 
   async function eylem(ad: Eylem) {
@@ -126,7 +134,7 @@ export default function AnaEkran() {
     setBekliyor(true);
     setCalisanEylem(ad);
     const oyunTuru = OYUNLAR[ad];
-    // Oyun üst üste oynanınca eski sahne yerinde kalır, tuşlar parmağın altından kaymaz.
+    // Oyun üst üste oynanınca eski sahne yeni sonuca kadar yerinde kalır.
     setHizliMesaj(ornekMod || (oyunTuru && oyun) ? null : 'Gönderildi, Pıtırcık hazırlanıyor…');
     setHizliHata(null);
     if (!oyunTuru) setOyun(null);
@@ -154,6 +162,7 @@ export default function AnaEkran() {
       basarili = true;
     } catch (e) {
       setHizliMesaj(null);
+      setOyun(null);
       setHizliHata(hataYazisi(e));
     } finally {
       kilit.current = false;
@@ -165,7 +174,7 @@ export default function AnaEkran() {
   }
 
   return (
-    <ScrollView style={{ backgroundColor: tema.zemin }}
+    <ScrollView ref={kaydirma} style={{ backgroundColor: tema.zemin }}
       contentContainerStyle={[styles.icerik, { paddingTop: insets.top + 14 }]}>
       <View style={styles.ust}>
         <View style={styles.marka}>
@@ -250,13 +259,13 @@ export default function AnaEkran() {
             </Text>
           </View>
         ) : null}
-        {oyun ? <OyunSahnesi oyun={oyun} tema={tema} ornek={ornekMod} /> : null}
         <View style={styles.eylemIzgara}>
           {eylemler.map(([ad, simge, kimlik]) => (
             <EylemTusu key={kimlik} ad={ad} simge={simge} tema={tema} disabled={bekliyor || !robotHazir || mesgul}
               calisiyor={calisanEylem === kimlik} onPress={() => eylem(kimlik)} />
           ))}
         </View>
+        {oyun && oyun.ornek === ornekMod ? <OyunSahnesi oyun={oyun} tema={tema} /> : null}
       </View> : null}
 
       {robotHazir && robot?.sayaclar?.length ? (

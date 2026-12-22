@@ -6,7 +6,7 @@ import Animated, {
 } from 'react-native-reanimated';
 
 import { dalga, salla, useCanli, useSaat } from '@/src/bilesen/useCanli';
-import { AGIZ_Y, gorunenYuz, oledYerlesim, YUZ_H, YUZ_W, type Yerlesim } from './yuzModel';
+import { AGIZ_Y, gorunenYuz, oledYerlesim, stilModeli, YUZ_H, YUZ_W, type Yerlesim, type YuzModel } from './yuzModel';
 import type { RobotDurumu, YuzStili } from '@/src/types/robot';
 import { renkler } from '@/src/tema/renkler';
 
@@ -46,7 +46,8 @@ export const YuzCizimi = memo(function YuzCizimi({ stil, koyu, aglar = false, uy
   // Çizilen yüz, gözler kapalıyken değişir: robot bir yüzden ötekine göz kırparak geçer.
   const [cizilen, setCizilen] = useState<YuzStili>(stil);
   const yer = oledYerlesim({ stil: cizilen });
-  const saat = useSaat(canli);
+  const model = stilModeli(cizilen);
+  const saat = useSaat(canli && cizilen !== 'offline');
 
   const kapak = useSharedValue(uyan && canli ? KAPALI : 1);
   const bakX = useSharedValue(0);
@@ -58,12 +59,20 @@ export const YuzCizimi = memo(function YuzCizimi({ stil, koyu, aglar = false, uy
   const en = useSharedValue(yer.w);
   const boy = useSharedValue(yer.h);
   const kose = useSharedValue(yer.r);
-  const mutlu = useSharedValue(cizilen === 'happy' ? 1 : 0);
-  const uzgun = useSharedValue(cizilen === 'sad' ? 1 : 0);
+  const mutlu = useSharedValue(model.mutluYay ? 1 : 0);
+  const uzgun = useSharedValue(model.uzgunKapak ? 1 : 0);
   const sonuk = useSharedValue(cizilen === 'offline' ? 0.5 : 1);
 
+  const gecis = useRef(false);
+  const uyaniyor = useRef(uyan !== undefined);
   useEffect(() => {
-    if (stil === cizilen) return;
+    if (stil === cizilen) {
+      // Yeni yüz çizildi (ya da gözler kapanırken eskisine dönüldü): kapak açılır.
+      if (gecis.current && canli && !uyaniyor.current) kapak.set(withSpring(1, YAY));
+      gecis.current = false;
+      return;
+    }
+    gecis.current = true;
     if (canli) kapak.set(withTiming(KAPALI, { duration: 80, easing: Easing.in(Easing.quad) }));
     const zaman = setTimeout(() => setCizilen(stil), canli ? 85 : 0);
     return () => clearTimeout(zaman);
@@ -79,29 +88,26 @@ export const YuzCizimi = memo(function YuzCizimi({ stil, koyu, aglar = false, uy
     git(en, y.w);
     git(boy, y.h);
     git(kose, y.r);
-    git(mutlu, cizilen === 'happy' ? 1 : 0);
-    git(uzgun, cizilen === 'sad' ? 1 : 0);
+    const m = stilModeli(cizilen);
+    git(mutlu, m.mutluYay ? 1 : 0);
+    git(uzgun, m.uzgunKapak ? 1 : 0);
     sonuk.set(canli ? withTiming(cizilen === 'offline' ? 0.5 : 1, { duration: 260 }) : cizilen === 'offline' ? 0.5 : 1);
   }, [cizilen, canli, sol, sag, ust, en, boy, kose, mutlu, uzgun, sonuk]);
 
-  // Uyanış yalnız ilk açılışta. Sonraki her yüz, göz kapağının açılmasıyla başlar.
-  const uyaniyor = useRef(uyan !== undefined);
+  // Uyanış yalnız ilk açılışta.
   useEffect(() => {
     if (!canli) {
       kapak.set(1);
       return;
     }
-    if (uyaniyor.current) {
-      if (uyan === 'bekle') return;
-      uyaniyor.current = false;
-      kapak.set(withSequence(
-        withDelay(420, withTiming(0.45, { duration: 260 })),
-        withTiming(KAPALI, { duration: 160 }),
-        withDelay(180, withSpring(1, YAY)),
-      ));
-    } else {
-      kapak.set(withSpring(1, YAY));
-    }
+    // İlk durumla birlikte yüz de değişiyorsa önce o otursun; yoksa yüz değişimi uyanışı yarıda keser.
+    if (!uyaniyor.current || uyan === 'bekle' || gecis.current) return;
+    uyaniyor.current = false;
+    kapak.set(withSequence(
+      withDelay(420, withTiming(0.45, { duration: 260 })),
+      withTiming(KAPALI, { duration: 160 }),
+      withDelay(180, withSpring(1, YAY)),
+    ));
   }, [cizilen, canli, uyan, kapak]);
 
   // Göz kırpma ve bakış: düzenli bir döngü değil, rastgele aralıklar. Uyurken ve özel gözlerde kapalı.
@@ -139,13 +145,13 @@ export const YuzCizimi = memo(function YuzCizimi({ stil, koyu, aglar = false, uy
   }, [cizilen, canli, kapak, bakX, bakY]);
 
   useEffect(() => {
-    if (cizilen === 'talking' && canli) {
+    if (model.konusuyor && canli) {
       agiz.set(withRepeat(withSequence(...HECELER.map((h, n) => withTiming(h, { duration: 95 + (n % 3) * 30, easing: Easing.inOut(Easing.quad) }))), -1, false));
     } else {
-      const hedef = cizilen === 'talking' ? 0.4 : 0;
+      const hedef = model.konusuyor ? 0.4 : 0;
       agiz.set(canli ? withTiming(hedef, { duration: 140 }) : hedef);
     }
-  }, [cizilen, canli, agiz]);
+  }, [model.konusuyor, canli, agiz]);
 
   useEffect(() => {
     if (!durtme || !canli) return;
@@ -163,8 +169,8 @@ export const YuzCizimi = memo(function YuzCizimi({ stil, koyu, aglar = false, uy
   }));
 
   const olcu = useMemo(() => ({ sol, sag, ust, en, boy, kose, kapak, mutlu, uzgun }), [sol, sag, ust, en, boy, kose, kapak, mutlu, uzgun]);
-  const blok = !['love', 'dizzy', 'sleepy'].includes(cizilen);
-  const gulen = cizilen === 'happy' || cizilen === 'love';
+  const blok = !(model.kalp || model.spiral || model.uyku);
+  const gulen = model.mutluYay || model.kalp;
 
   return (
     <View
@@ -180,8 +186,8 @@ export const YuzCizimi = memo(function YuzCizimi({ stil, koyu, aglar = false, uy
           </>
         ) : (
           <>
-            <OzelGoz stil={cizilen} yer={yer} yan={0} kapak={kapak} saat={saat} renk={cizilen === 'love' ? tema.kalp : tema.goz} />
-            <OzelGoz stil={cizilen} yer={yer} yan={1} kapak={kapak} saat={saat} renk={cizilen === 'love' ? tema.kalp : tema.goz} />
+            <OzelGoz model={model} yer={yer} yan={0} kapak={kapak} saat={saat} renk={model.kalp ? tema.kalp : tema.goz} />
+            <OzelGoz model={model} yer={yer} yan={1} kapak={kapak} saat={saat} renk={model.kalp ? tema.kalp : tema.goz} />
           </>
         )}
         {gulen ? (
@@ -191,21 +197,20 @@ export const YuzCizimi = memo(function YuzCizimi({ stil, koyu, aglar = false, uy
             <Yay genis={46} boy={15} cap={62} kalin={6} yon="alt" renk={tema.goz} style={{ left: (YUZ_W - 46) / 2, top: AGIZ_Y - 4 }} />
           </Beliren>
         ) : null}
-        {cizilen === 'sad' ? (
+        {model.uzgunKapak ? (
           <Beliren canli={canli}>
             <Yay genis={40} boy={13} cap={54} kalin={6} yon="ust" renk={tema.goz} style={{ left: (YUZ_W - 40) / 2, top: AGIZ_Y - 2 }} />
             {aglar ? <Gozyasi saat={saat} sol={yer.sol + 10} ust={yer.ust + yer.h - 4} renk={tema.gozyasi} /> : null}
           </Beliren>
         ) : null}
-        {cizilen === 'talking' ? <Agiz acik={agiz} renk={tema.goz} /> : null}
-        {cizilen === 'surprised' || cizilen === 'dizzy' || cizilen === 'sleepy' ? (
+        {model.konusuyor ? <Agiz acik={agiz} renk={tema.goz} /> : null}
+        {cizilen === 'surprised' || model.spiral || model.uyku ? (
           <Beliren canli={canli} orta={AGIZ_Y}>
-            <Halka boyut={cizilen === 'surprised' ? 40 : cizilen === 'dizzy' ? 30 : 18} kalin={cizilen === 'sleepy' ? 4 : 7}
-              saat={saat} nefes={cizilen === 'sleepy'} renk={tema.goz} />
+            <Halka boyut={model.uyku ? 18 : model.spiral ? 30 : 40} kalin={model.uyku ? 4 : 7} saat={saat} nefes={model.uyku} renk={tema.goz} />
           </Beliren>
         ) : null}
         {cizilen === 'thinking' ? <Dusunce saat={saat} renk={tema.goz} /> : null}
-        {cizilen === 'sleepy' ? <Uyku saat={saat} renk={tema.goz} /> : null}
+        {model.uyku ? <Uyku saat={saat} renk={tema.goz} /> : null}
       </Animated.View>
     </View>
   );
@@ -251,23 +256,23 @@ function Goz({ yan, olcu, renk, zemin }: { yan: 0 | 1; olcu: Olcu; renk: string;
 }
 
 /** Blok olmayan gözler: kalp, sarmal ve uyku yayı. */
-function OzelGoz({ stil, yer, yan, kapak, saat, renk }: {
-  stil: YuzStili; yer: Yerlesim; yan: 0 | 1; kapak: SharedValue<number>; saat: SharedValue<number>; renk: string;
+function OzelGoz({ model: { kalp, spiral }, yer, yan, kapak, saat, renk }: {
+  model: YuzModel; yer: Yerlesim; yan: 0 | 1; kapak: SharedValue<number>; saat: SharedValue<number>; renk: string;
 }) {
   const hareket = useAnimatedStyle(() => {
-    if (stil === 'love') {
+    if (kalp) {
       // Kalp atışı: iki kısa vuruş, sonra ara.
       const p = dalga(saat.value, 55);
       const vurus = interpolate(p, [0, 0.1, 0.22, 0.34, 0.5, 1], [1, 1.17, 1, 1.12, 1, 1]);
       return { transform: [{ scale: vurus }, { scaleY: kapak.value }] };
     }
-    if (stil === 'dizzy') return { transform: [{ scaleY: kapak.value }, { rotate: `${360 * dalga(saat.value, 46)}deg` }] };
+    if (spiral) return { transform: [{ scaleY: kapak.value }, { rotate: `${360 * dalga(saat.value, 46)}deg` }] };
     return { transform: [{ translateY: 3 * salla(saat.value, 15) }] };
   });
   return (
     <Animated.View testID={yan === 0 ? 'sol-goz' : 'sag-goz'}
       style={[styles.ozel, { left: yan === 0 ? yer.sol : yer.sag, top: yer.ust, width: yer.w, height: yer.h }, hareket]}>
-      {stil === 'love' ? <Kalp boyut={yer.w * 0.92} renk={renk} /> : stil === 'dizzy' ? <Sarmal boyut={yer.w} renk={renk} />
+      {kalp ? <Kalp boyut={yer.w * 0.92} renk={renk} /> : spiral ? <Sarmal boyut={yer.w} renk={renk} />
         : <Yay genis={yer.w * 0.78} boy={yer.w * 0.24} cap={yer.w * 0.94} kalin={7} yon="alt" renk={renk} />}
     </Animated.View>
   );
@@ -280,7 +285,7 @@ export function Kalp({ boyut, renk }: { boyut: number; renk: string }) {
   const y = a * 0.854;
   const daire = { position: 'absolute' as const, width: a, height: a, borderRadius: a / 2, backgroundColor: renk, top: y - 0.854 * a };
   return (
-    <View style={{ width: boyut, height: a * 1.561 }}>
+    <View testID="kalp" style={{ width: boyut, height: a * 1.561 }}>
       <View style={[daire, { left: orta - 0.854 * a }]} />
       <View style={[daire, { left: orta - 0.146 * a }]} />
       <View style={{ position: 'absolute', left: orta - a / 2, top: y - a / 2, width: a, height: a, backgroundColor: renk, borderRadius: a * 0.06, transform: [{ rotate: '45deg' }] }} />
@@ -305,7 +310,7 @@ function Sarmal({ boyut, renk }: { boyut: number; renk: string }) {
   const adim = boyut * 0.078;
   const orta = boyut / 2 + adim / 2;
   return (
-    <View style={{ width: boyut, height: boyut }}>
+    <View testID="sarmal" style={{ width: boyut, height: boyut }}>
       {[1, 2, 3, 4, 5, 6].map((n) => {
         const r = adim * n + kalin / 2;
         const ustte = n % 2 === 1;
@@ -336,7 +341,7 @@ function Agiz({ acik, renk }: { acik: SharedValue<number>; renk: string }) {
     const w = 74 - acik.value * 8;
     return { height: h, width: w, left: (YUZ_W - w) / 2, top: AGIZ_Y - h / 2, borderRadius: Math.min(h / 2, 15) };
   });
-  return <Animated.View style={[styles.goz, { backgroundColor: renk }, stil]} />;
+  return <Animated.View testID="agiz" style={[styles.goz, { backgroundColor: renk }, stil]} />;
 }
 
 function Halka({ boyut, kalin, saat, nefes, renk }: { boyut: number; kalin: number; saat: SharedValue<number>; nefes: boolean; renk: string }) {

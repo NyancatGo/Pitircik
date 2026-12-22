@@ -1,4 +1,5 @@
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { useReducedMotion } from 'react-native-reanimated';
 import { router, useFocusEffect } from 'expo-router';
 import { Alert, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 
@@ -44,6 +45,13 @@ export default function AsistanEkrani() {
   const [teslim, setTeslim] = useState<TeslimDurumu | null>(null);
   const [oynanan, setOynanan] = useState<OynananOyun | null>(null);
   const oyunNo = useRef(0);
+  const kaydirma = useRef<React.ComponentRef<typeof ScrollView>>(null);
+  const azalt = useReducedMotion();
+  useEffect(() => {
+    if (!oynanan) return;
+    const zaman = setTimeout(() => kaydirma.current?.scrollToEnd({ animated: !azalt }), 60);
+    return () => clearTimeout(zaman);
+  }, [oynanan, azalt]);
   const insets = useSafeAreaInsets();
   const tema = useTema();
   const robot = durum?.robot;
@@ -97,7 +105,7 @@ export default function AsistanEkrani() {
       : { tur, dakika: n, etiket, mesaj: etiket }, setTeslim); }, 'Sayaç komutu gönderildi.');
   }
 
-  const oyunuGoster = (sonuc: OyunSonucu) => setOynanan({ ...sonuc, no: ++oyunNo.current });
+  const oyunuGoster = (sonuc: OyunSonucu) => setOynanan({ ...sonuc, no: ++oyunNo.current, ornek: ornekMod });
 
   async function oyun(turAdi: OyunTuru, oyuncu?: Secim) {
     if (ornekMod) {
@@ -105,16 +113,17 @@ export default function AsistanEkrani() {
       return;
     }
     if (!api) return;
-    await islem(async () => {
+    const oldu = await islem(async () => {
       const { sonuc } = await api.oyun({ tur: turAdi, adet: turAdi === 'zar' ? 2 : undefined, oyuncu }, setTeslim);
       const cozulen = oyunAyristir(turAdi, sonuc);
       if (cozulen) oyunuGoster(cozulen);
     }, 'Pıtırcık da oynuyor.');
+    if (!oldu) setOynanan(null);
   }
 
   return (
     <KlavyeKacin>
-      <ScrollView style={[styles.ekran, { backgroundColor: tema.zemin }]} contentContainerStyle={[styles.icerik, { paddingTop: insets.top + 16, paddingBottom: insets.bottom + 30 }]} keyboardShouldPersistTaps="handled">
+      <ScrollView ref={kaydirma} style={[styles.ekran, { backgroundColor: tema.zemin }]} contentContainerStyle={[styles.icerik, { paddingTop: insets.top + 16, paddingBottom: insets.bottom + 30 }]} keyboardShouldPersistTaps="handled">
         <SayfaBasligi ad="Asistan" tema={tema} aciklama={ornekMod ? 'Örnek mod · Komutlar robota gönderilmez.' : undefined} />
         <View style={[styles.bolumler, { backgroundColor: tema.yuzey2, borderColor: tema.kenar }]}>
           {BOLUMLER.map(([ad, simge]) => {
@@ -200,7 +209,6 @@ export default function AsistanEkrani() {
 
         <Kart tema={tema}>
           <Text style={[styles.kartBaslik, { color: tema.metin }]}>Küçük oyunlar</Text>
-          {oynanan ? <OyunSahnesi oyun={oynanan} tema={tema} ornek={ornekMod} /> : null}
           <View style={styles.ikiTus}>
             <View style={styles.esnek}><Tus ad="2 zar" simge="zar" tema={tema} ikincil disabled={komutKapali} onPress={() => oyun('zar')} /></View>
             <View style={styles.esnek}><Tus ad="Yazı-tura" simge="para" tema={tema} ikincil disabled={komutKapali} onPress={() => oyun('yazitura')} /></View>
@@ -213,6 +221,7 @@ export default function AsistanEkrani() {
               </View>
             ))}
           </View>
+          {oynanan && oynanan.ornek === ornekMod ? <OyunSahnesi oyun={oynanan} tema={tema} /> : null}
         </Kart>
         </> : null}
 
