@@ -187,7 +187,7 @@ export function durumYazisi(robot: Robot): string {
     case 'SURPRISED':
       return 'Pıtırcık şaşırdı!';
     case 'DIZZY':
-      return 'Pıtırcığın başı döndü!';
+      return 'Pıtırcık’ın başı döndü!';
     case 'SLEEPY':
       return 'Pıtırcık uyukluyor…';
     default:

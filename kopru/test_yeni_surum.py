@@ -247,7 +247,7 @@ class SonKontrol(unittest.TestCase):
                 kayit.bitir()
                 kimlik = K.cache_ekle(kayit)
                 U.robot_cevabi([{"tur": "melodi", "ad": "ninni"}])
-                self.assertEqual(durum(), ("IDLE", True))
+                self.assertEqual(durum(), ("THINKING", True))   # cevap hazır, ilk ses üretiliyor
                 for p in (0, 1):
                     self.assertEqual(c.get(f"/audio/{kimlik}?p={p}").status_code, 200)
                 saat[0] += 6.5                                  # 4 + 3 sn'lik iki parça
@@ -274,6 +274,23 @@ class SonKontrol(unittest.TestCase):
         for ad, sn in U.MELODI_SN.items():
             govde = re.search(rf"MEL_{ad.upper()}\[\] = \{{(.*?)\}};", ino, re.S)[1]
             self.assertAlmostEqual(sum(int(m) for m in re.findall(r"\{\d+,(\d+)\}", govde)) / 1000, sn, delta=0.1, msg=ad)
+
+    def test_ikinci_kopru_ayni_portta_acilmaz(self):
+        # Windows aynı portu iki sürece verir: ikinci pencere "KOPRU HAZIR" yazar, istekler eski sürüme gider.
+        import socket
+        import subprocess
+        import sys
+        with socket.socket() as s:
+            s.bind(("127.0.0.1", 0))
+            s.listen()
+            port = s.getsockname()[1]
+            self.assertTrue(K.kopru_acik_mi(port))
+            kod = f"import ayarlar, runpy; ayarlar.PORT = {port}; runpy.run_path('pitircik_kopru.py', run_name='__main__')"
+            r = subprocess.run([sys.executable, "-c", kod], cwd=Path(K.__file__).parent, timeout=60,
+                               env={**os.environ, "OPENAI_API_KEY": ""}, capture_output=True, text=True)
+            self.assertNotEqual(r.returncode, 0)
+            self.assertIn("zaten bir kopru acik", r.stderr)
+        self.assertFalse(K.kopru_acik_mi(port))
 
     def test_model_kullanici_yerine_tas_secemez(self):
         # 20 Aralık 19:26: "oyun oynayabilir miyiz?" -> robot taşı kendisi seçip oynadı.

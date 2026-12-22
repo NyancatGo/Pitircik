@@ -2569,6 +2569,18 @@ def baslat():
     log("=" * 60)
 
 
+def kopru_acik_mi(port=None):
+    """Portu dinleyen biri var mı? Windows aynı portu ikinci köprüye de sessizce verir, istekler ise
+    hep ilk açılana gider: yeni pencere "KOPRU HAZIR" yazar ama eski sürüm cevap vermeye devam eder."""
+    try:
+        with socket.create_connection(("127.0.0.1", port or ayarlar.PORT), timeout=1.0):
+            return True
+    except OSError:
+        return False
+
+
 if __name__ == "__main__":
+    if kopru_acik_mi():
+        sys.exit(f"HATA: {ayarlar.PORT} portunda zaten bir kopru acik. Once o pencereyi kapat, sonra yeniden baslat.")
     baslat()
     app.run(host=ayarlar.HOST, port=ayarlar.PORT, debug=False, use_reloader=False, threaded=True)

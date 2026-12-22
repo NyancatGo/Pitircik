@@ -77,8 +77,9 @@ _uygulama_son = None            # son geçerli anahtarlı uygulama isteği (mono
 MELODI_SN = {"neseli": 5.4, "dogum_gunu": 9.9, "kucuk_yildiz": 12.8, "ninni": 13.5}   # firmware MEL_* toplamları
 OYUN_ANIM_SN = 2.2              # firmware OYUN_ANIM_MS: ses inmiş olsa da konuşma animasyondan sonra başlar
 SES_PAY_SN = 3.0                # indirme, dolgu sözü ve ilk nabız payı (yalnız çevrimiçi sayılmak için)
+SES_BEKLEME_SN = 16.0           # cevap verildi, ilk ses parçası üretiliyor: robot hâlâ düşünüyor (PARCA_BEKLEME_SN + pay)
 _ses_sira = -1
-_konusma_bitis = 0.0
+_dusunme_bitis = _konusma_bitis = 0.0
 _melodi_sn = _oyun_sn = 0.0
 _calma_bitis = 0.0
 
@@ -356,8 +357,9 @@ def robot_goruldu():
 
 def robot_cevabi(eylemler):
     """Robota cevap JSON'u verildi: ses parçalarından önce animasyon, sonra melodi var mı?"""
-    global _konusma_bitis, _calma_bitis, _melodi_sn, _oyun_sn
+    global _ses_sira, _dusunme_bitis, _konusma_bitis, _calma_bitis, _melodi_sn, _oyun_sn
     with _kilit:
+        _ses_sira, _dusunme_bitis = _nabiz_sira, _simdi() + SES_BEKLEME_SN
         _konusma_bitis = _calma_bitis = 0.0
         _melodi_sn = sum(MELODI_SN.get(e.get("ad"), 0.0) for e in eylemler or () if e.get("tur") == "melodi")
         _oyun_sn = OYUN_ANIM_SN if any(e.get("tur") in ("zar", "yazitura", "tkm") for e in eylemler or ()) else 0.0
@@ -365,11 +367,12 @@ def robot_cevabi(eylemler):
 
 def robot_sesi(ilk, sn):
     """Robota sn saniyelik ses verildi; parçalar sırayla çalınır."""
-    global _ses_sira, _konusma_bitis, _calma_bitis
+    global _ses_sira, _dusunme_bitis, _konusma_bitis, _calma_bitis
     with _kilit:
         if _son_durum is None or request.remote_addr != _robot_adres:
             return
         simdi = _simdi()
+        _dusunme_bitis = 0.0
         _konusma_bitis = (simdi + _oyun_sn if ilk else max(simdi, _konusma_bitis)) + sn
         _calma_bitis = _konusma_bitis + _melodi_sn
         _ses_sira = _nabiz_sira
@@ -400,8 +403,11 @@ def _robot_durumu_kilitli(istekler):
     # İstekten sonra gelen gerçek robot durumu her zaman önceliklidir.
     if durum is not None and durum != "TALKING" and _nabiz_sira in istekler:
         return "THINKING"
-    if durum is not None and _ses_sira == _nabiz_sira and _simdi() < _konusma_bitis:
-        return "TALKING"
+    if durum is not None and _ses_sira == _nabiz_sira:
+        if _simdi() < _konusma_bitis:
+            return "TALKING"
+        if _simdi() < _dusunme_bitis and durum != "TALKING":
+            return "THINKING"
     return durum
 
 
