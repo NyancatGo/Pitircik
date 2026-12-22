@@ -74,7 +74,7 @@ test('nabızla gelen yeni ölçüm animasyonu baştan başlatmaz, yeni yüz baş
   await kapat();
 });
 
-test('bütün yüzler çizilir; çevrimdışı ve ekran arkadayken sürekli hareket durur', async () => {
+test('bütün yüzler çizilir; ekran arkadayken sürekli hareket durur', async () => {
   for (const durum of ROBOT_DURUMLARI) {
     const { metin, kapat } = await kur(sahne(durum, 80, 80, 5));
     expect(metin()).toContain('sag-goz');
@@ -104,14 +104,14 @@ test('hareket azaltma açıkken hiçbir animasyon başlamaz, yüz ve oyun sonucu
   await act(async () => { jest.advanceTimersByTime(3000); });
   expect(yuz.metin()).toContain('yuz-sad');
   await yuz.kapat();
-  const oyun = await kur(<OyunSahnesi oyun={{ tur: 'zar', sonuclar: [3, 5], no: 1 }} tema={renkler.koyu} />);
+  const oyun = await kur(<OyunSahnesi oyun={{ tur: 'zar', sonuclar: [3, 5], no: 1, ornek: false }} tema={renkler.koyu} />);
   expect(oyun.metin()).toContain('Zarlar: 3 ve 5');
   await oyun.kapat();
   expect(mockSay).not.toHaveBeenCalled();
 });
 
 test('oyun sonucu animasyon bitmeden yazılmaz', async () => {
-  const { metin, kapat } = await kur(<OyunSahnesi oyun={{ tur: 'yazitura', sonuc: 'tura', no: 1 }} tema={renkler.acik} />);
+  const { metin, kapat } = await kur(<OyunSahnesi oyun={{ tur: 'yazitura', sonuc: 'tura', no: 1, ornek: false }} tema={renkler.acik} />);
   expect(metin()).not.toContain('Tura geldi.');
   await act(async () => { jest.advanceTimersByTime(1400); });
   expect(metin()).toContain('Tura geldi.');

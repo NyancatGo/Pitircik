@@ -54,6 +54,7 @@
   },
   "jest": {
     "preset": "jest-expo",
+    "resolver": "react-native-reanimated/jest/resolver.js",
     "passWithNoTests": false,
     "testMatch": [
       "**/__tests__/**/*-test.[jt]s?(x)"

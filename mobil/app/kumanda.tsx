@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
+import { useReducedMotion } from 'react-native-reanimated';
 import Slider from '@react-native-community/slider';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -60,12 +61,13 @@ export default function KumandaEkrani() {
   const [ses, setSes] = useState<number | null>(null);
   const [oyun, setOyun] = useState<OynananOyun | null>(null);
   const liste = useRef<React.ComponentRef<typeof ScrollView>>(null);
+  const azalt = useReducedMotion();
   // Oyun sahnesi son kartın altında açılır; tuşa basan görsün diye oraya kayar.
   useEffect(() => {
     if (!oyun) return;
-    const zaman = setTimeout(() => liste.current?.scrollToEnd({ animated: true }), 60);
+    const zaman = setTimeout(() => liste.current?.scrollToEnd({ animated: !azalt }), 60);
     return () => clearTimeout(zaman);
-  }, [oyun]);
+  }, [oyun, azalt]);
   const oyunNo = useRef(0);
   const sesDeger = ses ?? robot?.ses ?? 85;
   const kilitli = komut.calisiyor || (!komut.ornekMod && !komut.olcum.canli);
@@ -74,11 +76,16 @@ export default function KumandaEkrani() {
   const onizlenen = komut.mesgul ? null : onizleme;
 
   function oyna(tur: OyunTuru, tamam: string) {
-    if (komut.ornekMod) setOyun({ ...ornekOyun(tur), no: ++oyunNo.current });
+    if (komut.ornekMod) setOyun({ ...ornekOyun(tur), no: ++oyunNo.current, ornek: true });
     void komut.calistir(async () => {
-      const { sonuc } = await komut.api!.oyun({ tur, adet: tur === 'zar' ? 2 : undefined, oyuncu: tur === 'tkm' ? 'tas' : undefined });
-      const oynanan = oyunAyristir(tur, sonuc);
-      if (oynanan) setOyun({ ...oynanan, no: ++oyunNo.current });
+      try {
+        const { sonuc } = await komut.api!.oyun({ tur, adet: tur === 'zar' ? 2 : undefined, oyuncu: tur === 'tkm' ? 'tas' : undefined });
+        const oynanan = oyunAyristir(tur, sonuc);
+        if (oynanan) setOyun({ ...oynanan, no: ++oyunNo.current, ornek: false });
+      } catch (e) {
+        setOyun(null);                     // başarısız oyunun yerinde öncekinin sonucu durmasın
+        throw e;
+      }
     }, tamam);
   }
 
@@ -179,7 +186,7 @@ export default function KumandaEkrani() {
           <Tus ad="İki zar at" tema={tema} ikincil disabled={cakismaz || (!komut.api && !komut.ornekMod)} onPress={() => oyna('zar', 'Zarlar atıldı.')} />
           <Tus ad="Yazı-tura" tema={tema} ikincil disabled={cakismaz || (!komut.api && !komut.ornekMod)} onPress={() => oyna('yazitura', 'Para atıldı.')} />
           <Tus ad="Taşla oyna" tema={tema} ikincil disabled={cakismaz || (!komut.api && !komut.ornekMod)} onPress={() => oyna('tkm', 'Oyun oynandı.')} />
-          {oyun ? <OyunSahnesi oyun={oyun} tema={tema} ornek={komut.ornekMod} /> : null}
+          {oyun && oyun.ornek === komut.ornekMod ? <OyunSahnesi oyun={oyun} tema={tema} /> : null}
         </Kart>
       </ScrollView>
       {komut.komutHatasi || komut.mesaj ? (

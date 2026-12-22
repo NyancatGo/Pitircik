@@ -49,7 +49,8 @@ export default function RobotSahnesi({ durum, cevrimici, mutluluk, enerji, sevil
 /** Ölçümler saniyede bir gelir; yüz aynı kaldıkça sahne yeniden çizilmez. */
 const Sahne = memo(function Sahne({ stil, aglar, olcek, uyan }: { stil: YuzStili; aglar: boolean; olcek: number; uyan?: 'bekle' | 'basla' }) {
   const canli = useCanli();
-  const saat = useSaat(canli);
+  // Çevrimdışı robot durur: ışık söner, dalga ve kulak kıpırdamaz.
+  const saat = useSaat(canli && stil !== 'offline');
   const tavir = TAVIR[stil];
   const isik = useSharedValue(tavir.isik);
   const renk = useSharedValue(tavir.renk);

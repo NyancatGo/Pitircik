@@ -9,16 +9,19 @@ import { Isaret } from './Ortak';
 import type { Tema } from '@/src/tema/renkler';
 import { oyunYazisi, type OyunSonucu, type Secim } from '@/src/veri/oyun';
 
-/** `no` her oyunda artar: aynı sonuç üst üste gelse de sahne yeniden oynar. */
-export type OynananOyun = OyunSonucu & { no: number };
+/**
+ * `no` her oyunda artar: aynı sonuç üst üste gelse de sahne yeniden oynar.
+ * `ornek`: sonucu robot değil telefon üretti. Örnek moddan çıkılınca gerçek sonuçmuş gibi kalmasın diye sonuçla taşınır.
+ */
+export type OynananOyun = OyunSonucu & { no: number; ornek: boolean };
 
 // Robotun ekranındaki oyun 2,2 sn sürüyor; telefon onay beklediği için biraz daha kısa oynar.
 const SURE = { zar: 1150, yazitura: 1300, tkm: 1200 } as const;
 const HENUZ = { zar: 'Zarlar yuvarlanıyor…', yazitura: 'Para havada…', tkm: '' } as const;
 const TKM_SAYIM = ['Taş…', 'Kâğıt…', 'Makas!'] as const;
 
-export default function OyunSahnesi({ oyun, tema, ornek = false }: { oyun: OynananOyun; tema: Tema; ornek?: boolean }) {
-  return <Oyun key={oyun.no} oyun={oyun} tema={tema} ornek={ornek} />;
+export default function OyunSahnesi({ oyun, tema }: { oyun: OynananOyun; tema: Tema }) {
+  return <Oyun key={oyun.no} oyun={oyun} tema={tema} ornek={oyun.ornek} />;
 }
 
 function Oyun({ oyun, tema, ornek }: { oyun: OyunSonucu; tema: Tema; ornek: boolean }) {
@@ -108,7 +111,7 @@ function Para({ tura, p, sonuc, tema }: { tura: boolean; p: SharedValue<number>;
       <Animated.View style={[styles.golge, { backgroundColor: tema.ikincilMetin }, golge]} />
       <Animated.View style={[styles.para, { backgroundColor: tema.anaEylem, borderColor: tema.vurgu }, para]}>
         {([['YAZI', onu], ['TURA', arka]] as const).map(([ad, stil]) => (
-          <Animated.View key={ad} style={[styles.paraYuz, { borderColor: tema.eylemMetin }, stil]}>
+          <Animated.View key={ad} testID={'para-' + ad} style={[styles.paraYuz, { borderColor: tema.eylemMetin }, stil]}>
             <Text allowFontScaling={false} style={[styles.paraSus, { color: tema.eylemMetin }]}>{ad === 'TURA' ? '✦' : '✦ ✦'}</Text>
             <Text allowFontScaling={false} style={[styles.paraYazi, { color: tema.eylemMetin }]}>{ad}</Text>
           </Animated.View>
@@ -144,7 +147,7 @@ function TkmKarti({ ad, yan, secim, bitti, durum, p, sonuc, tema }: {
     ],
   }));
   return (
-    <Animated.View needsOffscreenAlphaCompositing style={[styles.tkm, { backgroundColor: tema.yuzey, borderColor: bitti && durum === 1 ? tema.basari : tema.kenar }, stil]}>
+    <Animated.View testID={yan === -1 ? 'tkm-sen' : 'tkm-robot'} needsOffscreenAlphaCompositing style={[styles.tkm, { backgroundColor: tema.yuzey, borderColor: bitti && durum === 1 ? tema.basari : tema.kenar }, stil]}>
       <View style={styles.tkmSimge}>
         {bitti ? <Beliren><SecimSimgesi secim={secim} tema={tema} /></Beliren> : <Text allowFontScaling={false} style={[styles.soru, { color: tema.vurgu }]}>?</Text>}
       </View>
@@ -162,16 +165,16 @@ function Beliren({ children }: { children: React.ReactNode }) {
 }
 
 function SecimSimgesi({ secim, tema }: { secim: Secim; tema: Tema }) {
-  if (secim === 'makas') return <Isaret ad="makas" renk={tema.vurgu} boyut={44} />;
+  if (secim === 'makas') return <View testID="secim-makas"><Isaret ad="makas" renk={tema.vurgu} boyut={44} /></View>;
   if (secim === 'kagit') {
     return (
-      <View style={[styles.kagit, { backgroundColor: tema.goz, borderColor: tema.kenar }]}>
+      <View testID="secim-kagit" style={[styles.kagit, { backgroundColor: tema.goz, borderColor: tema.ikincilMetin }]}>
         {[22, 26, 16].map((w, n) => <View key={n} style={{ width: w, height: 3, borderRadius: 2, backgroundColor: tema.yanak }} />)}
       </View>
     );
   }
   return (
-    <View style={[styles.tas, { backgroundColor: tema.ikincilMetin }]}>
+    <View testID="secim-tas" style={[styles.tas, { backgroundColor: tema.ikincilMetin }]}>
       <View style={[styles.tasIsik, { backgroundColor: tema.yuzey }]} />
     </View>
   );

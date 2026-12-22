@@ -56,7 +56,7 @@ export function SayanSayi({ deger, ek = '', style }: { deger: number; ek?: strin
   const azalt = useReducedMotion();
   const [ara, setAra] = useState({ hedef: deger, yazi: deger });
   useEffect(() => {
-    if (ara.hedef === deger) return;
+    if (ara.hedef === deger && ara.yazi === deger) return;      // sayım yarıdayken eski değere dönülmüş olabilir
     const ilk = ara.yazi;
     const fark = deger - ilk;
     if (azalt || Math.abs(fark) < 3) {

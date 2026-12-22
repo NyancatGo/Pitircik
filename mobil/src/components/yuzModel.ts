@@ -10,37 +10,22 @@ export interface YuzModel {
   konusuyor: boolean;
 }
 
-export function yuzModeli(durum: RobotDurumu | undefined, cevrimici: boolean): YuzModel {
-  const taban: YuzModel = {
-    stil: 'idle',
-    mutluYay: false,
-    uzgunKapak: false,
-    kalp: false,
-    spiral: false,
-    uyku: false,
-    konusuyor: false,
+/** Yüzün hangi parçalarla çizileceği. Çizen bileşen de bunu okur. */
+export function stilModeli(stil: YuzStili): YuzModel {
+  return {
+    stil,
+    mutluYay: stil === 'happy',
+    uzgunKapak: stil === 'sad',
+    kalp: stil === 'love',
+    spiral: stil === 'dizzy',
+    uyku: stil === 'sleepy',
+    konusuyor: stil === 'talking',
   };
-  if (!cevrimici) return { ...taban, stil: 'offline' };
-  switch (durum) {
-    case 'LISTENING':
-      return { ...taban, stil: 'listening' };
-    case 'THINKING':
-      return { ...taban, stil: 'thinking' };
-    case 'TALKING':
-      return { ...taban, stil: 'talking', konusuyor: true };
-    case 'HAPPY':
-      return { ...taban, stil: 'happy', mutluYay: true };
-    case 'SAD':
-      return { ...taban, stil: 'sad', uzgunKapak: true };
-    case 'SURPRISED':
-      return { ...taban, stil: 'surprised' };
-    case 'DIZZY':
-      return { ...taban, stil: 'dizzy', spiral: true };
-    case 'SLEEPY':
-      return { ...taban, stil: 'sleepy', uyku: true };
-    default:
-      return taban;
-  }
+}
+
+export function yuzModeli(durum: RobotDurumu | undefined, cevrimici: boolean): YuzModel {
+  if (!cevrimici) return stilModeli('offline');
+  return stilModeli(durum ? (durum.toLowerCase() as YuzStili) : 'idle');
 }
 
 /** Boşta yüz. Firmware applyIdleMood ile aynı eşik: M>65 mutlu, M<35 veya E<35 yorgun. */
@@ -50,11 +35,14 @@ export function boslukYuzu(m?: number, e?: number): YuzModel | null {
   return null;
 }
 
-/** Ekranda görünecek yüz. Kalp göz, firmware'deki kuralla aynı: son dakikada 3+ dokunuş ve mutluluk 60+. */
+/**
+ * Ekranda görünecek yüz. Kalp gözün eşiği firmware'dekiyle aynı: son dakikada 3+ dokunuş ve mutluluk 60+.
+ * Robot kararı dokunuş anında verir ve üç hızlı dokunuşta kıkırdar; telefon yalnız nabızdaki ölçümü bildiği için o an da kalp gösterebilir.
+ */
 export function gorunenYuz(durum: RobotDurumu | undefined, cevrimici: boolean, m?: number, e?: number, s?: number): YuzModel {
   const temel = yuzModeli(durum, cevrimici);
   if (!cevrimici) return temel;
-  if (durum === 'HAPPY' && (s ?? 0) >= 3 && (m ?? 0) >= 60) return { ...temel, stil: 'love', mutluYay: false, kalp: true };
+  if (durum === 'HAPPY' && (s ?? 0) >= 3 && (m ?? 0) >= 60) return stilModeli('love');
   return durum === 'IDLE' ? boslukYuzu(m, e) ?? temel : temel;
 }
 

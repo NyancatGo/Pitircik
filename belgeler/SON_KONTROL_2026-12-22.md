@@ -139,6 +139,21 @@ arduino-cli upload -p COM5 --fqbn $fqbn --input-dir ciktilar\firmware\son-kontro
 | `Pitircik-1.4.2-arm64.apk` (kod 9) | `telefon-animasyon` | + animasyonlar |
 | `Pitircik-1.5.0-arm64.apk` (kod 10) | `telefon-mikrofon` | + mikrofon |
 
-## İş 2 ve İş 3
+## İş 2: telefon animasyonları (dal `telefon-animasyon`, 1.4.2, sürüm kodu 9)
 
-Bu dalda yok. Animasyonlar `telefon-animasyon`, mikrofon `telefon-mikrofon` dalında; ne yapıldığı ve kanıtları o dallardaki bu dosyada.
+![Örnek modda dokuz yüz](gorseller/mobil-1.4.2/yuzler.jpg)
+
+- **Yüz:** bir yüzden ötekine göz kırparak geçiyor. Kalp göz (3+ dokunuş, mutluluk 60+), dönen sarmal, uyku yayları ve süzülen z'ler, gözyaşı, gülümseme ve yanaklar, hece gibi oynayan ağız. Bakış ve kırpma rastgele aralıklı. Konuşurken ağzın gözlere yapışması ve göz çevresindeki ince çizgi gitti.
+- **Ana sahne:** ışık, dalga, yıldız, kulak ve gölge robotun durumuna göre renk ve hız değiştiriyor. Açılışta robot uyanıyor. Robota dokununca ezilip göz kırpıyor (robota komut gitmez). Mutluluk ve enerji akarak değişiyor.
+- **Sohbet:** yeni balon köşesinden geliyor, düşünürken noktalar zıplıyor, küçük yüz bakınıyor.
+- **Oyunlar:** zar, para ve taş kâğıt makas çizilerek oynanıyor; ana ekran, Asistan ve Kumanda. Örnek modda da.
+- **Hız ölçümü (web, eski ve yeni yan yana):** robot dururken ana ekranda 20 sn'de 5416 bileşen çizimi 149'a, dokunma sonrası 45 sn'de 11936'dan 6360'a indi. 50 mesajlık sohbette yeni mesaj 944 bileşen yerine 25–48 bileşen kuruyor. Açılış 367 ms'den 390 ms'ye çıktı. Telefonda ölçülmedi.
+- **Kurallar:** yeni paket yok, hareket azaltma açıkken hiçbiri oynamıyor, saniyelik nabız animasyonu baştan başlatmıyor, ekran arkadayken duruyor.
+- **Bağımsız inceleme:** çökme bulmadı, beş kusur kanıtladı, hepsi düzeltildi: oyun sahnesi tuşları ekran dışına itiyordu, başarısız oyunda önceki sonuç kalıyordu, örnek sonuç gerçekmiş gibi duruyordu, uyanış eşleşmiş telefonda yarıda kesiliyordu, hızlı değişen sayı yanlışta takılabiliyordu. Testler artık gerçek animasyon motoruyla çalışıyor; bilerek bozulan 14 davranışın hepsini yakalıyor (`hareket-test.tsx`).
+- **Testler:** Jest 85 + 1 atlanan, TypeScript ve ESLint temiz. 12 ekran 320 ve 390 pikselde, yazı ×1, ×1,3 ve ×1,6 ile taşmıyor. Değişen ekranlara iki temada bakıldı.
+- **APK:** `ciktilar/aday/Pitircik-1.4.2-arm64.apk`. İmza 1.4.1 ile aynı (SHA-256 `fac61745…`), izinler aynı.
+- **Gözle görülmeyen:** Android'in kendi çizimi. Bu bilgisayarda telefon ve emülatör yok; görüntüler web önizlemesinden. Yarının listesinde.
+
+## İş 3: sohbette mikrofon
+
+Bu dalda yok, `telefon-mikrofon` dalında. Ne yapıldığı ve kanıtları o daldaki bu dosyada.
