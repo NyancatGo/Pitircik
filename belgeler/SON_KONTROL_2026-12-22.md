@@ -60,7 +60,7 @@ Bilgisayarda masaüstü C++ derleyicisi yoktu. `test_alkis.cpp` geçici klasöre
 
 ## Katmanlar
 
-1. **Testler.** Köprü 561, yeni sürüm 17 (9'du), karakter 18, asistan 57, dayanıklılık aracı 28, alkış 14 (11'di), butonsuz dinleme ve duruş 16 (yeni), sanal kart 57 (yeni), sanal robot 12 (yeni), Jest 62 + 1 atlanan. TypeScript ve ESLint temiz.
+1. **Testler.** Köprü 561, yeni sürüm 17 (9'du), karakter 18, asistan 57, dayanıklılık aracı 28, alkış 14 (11'di), butonsuz dinleme ve duruş 16 (yeni), sanal kart 57 (yeni), sanal robot 12 (yeni), Jest 63 + 1 atlanan. TypeScript ve ESLint temiz.
 2. **Firmware derlemesi.** 2.5: 2.613.376 bayt (%83), RAM 62.860 (%19). Uyarılar `main` ile birebir aynı (biri `sayacEkraniCiz` içinde kısaltılabilecek yazı, ikisi `volatile` artırma, gerisi RoboEyes kitaplığında). Çıktı: `ciktilar/firmware/son-kontrol-2.5/`.
 3. **Firmware mantığı.** Gerçek `pitircik_ana.ino` bilgisayarda derlenip gerçek köprü koduna bağlandı (`araclar/sanal_kart.py`). Denenenler: çok kısa ve 6 sn'yi geçen basış, düşünürken basma, konuşurken kesme (0,2 sn), basılı kalan buton, butonsuz dinleme, alarm ve zilin konuşma, kayıt ve sayaçla çakışması, susturulmayan alarm (40 sn), köprünün kapanıp açılması, Wi-Fi'siz açılış, `/cevrimdisi` ve `/cevrimici`, PSRAM ayrılamaması, görev kurulamaması, ses üretiminin yarıda kesilmesi, kota dolması, mikrofonsuz ve amfisiz açılış. 2.4.1 ve 2.5 için 16'şar rastgele olay dizisi: hepsinde robot kendine geldi (en geç ~8 sn; konuşurken seri porttan `/yuz thinking` yazılan diziler dışında, o da #9 ile düzeldi).
 4. **Köprü ve sanal robot.** `araclar/sanal_robot.py` + `kabul_koprusu.py`: nabız, komut onayı, `/ask`, `/ask_text`, parçalı `/audio`, sayaç, alarm, kopup gelme, robotun yeniden başlaması. `dayaniklilik.py` 30 dakikalık koşu: 2.4.1 ile PASS (15/15 cevap, 4/4 komut), 2.5 ile PASS (15/15 cevap, 4/4 komut, en uzun nabız aralığı 1,6 sn). **Bu, köprüyü ve protokolü sınar. Gerçek T15'in yerine geçmez.**
@@ -93,6 +93,7 @@ Hepsi gerçek firmware + gerçek köprü kodu + sahte OpenAI ile oynandı. Hopar
 
 ## Şüpheler (kanıtlanamadı)
 
+- **Telefon soğuk açılışta "Robot çevrimdışı"da kalabilir.** Uygulama ön plana, dinleyici kurulmadan geçerse nabız hiç başlamıyor. Yarış taklit edilince 10 sn'de 0 istek gitti; gerçek telefonda görülmedi (sen de görmemişsin). Tek satırlık eşitleme eklendi, zararsız. `baglanti-test.tsx`
 - **OpenAI önbelleği hiç tutmuyor.** 20 Aralık'ta tek çağrılık 15 sorunun hepsinde önbellekten okunan belirteç 0. Belgelere göre istek başına değişen sistem iletisi, sabit iletinin hemen arkasında olduğu için eşleşme olmuyor. Düzeltilirse ilk ses öne gelebilir. Canlı deneme gerektirir (1–2 sent), karar Baran'ın.
 - Cevap sürerken Wi-Fi giderse robot 15 sn'ye kadar konuşma yüzünde sessiz kalabilir. Buton 1 keser. Tek seferlik demoda dokunmadım.
 
