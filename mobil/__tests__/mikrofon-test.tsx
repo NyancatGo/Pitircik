@@ -158,6 +158,34 @@ test('kayıt sürerken uygulamadan ya da sohbetten çıkılırsa mikrofon kapan�
   expect(k.cevir).not.toHaveBeenCalled();
 });
 
+test('mikrofon açılırken uygulamadan ya da sohbetten çıkılırsa kayıt başlamaz', async () => {
+  let ac!: () => void;
+  const yavas = () => mockMik.baslat.mockImplementation(() => new Promise<undefined>((r) => { ac = () => r(undefined); }));
+  yavas();
+  const k = await kur();
+  await k.bas();
+  AppState.currentState = 'background';
+  await act(async () => ac());
+  expect([k.evre(), mockMik.durdur.mock.calls.length > 0]).toEqual(['bos', true]);
+  AppState.currentState = 'active';
+  mockMik.durdur.mockClear();
+  yavas();
+  await k.bas();
+  mockMik.odakta = false;
+  await k.ciz();
+  await act(async () => ac());
+  expect([k.evre(), mockMik.durdur.mock.calls.length > 0]).toEqual(['bos', true]);
+  expect(k.cevir).not.toHaveBeenCalled();
+});
+
+test('mikrofon hiç ses vermezse uzun basışa "çok kısa" denmez', async () => {
+  const k = await kur();
+  await k.bas();
+  await act(async () => { jest.advanceTimersByTime(2000); });
+  await k.birak();
+  expect(sonUyari(k.uyar)).toContain('ses gelmedi');
+});
+
 test('konuşma yoksa ya da köprü hata verirse soru gönderilmez, sebebi yazılır', async () => {
   const bos = await kur({ cevir: async () => '  ' });
   await bos.bas();

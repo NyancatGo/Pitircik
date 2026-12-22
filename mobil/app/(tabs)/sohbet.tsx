@@ -61,7 +61,7 @@ function CanliBalon({ bekleyen, yazi, durum, ceviriliyor, tema }: {
     <View style={styles.tur}>
       {ceviriliyor ? (
         <BalonGirisi oyna yan="sag" style={[styles.balon, styles.kullanici, { backgroundColor: tema.anaEylem }]}>
-          <UcNokta renk={tema.eylemMetin} />
+          <View testID="ceviri-balonu"><UcNokta renk={tema.eylemMetin} /></View>
         </BalonGirisi>
       ) : null}
       {bekleyen ? (
@@ -190,11 +190,23 @@ export default function SohbetEkrani() {
   // Gönderince ok yukarı uçar, yenisi alttan gelir.
   const ok = useSharedValue(0);
   const okStili = useAnimatedStyle(() => ({ opacity: 1 - Math.min(1, Math.abs(ok.value)), transform: [{ translateY: -30 * ok.value }] }));
+  const [okUcuyor, setOkUcuyor] = useState(false);
+  useEffect(() => {
+    if (!okUcuyor) return;
+    const zaman = setTimeout(() => setOkUcuyor(false), 650);
+    return () => clearTimeout(zaman);
+  }, [okUcuyor]);
   const { stil: gonderStili, ...gonderBasma } = useBasma();
   const { soru, uzun, karakter, bayt } = soruOlc(metin);
   const gonderilemez = engelli || !soru || uzun;
   function gonder() {
-    if (!gonderilemez) void soruyuGonder(soru);
+    if (gonderilemez) return;
+    if (!azalt) {
+      // Kutu boşalınca yerine mikrofon gelir; ok uçup dönene kadar tuş yerinde kalsın.
+      setOkUcuyor(true);
+      ok.set(withSequence(withTiming(1, { duration: 150 }), withTiming(-1, { duration: 1 }), withSpring(0, { duration: 380, dampingRatio: 0.6 })));
+    }
+    void soruyuGonder(soru);
   }
 
   async function soruyuGonder(soru: string) {
@@ -203,7 +215,6 @@ export default function SohbetEkrani() {
     setGonderiliyor(true);
     setHata(null);
     setMetin('');
-    if (!azalt) ok.set(withSequence(withTiming(1, { duration: 150 }), withTiming(-1, { duration: 1 }), withSpring(0, { duration: 380, dampingRatio: 0.6 })));
     // Soru balonu cevabı beklemeden hemen görünsün.
     if (!ornekMod) setBekleyen({ metin: soru, saat: simdiSaat(), surum: sohbet.sohbet_surum, basladi: Date.now() });
     try {
@@ -237,11 +248,11 @@ export default function SohbetEkrani() {
   }
   const sesli = useSesliSoru({ engelli: engelli || kopru?.openai === false, ornekMod, cevir: sesiYaz, metinGeldi: sesliSoruGeldi, uyar: setHata });
   const sesSuruyor = sesli.evre !== 'bos';
-  const mikrofonVar = sesli.destekli && (sesSuruyor || !metin.trim());
+  const mikrofonVar = sesli.destekli && (sesSuruyor || (!metin.trim() && !okUcuyor));
 
   const altBaslik = ornekMod ? 'Örnek mod' : cevrimdisi ? (baglanti ? 'Robot çevrimdışı' : 'Henüz eşleşmedi')
     : mesgul ? 'Robot meşgul' : 'Yanıtı robot seslendirir';
-  const ipucu = sesli.destekli && !engelli ? 'Yaz ya da basılı tut…' : gunlukDoldu ? 'Günlük soru sınırı doldu' : cevrimdisi ? 'Robot çevrimdışı' : mesgul ? 'Pıtırcık meşgul…' : 'Bir soru yaz…';
+  const ipucu = sesli.destekli && !engelli && kopru?.openai !== false ? 'Yaz ya da basılı tut…' : gunlukDoldu ? 'Günlük soru sınırı doldu' : cevrimdisi ? 'Robot çevrimdışı' : mesgul ? 'Pıtırcık meşgul…' : 'Bir soru yaz…';
 
   return (
     <KlavyeKacin style={[styles.ekran, { backgroundColor: tema.zemin }]}>
@@ -314,10 +325,10 @@ export default function SohbetEkrani() {
         {karakter > 0 ? <Text accessibilityLiveRegion={uzun ? 'polite' : 'none'} style={{ color: uzun ? tema.hata : tema.ikincilMetin, textAlign: 'right', marginVertical: 4 }}>
           {uzun ? 'Soruyu kısalt · ' : ''}{karakter}/200 karakter · {bayt}/250 bayt
         </Text> : null}
-        {cevrimdisi && sohbet.turlar.length === 0 ? null : <View style={[styles.yazma, { backgroundColor: tema.yuzey, borderColor: uzun ? tema.hata : odakta ? tema.vurgu : tema.kenar }]}>
+        {cevrimdisi && sohbet.turlar.length === 0 && !sesSuruyor ? null : <View style={[styles.yazma, { backgroundColor: tema.yuzey, borderColor: uzun ? tema.hata : odakta ? tema.vurgu : tema.kenar }]}>
           <TextInput ref={girdi} onFocus={() => odakla(true)} onBlur={() => odakla(false)} value={metin} onChangeText={setMetin} onSubmitEditing={gonder} returnKeyType="send"
             placeholder={ipucu} placeholderTextColor={tema.ikincilMetin} style={[styles.girdi, { color: tema.metin }]}
-            editable={!engelli && !sesSuruyor} accessibilityLabel="Pıtırcık’a soru" />
+            editable={!engelli && sesli.evre !== 'ceviri'} accessibilityLabel="Pıtırcık’a soru" />
           <KayitSeridi evre={sesli.evre} duzey={sesli.duzey} tema={tema} />
           {mikrofonVar ? (
             <MikrofonTusu evre={sesli.evre} duzey={sesli.duzey} tema={tema} onBas={sesli.bas} onBirak={sesli.birak}

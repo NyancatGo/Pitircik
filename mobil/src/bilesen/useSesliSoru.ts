@@ -45,6 +45,8 @@ export function useSesliSoru(ayar: Ayar): SesliSoru {
   const bitirRef = useRef<() => void>(() => undefined);
   const duzey = useSharedValue(0);
   const odakta = useIsFocused();
+  const odakRef = useRef(odakta);
+  const basAni = useRef(0);
 
   const gec = useCallback((yeni: SesEvresi) => {
     evreRef.current = yeni;
@@ -65,6 +67,7 @@ export function useSesliSoru(ayar: Ayar): SesliSoru {
   const akis = stream as AudioStream | null;
 
   useEffect(() => { ayarRef.current = ayar; });
+  useEffect(() => { odakRef.current = odakta; }, [odakta]);
 
   const durdur = useCallback(() => {
     clearTimeout(zaman.current);
@@ -80,11 +83,12 @@ export function useSesliSoru(ayar: Ayar): SesliSoru {
   const bitir = useCallback(async () => {
     if (evreRef.current !== 'kayit') return;
     const pcm = pcmBirlestir(parcalar.current);
+    const sessiz = !parcalar.current.length && Date.now() - basAni.current > 800;
     parcalar.current = [];
     durdur();
     if (pcm.byteLength < SES_EN_AZ_BAYT) {
       gec('bos');
-      ayarRef.current.uyar('Çok kısa oldu. Basılı tutup konuş, bitince bırak.');
+      ayarRef.current.uyar(sessiz ? 'Mikrofondan ses gelmedi. Yeniden dene.' : 'Çok kısa oldu. Basılı tutup konuş, bitince bırak.');
       return;
     }
     gec('ceviri');
@@ -118,8 +122,20 @@ export function useSesliSoru(ayar: Ayar): SesliSoru {
   useEffect(() => { if (!odakta) vazgec(); }, [odakta, vazgec]);
   useEffect(() => () => clearTimeout(zaman.current), []);
 
+  const enUzun = useCallback(() => {
+    // Ses parçası hiç gelmezse de kayıt açık kalmasın.
+    clearTimeout(zaman.current);
+    zaman.current = setTimeout(() => bitirRef.current(), (EN_COK_SN + 0.6) * 1000);
+  }, []);
+
   const bas = useCallback(async () => {
     const { engelli, ornekMod, uyar } = ayarRef.current;
+    if (!basili.current && (evreRef.current === 'aciliyor' || evreRef.current === 'kayit')) {
+      // Dokunup hemen yeniden basıldı: mikrofon hâlâ açık (ya da açılıyor), kayıt kaldığı yerden sürer.
+      basili.current = true;
+      if (evreRef.current === 'kayit') enUzun();
+      return;
+    }
     if (!akis || engelli || evreRef.current !== 'bos') return;
     uyar(null);
     if (ornekMod) {
@@ -148,17 +164,17 @@ export function useSesliSoru(ayar: Ayar): SesliSoru {
       uyar('Mikrofon açılamadı. Başka bir uygulama kullanıyor olabilir.');
       return;
     }
-    if (!basili.current || no !== kayitNo.current || AppState.currentState !== 'active') {
+    if (!basili.current || no !== kayitNo.current || AppState.currentState !== 'active' || !odakRef.current) {
       durdur();
       gec('bos');
       uyar('Çok kısa oldu. Basılı tutup konuş, bitince bırak.');
       return;
     }
+    basAni.current = Date.now();
     gec('kayit');
     void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => undefined);
-    // Ses parçası hiç gelmezse de kayıt açık kalmasın.
-    zaman.current = setTimeout(() => bitirRef.current(), (EN_COK_SN + 0.6) * 1000);
-  }, [akis, durdur, gec]);
+    enUzun();
+  }, [akis, durdur, enUzun, gec]);
 
   const birak = useCallback(() => {
     basili.current = false;

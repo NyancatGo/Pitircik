@@ -29,6 +29,7 @@ jest.mock('expo-haptics', () => ({
   ImpactFeedbackStyle: {}, NotificationFeedbackType: {},
 }));
 jest.mock('@react-native-community/slider', () => () => null);
+jest.mock('expo-audio', () => ({ useAudioStream: () => ({ stream: null, isStreaming: false }) }));
 jest.mock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }) }));
 // Telefonda paylaşılan değer _animation: null ile başlar, Jest sürümünde alan yoktur; dizili animasyon bunsuz atlar.
 jest.mock('react-native-reanimated/lib/module/mutables.js', () => {
