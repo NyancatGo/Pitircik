@@ -8,7 +8,7 @@ ARM64 ve Android 7.0 veya üzeri gerekir. APK’yı yükledikten sonra **Örnek 
 
 Kumandadaki iki alan da 200 karakterle sınırlıdır. Türkçe harfler ve emojiler birden çok UTF-8 baytı kullanabilir. **Bunu söylet** 248, **Bunu sor** 250 bayta kadar kabul eder. Sınırı geçersen metni kısaltana kadar gönderim düğmesi kapanır.
 
-**Ritmi yakala** için robot 2.4 ve güncel köprüyü birlikte kullan. Her işarette bir hareket yap ve sonraki işareti bekle. Önceki kartlarda uygulama eski sensör değerleriyle çalışmaya devam eder.
+**Ritmi yakala** için robot 2.5 ve güncel köprüyü birlikte kullan. Her işarette bir hareket yap ve sonraki işareti bekle. Önceki kartlarda uygulama eski sensör değerleriyle çalışmaya devam eder.
 
 ## Expo Go ile geliştirme
 

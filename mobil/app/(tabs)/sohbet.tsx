@@ -11,7 +11,7 @@ import { KlavyeKacin } from '@/src/components/KlavyeKacin';
 import { Isaret, PitiSimge, Tus } from '@/src/components/Ortak';
 import { useTema } from '@/src/tema/useTema';
 import type { Tema } from '@/src/tema/renkler';
-import type { SohbetTuru } from '@/src/types/robot';
+import { duyguYazisi, type SohbetTuru } from '@/src/types/robot';
 
 const ornekSorular = ['Kendini tanıtır mısın?', 'PWM nedir?', 'İki zar at'];
 
@@ -32,14 +32,6 @@ interface BekleyenSoru {
 }
 
 const BEKLEYEN_EN_FAZLA_MS = 60_000;
-
-const DUYGULAR: Record<string, string> = {
-  mutlu: 'Mutlu', uzgun: 'Üzgün', saskin: 'Şaşkın', notr: 'Sakin',
-};
-
-function duyguYazi(duygu: string): string {
-  return DUYGULAR[duygu] ?? '';
-}
 
 function sureYazi(sureler: Record<string, number>): string {
   const ilk = typeof sureler.ilk_ses === 'number' ? `ilk ses ${sureler.ilk_ses.toFixed(1)} sn` : '';
@@ -111,7 +103,7 @@ const Mesaj = memo(function Mesaj({ tur, tema }: { tur: SohbetTuru; tema: Tema }
           <View style={[styles.balon, styles.robotBalonu, { backgroundColor: tema.yuzey, borderColor: tema.kenar }]}>
             <Text selectable style={[styles.mesaj, { color: tema.metin }]}>{tur.cevap}</Text>
             <Text style={[styles.saat, { color: tema.ikincilMetin }]}>
-              {[duyguYazi(tur.duygu), sureYazi(tur.sureler)].filter(Boolean).join(' · ')}
+              {[duyguYazisi(tur.duygu), sureYazi(tur.sureler)].filter(Boolean).join(' · ')}
             </Text>
           </View>
         </View>

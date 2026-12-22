@@ -7,6 +7,7 @@ import { useBaglanti, useOlcum } from '@/src/baglanti/BaglantiContext';
 import { GeriTusu, Kart } from '@/src/components/Ortak';
 import { useTema } from '@/src/tema/useTema';
 import type { Tema } from '@/src/tema/renkler';
+import { duyguYazisi } from '@/src/types/robot';
 
 export default function TeknikEkran() {
   const { durum, istatistik, istatistikYenile, ornekMod, hata } = useBaglanti();
@@ -60,7 +61,7 @@ export default function TeknikEkran() {
             ) : <Text style={[styles.kucuk, { color: tema.ikincilMetin }]}>Ayrı STT, LLM ve TTS süreleri bu uçta gelmiyor.</Text>}
             <Text style={[styles.kucuk, { color: tema.metin }]}>
               {Object.keys(istatistik.duygular).length
-                ? Object.entries(istatistik.duygular).map(([ad, n]) => `${ad} ${n}`).join(' · ')
+                ? Object.entries(istatistik.duygular).map(([ad, n]) => `${duyguYazisi(ad) || ad} ${n}`).join(' · ')
                 : 'Duygu kaydı yok.'}
             </Text>
             {istatistik.ruh_gecmisi.length ? (

@@ -4,7 +4,7 @@
 
 1. Köprüyü durdurup aynı kurulumdaki güncel kodla yeniden başlat. Kayıt klasörünü silme. Daha önce oluşturulmuş karakter profiline ilk okunduğunda bir kayıt sürümü eklenir.
 2. Profil düzenleme ekranı önceden açıksa kapatıp tekrar aç. Köprüden alınan profilin tüm alanlarını geri gönderen uygulama yeni sürüm bilgisini de taşır. Bir başkası profili kaydetmiş veya silmişse eski formun kaydı HTTP 409 ile reddedilir. Sensör puanları bu sırada değişebilir ve form kaydedilirken korunur.
-3. [Kart derleme adımlarını](../README.md) uygula. Yüklemenin ardından seri monitörde `/durum` komutuyla `surum=2.4.1` satırını kontrol et. Köprü OLED desteğini `mimik`, oyun olaylarını `oyun_dokun` ve `oyun_hareket` alanlarından tanır.
+3. [Kart derleme adımlarını](../README.md) uygula. Yüklemenin ardından seri monitörde `/durum` komutuyla `surum=2.5` satırını kontrol et. Köprü OLED desteğini `mimik`, oyun olaylarını `oyun_dokun` ve `oyun_hareket` alanlarından tanır.
 
 Köprü ortak bir profil tutar. Kaydetme ve silme işlemlerinde sürüm denetimi için hem uygulamayı hem köprüyü güncelle. Güncel uygulama silme isteğinde profil sürümünü gönderir. Sürüm değişmişse köprü HTTP 409 döndürür ve profili korur. **Güncel profili yükle** seçeneği kaydedilmemiş düzenlemeleri sıfırlar. Eski köprü bu silme denetimini yapmaz. Geriye dönük uyumluluk için güncel köprü de eski uygulamaların sürümsüz silme isteklerini kabul eder. Profili hiç okumamış eski bir istemcinin sürümsüz ilk kayıt isteğiyle yeni profil oluşturma isteği birbirinden ayırt edilemez.
 
