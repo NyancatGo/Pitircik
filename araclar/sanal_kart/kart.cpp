@@ -697,7 +697,8 @@ static void kontrolDinle(int port) {
           }
         }
       }
-      SOKET_KAPAT(c);
+      fflush(nullptr);
+      _Exit(0);                                    // kumandayi tutan surec kapandi: arkada kart kalmasin
     }).detach();
   }
 }

@@ -66,6 +66,8 @@ def main():
         app = hazirla(a.kayit_klasoru)
     except ValueError as ex:
         p.error(str(ex))
+    if K.kopru_acik_mi(a.port):
+        p.error(f"{a.port} portunda zaten bir köprü açık. Onu kapat ya da --port ile başka bir port ver.")
     app.run(host="0.0.0.0", port=a.port, debug=False, use_reloader=False, threaded=True)
 
 

@@ -156,6 +156,7 @@ class SanalKart:
                 break
             except OSError:
                 if self.surec.poll() is not None or time.monotonic() > son:
+                    self.surec.kill()
                     raise RuntimeError(f"Sanal kart açılmadı: {self.surec.stderr.read()[-500:]!r}")
                 time.sleep(0.02)
         self._s.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
