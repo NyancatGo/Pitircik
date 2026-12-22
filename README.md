@@ -8,7 +8,7 @@ Bartın Üniversitesi · **BTS421 Robotik Programlama** final projesi · **MAT40
 
 | Robot yazılımı | Telefon uygulaması | Bulanık mantık |
 |:---:|:---:|:---:|
-| **2.5** · ESP32-S3 N16R8 | **1.4.1** · Android 7.0+ (ARM64) | **3 giriş · 2 çıkış · 12 kural** (Mamdani + ağırlık merkezi) |
+| **2.5** · ESP32-S3 N16R8 | **1.4.2** · Android 7.0+ (ARM64)<br>depodaki hazır paket 1.4.1 | **3 giriş · 2 çıkış · 12 kural** (Mamdani + ağırlık merkezi) |
 
 **[Android APK’yı indir](https://github.com/NyancatGo/Pitircik/raw/refs/heads/main/ciktilar/mobil-1.4.1/Pitircik-1.4.1-arm64.apk)** · [Sunum rehberi](https://github.com/NyancatGo/Pitircik/raw/refs/heads/main/ciktilar/mobil-1.3.0/Sunum-Rehberi.html) · [Takım kılavuzu](belgeler/README_TAKIM.md) · [7–8 dakikalık demo senaryosu](belgeler/DEMO_SENARYOSU.md)
 
@@ -477,7 +477,7 @@ Aşağıdaki sonuçlar 22 Aralık 2026’da robot takılı değilken alındı. A
 | Butonsuz dinleme ve duruş algılama | 16 kontrol geçti |
 | Sanal kart · gerçek firmware bilgisayarda | 57 kontrol geçti: demo adımları, kısa basış, alarm, köprü kopması, eksik donanım, bellek hatası |
 | Sanal robot · köprü protokolü | 12 test geçti |
-| Mobil · Jest | 63 test geçti, canlı API testi atlandı |
+| Mobil · Jest | 70 test geçti, canlı API testi atlandı |
 | Mobil · TypeScript ve ESLint | Temiz |
 | Mobil web · 12 ekran | 320, 390 ve 768 piksel genişliklerinde kontroller geçti. Altı araçtan geri dönüş, QR ekranından elle bağlantıya geçiş ve örnek sohbet denendi. |
 | Telefondaki motor ile eFLL karşılaştırması | 990 örnekte aynı etkin kurallar, en büyük fark 0,0001 puanın altında |

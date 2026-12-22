@@ -158,7 +158,8 @@ export function durumSec(onceki: DurumCevabi | null, gelen: DurumCevabi): DurumC
     && yuvarla(x.e) === yuvarla(y.e)
     && yuvarla(x.s) === yuvarla(y.s)
     && yuvarlaYuzde(x.h) === yuvarlaYuzde(y.h)
-    && yuvarla(x.i) === yuvarla(y.i)
+    // İlgisizlik saniyesi her nabızda artar. Bu nesneyi okuyan hiçbir ekran onu göstermez
+    // (Beyin, Deney ve Durum canlı ölçümü useOlcum'dan alır), tek başına bütün sekmeleri çizdirmesin.
     && (x.kurallar ?? null) === (y.kurallar ?? null)
     && (x.surum ?? '') === (y.surum ?? '')
     && yuvarla(x.sicaklik) === yuvarla(y.sicaklik)

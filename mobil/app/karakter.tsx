@@ -4,6 +4,7 @@ import { ScrollView, Switch, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useBaglanti, useOlcum } from '@/src/baglanti/BaglantiContext';
 import { onizle } from '@/src/bulanik/karakter';
+import { Cubuk } from '@/src/components/Hareketli';
 import { GeriTusu, Kart, SayfaBasligi, Tus } from '@/src/components/Ortak';
 import HareketOyunu from '@/src/components/HareketOyunu';
 import { useTema } from '@/src/tema/useTema';
@@ -85,9 +86,7 @@ function Icerik() {
         ['Stres','stres'],['Etkileşim isteği','istek'],['Uyku eğilimi','uyku']] as const).map(([ad, alan]) =>
         <View key={alan} style={{ gap: 6 }}>
           <Text style={{ color: t.metin }}>{ad} · {k[alan]}</Text>
-          <View style={{ height: 6, borderRadius: 3, backgroundColor: t.yuzey2 }}>
-            <View style={{ height: 6, borderRadius: 3, width: k[alan] + '%' as `${number}%`, backgroundColor: alan === 'stres' ? t.hata : t.basari }} />
-          </View>
+          <Cubuk oran={k[alan] / 100} renk={alan === 'stres' ? t.hata : t.basari} zemin={t.yuzey2} kalin={6} />
         </View>)}
       <Text style={bilgi}>İkinci katman kartın mutluluk ve enerji değerlerini kullanır. Nazik dokunuş güveni artırır, sert hareket azaltır. Mimik telefondaki yorumdur.</Text>
     </Kart> : <Text style={bilgi}>{kayit ? 'Güncel sensör verisi bekleniyor.' : 'Kişiselleştirme için profil oluştur.'}</Text>}

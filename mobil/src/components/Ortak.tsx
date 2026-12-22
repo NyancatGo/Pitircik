@@ -3,7 +3,9 @@ import { router } from 'expo-router';
 import { Pressable, StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
 import { SymbolView } from 'expo-symbols';
 import * as Haptics from 'expo-haptics';
-import type { Tema } from '@/src/tema/renkler';
+import Animated from 'react-native-reanimated';
+import { useBasma } from './Hareketli';
+import { piti, type Tema } from '@/src/tema/renkler';
 
 const isaretler = {
   geri: { ios: 'chevron.left', android: 'chevron_left', web: 'chevron_left' },
@@ -22,6 +24,7 @@ const isaretler = {
   nefes: { ios: 'wind', android: 'air', web: 'air' },
   ses: { ios: 'speaker.wave.2', android: 'volume_up', web: 'volume_up' },
   oyun: { ios: 'gamecontroller', android: 'sports_esports', web: 'sports_esports' },
+  makas: { ios: 'scissors', android: 'content_cut', web: 'content_cut' },
   saat: { ios: 'timer', android: 'timer', web: 'timer' },
   liste: { ios: 'checklist', android: 'checklist', web: 'checklist' },
   yuz: { ios: 'face.smiling', android: 'sentiment_satisfied', web: 'sentiment_satisfied' },
@@ -82,25 +85,29 @@ export function Tus({ ad, onPress, tema, ikincil = false, disabled = false, acce
   simge?: IsaretAdi;
 }) {
   const metin = ikincil ? tema.metin : tema.eylemMetin;
+  const { stil, ...basma } = useBasma();
   return (
-    <Pressable
-      onPress={() => {
-        Haptics.selectionAsync().catch(() => undefined);
-        onPress();
-      }}
-      disabled={disabled}
-      accessibilityRole="button"
-      accessibilityLabel={ad}
-      accessibilityState={{ disabled }}
-      accessibilityHint={accessibilityHint}
-      style={({ pressed }) => [
-        styles.tus,
-        { backgroundColor: ikincil ? tema.yuzey : tema.anaEylem, borderColor: ikincil ? tema.kenar : tema.anaEylem,
-          opacity: disabled ? 0.45 : pressed ? 0.78 : 1 },
-      ]}>
-      {simge ? <Isaret ad={simge} renk={metin} boyut={19} /> : null}
-      <Text style={[styles.tusMetin, { color: metin }]}>{ad}</Text>
-    </Pressable>
+    <Animated.View style={stil}>
+      <Pressable
+        {...basma}
+        onPress={() => {
+          Haptics.selectionAsync().catch(() => undefined);
+          onPress();
+        }}
+        disabled={disabled}
+        accessibilityRole="button"
+        accessibilityLabel={ad}
+        accessibilityState={{ disabled }}
+        accessibilityHint={accessibilityHint}
+        style={({ pressed }) => [
+          styles.tus,
+          { backgroundColor: ikincil ? tema.yuzey : tema.anaEylem, borderColor: ikincil ? tema.kenar : tema.anaEylem,
+            opacity: disabled ? 0.45 : pressed ? 0.78 : 1 },
+        ]}>
+        {simge ? <Isaret ad={simge} renk={metin} boyut={19} /> : null}
+        <Text style={[styles.tusMetin, { color: metin }]}>{ad}</Text>
+      </Pressable>
+    </Animated.View>
   );
 }
 
@@ -135,8 +142,8 @@ const styles = StyleSheet.create({
   tus: { minHeight: 50, borderRadius: 16, borderWidth: 1, flexDirection: 'row', gap: 8, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 14, paddingVertical: 11 },
   tusMetin: { fontSize: 15, fontWeight: '700', flexShrink: 1, textAlign: 'center' },
   kart: { borderRadius: 20, borderWidth: 1, padding: 16, gap: 12 },
-  piti: { backgroundColor: '#2B2230', flexDirection: 'row', alignItems: 'center', justifyContent: 'center' },
-  goz: { backgroundColor: '#FFCC8F', borderRadius: 20 },
+  piti: { backgroundColor: piti.zemin, flexDirection: 'row', alignItems: 'center', justifyContent: 'center' },
+  goz: { backgroundColor: piti.goz, borderRadius: 20 },
   sayfaBasligi: { gap: 7 },
   sayfaAdi: { fontSize: 34, lineHeight: 41, fontWeight: '800', letterSpacing: -1.1 },
   aciklama: { fontSize: 15, lineHeight: 21 },

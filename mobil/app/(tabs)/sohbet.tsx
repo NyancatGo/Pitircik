@@ -1,4 +1,4 @@
-import { useReducedMotion } from 'react-native-reanimated';
+import Animated, { useAnimatedStyle, useReducedMotion, useSharedValue, withSequence, withSpring, withTiming } from 'react-native-reanimated';
 import { soruOlc } from '@/src/api/soru';
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, FlatList, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
@@ -7,11 +7,13 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useBaglanti } from '@/src/baglanti/BaglantiContext';
 import { ApiHatasi, hataYazisi } from '@/src/api/istemci';
+import { BalonGirisi, UcNokta, useBasma, YumusakYazi } from '@/src/components/Hareketli';
 import { KlavyeKacin } from '@/src/components/KlavyeKacin';
 import { Isaret, PitiSimge, Tus } from '@/src/components/Ortak';
+import { PitiYuz } from '@/src/components/PitiYuz';
 import { useTema } from '@/src/tema/useTema';
 import type { Tema } from '@/src/tema/renkler';
-import { duyguYazisi, type SohbetTuru } from '@/src/types/robot';
+import { duyguYazisi, type RobotDurumu, type SohbetTuru } from '@/src/types/robot';
 import { ayniTur, sohbetSatirlari, type SohbetSatiri } from '@/src/veri/sohbet';
 
 const ornekSorular = ['Kendini tanıtır mısın?', 'PWM nedir?', 'İki zar at'];
@@ -49,57 +51,46 @@ function simdiSaat(): string {
   return String(t.getHours()).padStart(2, '0') + ':' + String(t.getMinutes()).padStart(2, '0');
 }
 
-/** Yalnız kendisi yeniden çizilen üç nokta; sohbet listesini her 400 ms'de çizdirmez. */
-function Noktalar({ renk }: { renk: string }) {
-  const azalt = useReducedMotion();
-  const [n, setN] = useState(1);
-  useEffect(() => {
-    if (azalt) return;
-    const zaman = setInterval(() => setN((x) => (x % 3) + 1), 400);
-    return () => clearInterval(zaman);
-  }, [azalt]);
-  return <Text style={[styles.mesaj, { color: renk }]}>{'.'.repeat(azalt ? 3 : n)}</Text>;
-}
-
-function CanliBalon({ bekleyen, yazi, tema }: { bekleyen: BekleyenSoru | null; yazi: string | null; tema: Tema }) {
+function CanliBalon({ bekleyen, yazi, durum, tema }: { bekleyen: BekleyenSoru | null; yazi: string | null; durum?: RobotDurumu; tema: Tema }) {
   if (!bekleyen && !yazi) return null;
   return (
-    <View style={[styles.tur, styles.canliTur]}>
+    <View style={styles.tur}>
       {bekleyen ? (
-        <View style={[styles.balon, styles.kullanici, { backgroundColor: tema.anaEylem }]}>
+        <BalonGirisi key={bekleyen.basladi} oyna yan="sag" style={[styles.balon, styles.kullanici, { backgroundColor: tema.anaEylem }]}>
           <Text selectable style={[styles.mesaj, { color: tema.eylemMetin }]}>{bekleyen.metin}</Text>
           <Text style={[styles.saat, { color: tema.eylemMetin }]}>{bekleyen.saat}</Text>
-        </View>
+        </BalonGirisi>
       ) : null}
       {yazi ? (
         <View style={styles.robotSatiri} accessibilityLiveRegion="polite" accessibilityLabel={'Pıtırcık ' + yazi.toLowerCase()}>
-          <PitiSimge boyut={29} />
-          <View style={styles.robotGovde}>
+          <PitiYuz boyut={29} durum={durum} />
+          <BalonGirisi oyna yan="sol" style={styles.robotGovde}>
             <Text style={[styles.mesajSahibi, { color: tema.ikincilMetin }]}>Pıtırcık</Text>
             <View style={[styles.balon, styles.robotBalonu, styles.canliBalon, { backgroundColor: tema.yuzey, borderColor: tema.kenar }]}>
-              <Text style={[styles.mesaj, { color: tema.ikincilMetin }]}>{yazi}</Text>
-              <Noktalar renk={tema.ikincilMetin} />
+              <YumusakYazi yazi={yazi} style={[styles.mesaj, { color: tema.ikincilMetin }]} />
+              <UcNokta renk={tema.vurgu} />
             </View>
-          </View>
+          </BalonGirisi>
         </View>
       ) : null}
     </View>
   );
 }
 
-const Mesaj = memo(function Mesaj({ tur, tema }: { tur: SohbetTuru; tema: Tema }) {
+/** `yeni`: sohbet açıkken gelen mesajın hangi balonları canlansın. Zaten görünen soru yeniden gelmez. */
+const Mesaj = memo(function Mesaj({ tur, yeni, tema }: { tur: SohbetTuru; yeni: 'hepsi' | 'cevap' | null; tema: Tema }) {
   const saat = tur.zaman.includes('T') ? tur.zaman.slice(11, 16) : tur.zaman.slice(-8, -3);
   return (
     <View style={styles.tur}>
       {tur.duyulan ? (
-        <View style={[styles.balon, styles.kullanici, { backgroundColor: tema.anaEylem }]}>
+        <BalonGirisi oyna={yeni === 'hepsi'} yan="sag" style={[styles.balon, styles.kullanici, { backgroundColor: tema.anaEylem }]}>
           <Text selectable style={[styles.mesaj, { color: tema.eylemMetin }]}>{tur.duyulan}</Text>
           {saat ? <Text style={[styles.saat, { color: tema.eylemMetin }]}>{saat}</Text> : null}
-        </View>
+        </BalonGirisi>
       ) : null}
       <View style={styles.robotSatiri}>
         <PitiSimge boyut={29} />
-        <View style={styles.robotGovde}>
+        <BalonGirisi oyna={yeni !== null} yan="sol" style={styles.robotGovde}>
           <Text style={[styles.mesajSahibi, { color: tema.ikincilMetin }]}>Pıtırcık</Text>
           <View style={[styles.balon, styles.robotBalonu, { backgroundColor: tema.yuzey, borderColor: tema.kenar }]}>
             <Text selectable style={[styles.mesaj, { color: tema.metin }]}>{tur.cevap}</Text>
@@ -107,7 +98,7 @@ const Mesaj = memo(function Mesaj({ tur, tema }: { tur: SohbetTuru; tema: Tema }
               {[duyguYazisi(tur.duygu), sureYazi(tur.sureler)].filter(Boolean).join(' · ')}
             </Text>
           </View>
-        </View>
+        </BalonGirisi>
       </View>
     </View>
   );
@@ -151,7 +142,19 @@ export default function SohbetEkrani() {
   }, [bekleyen]);
 
   const satirlar = useMemo(() => sohbetSatirlari(sohbet.turlar), [sohbet.turlar]);
-  const renderItem = useCallback(({ item }: { item: SohbetSatiri }) => <Mesaj tur={item.tur} tema={tema} />, [tema]);
+  // Yalnız sohbet açıkken gelen en yeni mesaj canlanır; ilk doluşta ve kaydırırken eskiler oynamaz.
+  const enYeni = satirlar[0]?.anahtar;
+  const [giris, setGiris] = useState<{ enYeni?: string; oyna?: string; soruGorundu?: boolean }>({ enYeni });
+  if (enYeni !== giris.enYeni) {
+    setGiris({
+      enYeni,
+      oyna: giris.enYeni === undefined ? undefined : enYeni,
+      soruGorundu: Boolean(bekleyen && satirlar[0]?.tur.duyulan.trim() === bekleyen.metin.trim()),
+    });
+  }
+  const renderItem = useCallback(({ item }: { item: SohbetSatiri }) => (
+    <Mesaj tur={item.tur} tema={tema} yeni={item.anahtar !== giris.oyna ? null : giris.soruGorundu ? 'cevap' : 'hepsi'} />
+  ), [tema, giris]);
 
   useFocusEffect(useCallback(() => {
     if (ornekMod || sohbetSurumu === undefined) return;
@@ -173,6 +176,10 @@ export default function SohbetEkrani() {
     return () => clearTimeout(zaman);
   }, [sohbet.turlar.length, sohbet.sohbet_surum, canliVar, azalt]);
 
+  // Gönderince ok yukarı uçar, yenisi alttan gelir.
+  const ok = useSharedValue(0);
+  const okStili = useAnimatedStyle(() => ({ opacity: 1 - Math.min(1, Math.abs(ok.value)), transform: [{ translateY: -30 * ok.value }] }));
+  const { stil: gonderStili, ...gonderBasma } = useBasma();
   const { soru, uzun, karakter, bayt } = soruOlc(metin);
   const gonderilemez = engelli || !soru || uzun;
   async function gonder() {
@@ -181,6 +188,7 @@ export default function SohbetEkrani() {
     setGonderiliyor(true);
     setHata(null);
     setMetin('');
+    if (!azalt) ok.set(withSequence(withTiming(1, { duration: 150 }), withTiming(-1, { duration: 1 }), withSpring(0, { duration: 380, dampingRatio: 0.6 })));
     // Soru balonu cevabı beklemeden hemen görünsün.
     if (!ornekMod) setBekleyen({ metin: soru, saat: simdiSaat(), surum: sohbet.sohbet_surum, basladi: Date.now() });
     try {
@@ -208,10 +216,10 @@ export default function SohbetEkrani() {
     <KlavyeKacin style={[styles.ekran, { backgroundColor: tema.zemin }]}>
       <View style={[styles.icerik, { paddingTop: insets.top + 10 }]}>
         <View style={[styles.ust, { borderBottomColor: tema.kenar }]}>
-          <PitiSimge boyut={45} />
+          <PitiYuz boyut={45} durum={cevrimdisi ? undefined : robot?.durum} />
           <View style={styles.ustYazi}>
             <Text accessibilityRole="header" style={[styles.baslik, { color: tema.metin }]}>Sohbet</Text>
-            <Text style={[styles.altBaslik, { color: tema.ikincilMetin }]}>{altBaslik}</Text>
+            <YumusakYazi yazi={altBaslik} style={[styles.altBaslik, { color: tema.ikincilMetin }]} />
           </View>
           {kopru && !ornekMod ? (
             <Text accessibilityLabel={kopru.gunluk_istek + ' / ' + kopru.gunluk_sinir + ' günlük soru'}
@@ -231,7 +239,7 @@ export default function SohbetEkrani() {
             renderItem={renderItem}
             keyboardShouldPersistTaps="handled"
             contentContainerStyle={styles.liste}
-            ListHeaderComponent={<CanliBalon bekleyen={gorunenSoru} yazi={canli} tema={tema} />}
+            ListHeaderComponent={<CanliBalon bekleyen={gorunenSoru} yazi={canli} durum={robot?.durum} tema={tema} />}
           />
         ) : (
           <ScrollView style={styles.esnek} contentContainerStyle={[styles.liste, styles.bosListe]} keyboardShouldPersistTaps="handled">
@@ -241,7 +249,7 @@ export default function SohbetEkrani() {
               </View>
             ) : (
               <View style={styles.bos}>
-                <PitiSimge boyut={58} />
+                <PitiYuz boyut={58} />
                 <Text style={[styles.bosBaslik, { color: tema.metin }]}>{cevrimdisi ? (baglanti ? 'Pıtırcık çevrimdışı' : 'Pıtırcık’la eşleş') : 'İlk sorunu sor'}</Text>
                 {cevrimdisi ? (
                   <Tus tema={tema} simge="baglanti" ad={baglanti ? 'Bağlantıyı kontrol et' : 'Eşleştirmeyi aç'}
@@ -279,11 +287,13 @@ export default function SohbetEkrani() {
           <TextInput ref={girdi} onFocus={() => odakla(true)} onBlur={() => odakla(false)} value={metin} onChangeText={setMetin} onSubmitEditing={gonder} returnKeyType="send"
             placeholder={ipucu} placeholderTextColor={tema.ikincilMetin} style={[styles.girdi, { color: tema.metin }]}
             editable={!engelli} accessibilityLabel="Pıtırcık’a soru" />
-          <Pressable accessibilityRole="button" accessibilityLabel="Soruyu gönder" accessibilityState={{ disabled: gonderilemez }}
-            disabled={gonderilemez} onPress={gonder}
-            style={({ pressed }) => [styles.gonder, { backgroundColor: tema.anaEylem, opacity: gonderilemez ? 0.45 : pressed ? 0.7 : 1 }]}>
-            <Isaret ad="gonder" renk={tema.eylemMetin} boyut={21} />
-          </Pressable>
+          <Animated.View style={gonderStili}>
+            <Pressable {...gonderBasma} accessibilityRole="button" accessibilityLabel="Soruyu gönder" accessibilityState={{ disabled: gonderilemez }}
+              disabled={gonderilemez} onPress={gonder}
+              style={({ pressed }) => [styles.gonder, { backgroundColor: tema.anaEylem, opacity: gonderilemez ? 0.45 : pressed ? 0.7 : 1 }]}>
+              <Animated.View style={okStili}><Isaret ad="gonder" renk={tema.eylemMetin} boyut={21} /></Animated.View>
+            </Pressable>
+          </Animated.View>
         </View>}
       </View>
     </KlavyeKacin>
@@ -304,8 +314,7 @@ const styles = StyleSheet.create({
   liste: { gap: 17, paddingVertical: 16, flexGrow: 1, justifyContent: 'flex-end' },
   bosListe: { justifyContent: 'center' },
   tur: { gap: 11 },
-  canliTur: { marginTop: 17 },
-  canliBalon: { flexDirection: 'row', alignItems: 'baseline' },
+  canliBalon: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   balon: { borderRadius: 19, paddingHorizontal: 14, paddingVertical: 10, borderWidth: 1, borderColor: 'transparent' },
   kullanici: { maxWidth: '86%', alignSelf: 'flex-end', borderBottomRightRadius: 5 },
   robotSatiri: { gap: 8, flexDirection: 'row', alignItems: 'flex-end', maxWidth: '90%' },
@@ -322,5 +331,5 @@ const styles = StyleSheet.create({
   baglan: { minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 5 },
   yazma: { borderRadius: 21, borderWidth: 1, padding: 6, flexDirection: 'row', gap: 4, alignItems: 'center' },
   girdi: { flex: 1, minHeight: 46, minWidth: 0, paddingHorizontal: 11, fontSize: 16 },
-  gonder: { width: 46, height: 46, borderRadius: 15, alignItems: 'center', justifyContent: 'center' },
+  gonder: { width: 46, height: 46, borderRadius: 15, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
 });

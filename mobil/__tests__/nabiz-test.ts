@@ -134,6 +134,15 @@ test('sevilme, sallanma, ilgisizlik ve kural maskesi donmaz', () => {
   expect(durumSec(ilk, yeni).robot.kurallar).toBe(2080);
 });
 
+test('yalnız ilgisizlik saniyesi ilerleyince sekmeler yeniden çizilmez, ölçüm ekranları yeni değeri alır', async () => {
+  const ilk = yuk('IDLE', true, { s: 0, h: 0, i: 70, kurallar: 544 });
+  const sonra = yuk('IDLE', true, { s: 0, h: 0, i: 71, kurallar: 544 });
+  expect(durumSec(ilk, sonra)).toBe(ilk);
+  const adim = await nabizAdimi({ durum: ilk, yuz: yuzDilimi('IDLE', true) }, acik, async () => sonra);
+  expect(adim.durum).toBe(ilk);
+  expect(adim.olcum?.robot.i).toBe(71);
+});
+
 test('ısınan sıcaklık ya da küsuratlı ruh hâli ekranda aynıysa durum nesnesi değişmez', () => {
   const ilk = yuk('IDLE', true, { m: 40.12, e: 70.4, sicaklik: 21.31 });
   const kucuk = yuk('IDLE', true, { m: 40.37, e: 69.6, sicaklik: 21.44 });
