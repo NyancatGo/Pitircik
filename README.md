@@ -32,7 +32,7 @@ Bartın Üniversitesi · **BTS421 Robotik Programlama** final projesi · **MAT40
 
 Yeni yazılım, robot boşken kısa OLED jestleri gösteriyor. Bir konuşma, alarm veya sayaç devreye girdiğinde kart yeni otomatik jesti reddediyor. Jestler uyku sayacını sıfırlamıyor. **Kart artık 2.5 bildiriyor.** Köprü, OLED jesti desteğini durum mesajındaki `mimik` alanından tanıyor.
 
-- **2.5 ile düzelenler:** Kısa basışlar kaçmaz. Konuşma sesi çift alkış sanılmaz. Köprü robottan sonra açılırsa saat ve `openai=var` kendiliğinden gelir. Robot konuşurken ya da melodi çalarken telefon onu “boşta” veya “çevrimdışı” göstermez.
+- **2.5 ile düzelenler:** Kısa basışlar kaçmaz. Konuşma sesi çift alkış sanılmaz. Köprü robottan sonra açılırsa saat ve `openai=var` kendiliğinden gelir. Robot konuşurken telefon da “konuşuyor” gösterir, melodi çalarken “çevrimdışı” göstermez.
 - **Beyin ve Deney** ekranlarına hareket ile ilgisizlik süresi kesirli olarak ulaşır. Örneğin `/bulanik 4 0.2 15.9` için mutluluk yaklaşık 81,59 ve kural maskesi 396 olur.
 - **Kumanda** uzun metni kesmeden uyarır. Üst sınır 200 karakterdir. Söyletme için 248, soru için 250 UTF-8 baytı kullanılabilir.
 - **Ritmi yakala** son dakikadaki dokunuş sayısı 10’a çıktığında da yeni dokunuşları algılar. Hafif hareketten sonra robotu sabit tut ve bir sonraki işareti bekle. [Oyun ve ölçümler](belgeler/DENEY_VE_KARAKTER.md)
@@ -355,7 +355,7 @@ Telefon ve robot, bilgisayarla aynı yerel ağda olmalı. Başka ağdan bağlanm
 | Yaklaşık bir saniye ileri geri salla | En az üç güçlü yön değişimi baş dönmesini tetikler. Tek darbede tepki vermez. Yeniden tetiklemek için robotu kısa süre sabit tut. |
 | Eğ / yan yatır / ters çevir | O yöne bakar / uyur / şaşırır |
 | 60 sn kimse ilgilenmezse | Uykuya geçer; herhangi bir etkileşim uyandırır |
-| İki kez alkışla | İki nota çalar, ekranda `Konusmak icin BUTON 1` yazar |
+| İki kez alkışla | Bir nota çalar, ekranda `Konusmak icin BUTON 1` yazar |
 
 Sesli örnekler: *"Bugün Bartın’da hava nasıl?"*, *"25 dakikalık Pomodoro başlat"*, *"Yarın sabah 8’de beni uyandır"*, *"Taş kâğıt makas oynayalım, ben taş"*, *"Bir ninni çalar mısın?"*
 
@@ -474,7 +474,8 @@ Aşağıdaki sonuçlar 22 Aralık 2026’da robot takılı değilken alındı. A
 | Asistan araçları | 57 kontrol geçti |
 | Dayanıklılık aracı · sahte sunucu | 28 kontrol geçti |
 | Alkış algılama · sentetik ses | 14 kontrol geçti |
-| Sanal kart · gerçek firmware bilgisayarda | 47 kontrol geçti: demo adımları, kısa basış, alarm, köprü kopması, bellek hatası |
+| Butonsuz dinleme ve duruş algılama | 16 kontrol geçti |
+| Sanal kart · gerçek firmware bilgisayarda | 57 kontrol geçti: demo adımları, kısa basış, alarm, köprü kopması, eksik donanım, bellek hatası |
 | Sanal robot · köprü protokolü | 12 test geçti |
 | Mobil · Jest | 62 test geçti, canlı API testi atlandı |
 | Mobil · TypeScript ve ESLint | Temiz |
@@ -484,7 +485,7 @@ Aşağıdaki sonuçlar 22 Aralık 2026’da robot takılı değilken alındı. A
 
 ### ESP32-S3 derlemesi ve ek kontroller
 
-Arduino ESP32 4.0.0 ile N16R8 hedefi için derleme başarılı oldu. Uygulama **2.613.300 / 3.145.728 bayt (%83)**, global değişkenler **62.860 / 327.680 bayt (%19)** kullandı. Kart çalışırken en yüksek RAM kullanımı henüz ölçülmedi.
+Arduino ESP32 4.0.0 ile N16R8 hedefi için derleme başarılı oldu. Uygulama **2.613.376 / 3.145.728 bayt (%83)**, global değişkenler **62.860 / 327.680 bayt (%19)** kullandı. Kart çalışırken en yüksek RAM kullanımı henüz ölçülmedi.
 
 Hareket sayacı bilgisayarda örnek ivme dizileriyle kontrol edildi. İki ayrı hafif hareket iki olay, tek kesintisiz hareket bir olay üretti. Sert sallama sayılmadı.
 

@@ -294,12 +294,16 @@ class SonKontrol(unittest.TestCase):
 
     def test_model_kullanici_yerine_tas_secemez(self):
         # 20 Aralık 19:26: "oyun oynayabilir miyiz?" -> robot taşı kendisi seçip oynadı.
-        for soru in ("Mesela oyun oynayabilir miyiz seninle?", "Taş kağıt makas oynayalım mı?", "Bir daha oynayalım."):
+        for soru in ("Mesela oyun oynayabilir miyiz seninle?", "Taş kağıt makas oynayalım mı?", "Bir daha oynayalım.",
+                     "Taş makas kağıt oynayalım mı?", "Kağıt, taş, makas oynayalım!", "Taş, kağıt veya makas oynar mısın?",
+                     "Seninle makas taş ya da kağıt oynayalım."):
             with self.subTest(soru):
                 eylemler, sonuc = self._model(soru)
                 self.assertEqual(eylemler, [])
-                self.assertIn("hata", sonuc)
-        for soru in ("Taş.", "Ben taşı seçiyorum bu sefer.", "Bu sefer taş diyorum, hadi bakalım."):
+                # Butonsuz dinleme tek kelimelik "Taş!" cevabını kaçırıyor: model butona bastırmalı.
+                self.assertIn("devam_dinle false", sonuc["hata"])
+        for soru in ("Taş.", "Ben taşı seçiyorum bu sefer.", "Bu sefer taş diyorum, hadi bakalım.",
+                     "Taş makas kağıt oynayalım, ben taş diyorum.", "Kağıt taş makas! Taş!"):
             with self.subTest(soru):
                 eylemler, sonuc = self._model(soru)
                 self.assertEqual([e["tur"] for e in eylemler], ["tkm"])
