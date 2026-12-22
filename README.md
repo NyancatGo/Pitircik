@@ -470,7 +470,7 @@ Aşağıdaki sonuçlar 22 Aralık 2026’da robot takılı değilken alındı. A
 
 | Kontrol | Sonuç |
 |---|---|
-| Köprü · çevrimdışı | 561 kontrol, 18 karakter ve 18 protokol testi geçti |
+| Köprü · çevrimdışı | 561 kontrol, 18 karakter ve 17 protokol testi geçti |
 | Asistan araçları | 57 kontrol geçti |
 | Dayanıklılık aracı · sahte sunucu | 28 kontrol geçti |
 | Alkış algılama · sentetik ses | 14 kontrol geçti |
