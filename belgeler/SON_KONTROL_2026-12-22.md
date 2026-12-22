@@ -154,6 +154,17 @@ arduino-cli upload -p COM5 --fqbn $fqbn --input-dir ciktilar\firmware\son-kontro
 - **APK:** `ciktilar/aday/Pitircik-1.4.2-arm64.apk`. İmza 1.4.1 ile aynı (SHA-256 `fac61745…`), izinler aynı.
 - **Gözle görülmeyen:** Android'in kendi çizimi. Bu bilgisayarda telefon ve emülatör yok; görüntüler web önizlemesinden. Yarının listesinde.
 
-## İş 3: sohbette mikrofon
+## İş 3: sohbette mikrofon (dal `telefon-mikrofon`, 1.5.0, sürüm kodu 10)
 
-Bu dalda yok, `telefon-mikrofon` dalında. Ne yapıldığı ve kanıtları o daldaki bu dosyada.
+![Sohbette mikrofon](gorseller/mobil-1.5.0/mikrofon.jpg)
+
+- **Kullanım:** yazı kutusu boşken sağdaki tuş mikrofondur. Basılı tut, konuş, bırak. Söylediğin soru balonu olarak çıkar, kendiliğinden gider, cevabı robot söyler. En az 0,5 sn, en fazla 6 sn (altıncı saniyede kendisi bitirir).
+- **Yol:** `expo-audio` `useAudioStream` ile 16 kHz, 16 bit, tek kanal ham ses. Cihaz başka hız verirse 16 kHz'e çevrilir. Ses köprünün yeni `/uygulama/duy` ucuna gider, `stt_cagri()` yazıya çevirir. Metin, yazılı sorunun denetimlerinden geçer (200 karakter, 250 bayt, çift gönderim kilidi, belirsiz hata) ve `/uygulama/sor` ile sorulur.
+- **Kota:** telefondan sesli soru günlük sınırdan **iki** düşer (biri yazıya çevirme, biri cevap). Robot meşgul ya da çevrimdışıysa hiç düşmez.
+- **Hata durumları, hepsinin testi var:** izin reddi, çok kısa basış, kayıtta uygulamadan ya da sohbetten çıkış, konuşma yok, mikrofon ses vermiyor, köprü hatası, eski köprü, kota dolu, robot meşgul ya da çevrimdışı, bağlantı değişmesi, örnek mod. Web'de ses akışı olmadığı için tuş görünmez.
+- **Uçtan uca:** taklit mikrofon + gerçek köprü kodu + bilgisayarda çalışan gerçek firmware + sahte OpenAI. 1,8 sn'lik ses bırakıldıktan 0,2 sn sonra "yazıya çevriliyor", 0,9 sn'de balon (sahte ses tanıma 0,7 sn), 3,9 sn'de robot konuşuyor. Gerçek ses tanıma daha uzun sürebilir. İki temada bakıldı (resimdeki kaydırma çubuğu web'e ait). Sahte köprüyle aynı yol `test_sanal_robot.py` içinde.
+- **Bağımsız inceleme:** kanıtladığı kusurlar düzeltildi. En önemlisi: dokunup hemen yeniden basınca ikinci basış kayboluyordu. Ayrıca gönder tuşunun oku uçmadan kayboluyordu, mikrofon açılırken sohbetten çıkılırsa kayıt başlıyordu, bağlantı değişince yanlış sebep yazıyordu. `basili-tut-test.tsx` gerçek tuş, ekran ve bağlantı koduyla çalışır; bilerek bozulan 12 davranışın hepsi yakalanıyor.
+- **Testler:** Jest 116 + 1 atlanan, protokol 22, sanal robot 13. TypeScript ve ESLint temiz.
+- **APK:** `ciktilar/aday/Pitircik-1.5.0-arm64.apk`. İmza 1.4.1 ile aynı. Yeni izinler: `RECORD_AUDIO`, `MODIFY_AUDIO_SETTINGS`, `WAKE_LOCK`. Arka plan servisi yok.
+- **Köprü:** bu dalın köprüsü gerekir, eski köprüde uygulama "Köprüyü güncelle" der. Bu köprü 1.4.1 ve 1.4.2 ile de çalışır.
+- **Gözle görülmeyen:** gerçek mikrofon, Android'in izin penceresi, klavye açıkken ilk basış. Yarının listesinde, 11. adım. Tutmazsa yedek: Android klavyesinin kendi mikrofonu.
