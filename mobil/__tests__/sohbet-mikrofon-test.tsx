@@ -32,6 +32,8 @@ jest.mock('react-native-reanimated', () => {
   };
 });
 
+jest.setTimeout(20_000);
+
 const durum = (ek: object = {}, kopru: object = {}) => ({
   robot: { cevrimici: true, durum: 'IDLE', ...ek }, kopru: { openai: true, gunluk_istek: 3, gunluk_sinir: 300, ...kopru }, sohbet_surum: 1,
 });

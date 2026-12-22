@@ -199,6 +199,7 @@ export class PitircikApi {
       const { metin } = await this.istek<{ metin?: unknown }>('/uygulama/duy', { method: 'POST', ses, deneme: 0, zamanAsimiMs: 20_000, sinyal });
       if (typeof metin === 'string') return metin;
     } catch (hata) {
+      if (sinyal?.aborted) throw new ApiHatasi('gecersiz', 'Bağlantı değişti, soru gönderilmedi.');
       if (hata instanceof ApiHatasi && hata.kod === 404) throw new ApiHatasi('gecersiz', 'Bu köprü sesi yazıya çeviremiyor. Köprüyü güncelle.', 404);
       throw hata;
     }
