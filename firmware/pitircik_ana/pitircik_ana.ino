@@ -35,6 +35,7 @@
 #include "vad.h"           // sohbet modu: butonsuz dinleme
 #include "alkis.h"         // alkisla cagirma ve ani seste irkilme
 #include "hareket.h"        // egik bakis, yan yatma, ters cevirme
+#include "sallama.h"
 #include "sozler.h"         // gununSozu
 
 // --------------------------- PINLER ve SABITLER -----------------------------
@@ -400,7 +401,7 @@ static volatile int gOfflineIdx = 0;
 
 static volatile PitircikState gState = ST_IDLE;
 static volatile uint32_t gNabizIste = 0;       // UI durum degisince erken nabiz ister (0 = yok)
-static constexpr char YAZILIM_SURUMU[] = "2.4";
+static constexpr char YAZILIM_SURUMU[] = "2.4.1";
 static portMUX_TYPE gOlcumMux = portMUX_INITIALIZER_UNLOCKED;
 static volatile uint32_t gOyunDokun = 0, gOyunHareket = 0;
 static volatile float gLastM = 50.0f, gLastE = 50.0f, gLastS = 0.0f, gLastH = 0.0f, gLastI = 0.0f;
@@ -4123,7 +4124,7 @@ static void uiTask(void *pv) {
   int hBucketIdx = 0;
   uint32_t lastBucketSwitchMs = millis();
   float curBucketMax = 0.0f;
-  bool shakeArmed = true;
+  SallamaAlgilayici sallama;
   float oyunTepe = 0.0f;
   uint32_t oyunSonHareketMs = 0;
 
@@ -4434,7 +4435,6 @@ static void uiTask(void *pv) {
           oyunTepe = 0.0f;
         }
         if (dyn > curBucketMax) curBucketMax = dyn;
-        if (dyn < 0.45f) shakeArmed = true;
 
         if ((now - lastBucketSwitchMs) >= 200) {
           hBuckets[hBucketIdx] = curBucketMax;
@@ -4443,20 +4443,19 @@ static void uiTask(void *pv) {
           lastBucketSwitchMs = now;
         }
 
-        if (dyn > 0.8f && shakeArmed) {
-          if (!gPttHeld && (gState == ST_IDLE || gState == ST_HAPPY || gState == ST_SLEEPY)) {
-            shakeArmed = false;
-            lastInteractMs = now;
-            stateEnterMs = now;
-            modOverlay = false;
-            modTekBas = 0;
-            ozel = OY_YOK;
-            yanUyku = false;
-            logStateTransition(ST_DIZZY, gLastM, gLastE);
-            bool sallaCd = sallaSon != 0 && (uint32_t)(now - sallaSon) < SALLA_BEKLE_MS;
-            if (!sallaCd && tatliSesIste(KLIP_SALLA)) sallaSon = now;
-            else sendCmd(CMD_SFX, SFX_DIZZY, 0, NULL);
-          }
+        const bool sallaSerbest = !gPttHeld &&
+            (gState == ST_IDLE || gState == ST_HAPPY || gState == ST_SLEEPY);
+        if (sallama.guncelle(ax, ay, az, dyn, now, sallaSerbest)) {
+          lastInteractMs = now;
+          stateEnterMs = now;
+          modOverlay = false;
+          modTekBas = 0;
+          ozel = OY_YOK;
+          yanUyku = false;
+          logStateTransition(ST_DIZZY, gLastM, gLastE);
+          bool sallaCd = sallaSon != 0 && (uint32_t)(now - sallaSon) < SALLA_BEKLE_MS;
+          if (!sallaCd && tatliSesIste(KLIP_SALLA)) sallaSon = now;
+          else sendCmd(CMD_SFX, SFX_DIZZY, 0, NULL);
         }
 
         // Durus: yan yatinca uyu, dogrulunca uyan, ters cevrilince sasir
