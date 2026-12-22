@@ -1397,10 +1397,11 @@ _SAAT_ISTEKLERI = frozenset({"saat kac", "saat kac oldu", "su an saat kac", "sim
 _TKM_ISTEGI = re.compile(
     r"tas kagit makas(?: oynayalim(?: mi)?| oynar misin| oyna)? ben (tas|kagit|makas)(?: diyorum)?"
     r"|tas kagit makas(?: oynayalim(?: mi)?| oynar misin| oyna)? ben (tas|kagit|kagid|makas)i? (?:seciyorum|sectim)")
-_TKM_OYUN_ADI = re.compile(r"\btas kagit makas\w*")
+_TKM_OYUN_ADI = re.compile(r"\b(?:tas|kagit|makas)\w*(?: (?:ve|veya|ya da|mi))? (?:tas|kagit|makas)\w*(?: (?:ve|veya|ya da|mi))? (?:tas|kagit|makas)\w*")
 _TKM_SECIM = re.compile(r"\b(?:tas|kagit|kagid|makas)(?:i|im)?\b")
 _TKM_SECIM_YOK = ("Kullanıcı taş, kâğıt ya da makastan birini söylemedi. Onun yerine seçme ve oyunu oynatma; "
-                  "hangisini seçtiğini sor, devam_dinle true yap.")
+                  "cevabında hangisini seçtiğini sor ve Buton 1'e basılı tutup söylemesini iste. "
+                  "devam_dinle false yap: butonsuz dinleme tek kelimelik cevabı kaçırıyor.")
 _TKM_AD = {"tas": "taş", "kagit": "kâğıt", "makas": "makas"}
 _TKM_SONUC = {
     "kazandin": ("Sen kazandın, tebrikler!", "mutlu", "saskin_zipla"),
@@ -2583,4 +2584,6 @@ if __name__ == "__main__":
     if kopru_acik_mi():
         sys.exit(f"HATA: {ayarlar.PORT} portunda zaten bir kopru acik. Once o pencereyi kapat, sonra yeniden baslat.")
     baslat()
+    if kopru_acik_mi():                 # iki pencere aynı anda açıldıysa hazırlık sürerken öteki portu almış olabilir
+        sys.exit(f"HATA: {ayarlar.PORT} portunu baska bir kopru aldi. Bu pencere kapaniyor.")
     app.run(host=ayarlar.HOST, port=ayarlar.PORT, debug=False, use_reloader=False, threaded=True)

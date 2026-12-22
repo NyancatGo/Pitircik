@@ -529,6 +529,12 @@ static bool girdiDegisti(Girdi &g, bool &seviye) {
   return true;
 }
 
+// Acilis animasyonu surerken (UI dongusu yokken) basilip birakilanlar sonradan islenmesin.
+// Dongu baslarken hala basili olan tus tek degisim olarak kalir: basili tutan yine dinlenir.
+static void girdiBasla(Girdi &g, bool seviye) {
+  g.islenen = g.degisim - (g.kararli != seviye ? 1u : 0u);
+}
+
 static void initFuzzy() {
   gFuzzy = new Fuzzy();
 
@@ -4269,6 +4275,9 @@ static void uiTask(void *pv) {
 
   char serBuf[300];
   size_t serLen = 0;
+  girdiBasla(gDokunma, stableTouch);
+  girdiBasla(gButon1, stablePtt);
+  girdiBasla(gButon2, stableMod);
 
   for (;;) {
     uint32_t now = millis();
@@ -4842,8 +4851,8 @@ static void uiTask(void *pv) {
             if (target == ST_IDLE || target == ST_HAPPY || target == ST_SAD || target == ST_SURPRISED ||
                 target == ST_DIZZY || target == ST_SLEEPY) {
               gActiveReqId = gActiveReqId + 1;   // bekleyen net sonucunu gecersiz kil
-            } else if (gState != ST_LISTENING && gState != ST_THINKING && gState != ST_TALKING) {
-              gActiveReqId = gActiveReqId + 1;   // arkasinda is yok: emniyet sinirini (40 sn) bekletme
+            } else if (gState != ST_LISTENING && gState != ST_THINKING) {
+              gActiveReqId = gActiveReqId + 1;   // surmekte olan konusmayi keser; arkasinda is yok, 40 sn'lik siniri bekletme
               yuzOnizleReq = gActiveReqId;
             }
             lastInteractMs = now;

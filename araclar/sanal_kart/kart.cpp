@@ -710,6 +710,11 @@ int main(int argc, char **argv) {
   WSADATA w;
   WSAStartup(MAKEWORD(2, 2), &w);
   timeBeginPeriod(1);
+  // Windows 11 arka plandaki surecin 1 ms istegini bir sure sonra yok sayar; ornekleme araligi bozulmasin.
+  PROCESS_POWER_THROTTLING_STATE guc{};
+  guc.Version = PROCESS_POWER_THROTTLING_CURRENT_VERSION;
+  guc.ControlMask = 0x4 | PROCESS_POWER_THROTTLING_EXECUTION_SPEED;   // 0x4: IGNORE_TIMER_RESOLUTION
+  SetProcessInformation(GetCurrentProcess(), ProcessPowerThrottling, &guc, sizeof(guc));
 #endif
   int port = 0;
   std::vector<std::string> tercih;

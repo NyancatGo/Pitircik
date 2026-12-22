@@ -90,6 +90,65 @@ def t_kisa_basis():
         kontrol("8 ms'lik parazit basış sayılmaz", "Kurallar" not in r.ekran()[0] and not r.durumlar(t))
 
 
+def t_acilis():
+    """Açılış animasyonu sürerken basılan düğmeler, UI başlayınca sırayla işlenip selamın üstüne biniyordu."""
+    for ad, pin in (("Buton 1", S.DUGME_1), ("Buton 2", S.DUGME_2)):
+        with Sahne(hiz=1.5, hazir=False) as (_, r):
+            for an in (700, 1300):
+                r.bekle(lambda an=an: r.d["t"] >= an, 10)
+                r.bas(pin, 0.12)
+            r.bekle(lambda: r.yazdi("Pitircik hazir"), 30)
+            t = r.yazdi("Pitircik hazir")[0]
+            yazilar = set()
+            while r.d["t"] < t + 4000:
+                yazilar.add(r.ekran()[0])
+                time.sleep(0.03)
+            kontrol(f"açılışta iki kez basılan {ad} sonradan işlenmez",
+                    not any("Mesgul" in y or "Kurallar" in y for y in yazilar) and not r.yazdi("[Kayit]"), sorted(yazilar))
+    with Sahne(hiz=1.5, hazir=False) as (_, r):
+        r.bekle(lambda: r.d["t"] >= 700, 10)
+        r.dugme1(True)
+        r.bekle(lambda: r.yazdi("Pitircik hazir"), 30)
+        t = r.yazdi("Pitircik hazir")[0]
+        r.bekle(lambda: any(d == "LISTENING" for _, d in r.durumlar(t)) or r.yazdi("mesgul", t), 8, "basılı tutulan tuş algılansın")
+        kontrol("açılış boyunca basılı tutulan Buton 1 yine algılanır", True)
+        r.dugme1(False)
+
+
+def t_eksik_donanim():
+    """Wi-Fi'siz, mikrofonsuz ve amfisiz açılış: robot donmaz, elindekiyle çalışır."""
+    from demo_koprusu import konusma
+    with Sahne(kopru_acik=False, hazir=False, ag=0) as (k, r):
+        r.hazir(40)
+        r.bekle_durum("IDLE", sn=20)
+        r.dugme1(True)
+        r.bekle_durum("LISTENING", sn=4)
+        r.konus(konusma(1.2))
+        r.uyu(1.3)
+        r.dugme1(False)
+        r.bekle_durum("TALKING", sn=10)
+        kontrol("Wi-Fi yokken hazır cümleyle konuşur", bool(r.yazdi("neden: Wi-Fi yok")))
+        _bosalsin(r)
+        r.komut("ag 1")
+        k.ac()
+        r.bekle(lambda: r.d["kopru"] and r.d["openai"], 60, "ağ gelince köprü")
+        kontrol("Wi-Fi sonradan gelince kendisi bağlanır", True)
+    with Sahne(mik=0) as (k, r):
+        r.dugme1(True)
+        r.uyu(1.5)
+        r.dugme1(False)
+        r.uyu(0.5)
+        _bosalsin(r)
+        r.seri("/sor Biraz yorgunum.")
+        r.bekle(lambda: any("mola" in m for m in k.okunan), 12, "yazılı soru cevaplansın")
+        kontrol("mikrofon yokken takılmaz, yazılı soruyu cevaplar", True)
+    with Sahne(amfi=0) as (k, r):
+        r.seri("/sor Biraz yorgunum.")
+        r.bekle_durum("TALKING", sn=12)
+        _bosalsin(r)
+        kontrol("amfi yokken cevap biter, robot boşa döner", r.durum() in ("IDLE", "HAPPY", "SAD"), r.durum())
+
+
 def t_kopru_sonradan():
     """2.4.1: köprü robottan sonra açılınca /durum kalıcı olarak openai=yok diyor, saat kurulmuyordu."""
     with Sahne(kopru_acik=False) as (k, r):
@@ -118,6 +177,12 @@ def t_yuz_onizleme():
             r.bekle_durum("IDLE", sn=12)
             sure = (r.durumlar(t)[-1][0] - r.durumlar(t)[0][0]) / 1000
             kontrol(f"/yuz {ad} 3 sn sonra boşa döner", 2.5 <= sure <= 4, f"{sure:.1f} sn")
+        r.seri("/sor Merhaba Pıtırcık, bugün nasılsın?")
+        r.bekle_durum("TALKING", sn=10)
+        t = r.d["t"]
+        r.seri("/yuz thinking")
+        r.bekle_durum("IDLE", sn=12)
+        kontrol("konuşurken yazılan /yuz thinking de robotu kilitlemez", r.d["t"] - t < 4500, f"{(r.d['t'] - t) / 1000:.1f} sn")
 
 
 def _kart_sesleri():
@@ -316,6 +381,7 @@ def t_demo():
 
 
 def t_alarm():
+    from demo_koprusu import konusma
     with Sahne(hiz=2.5) as (k, r):
         def alarm(sn, mesaj):
             kod, j = k.uygulama("/uygulama/alarmlar", {"saat": (datetime.now() + timedelta(minutes=5)).strftime("%H:%M"), "mesaj": mesaj})
@@ -332,6 +398,25 @@ def t_alarm():
         r.dugme1(False)
         r.bekle_durum("TALKING", sn=10)
         kontrol("Buton 1 susturur, kayıt başlatmaz, mesajı söyler", k.okunan[-1].endswith("İlacını iç") and not k.duyulan_ses, k.okunan[-1:])
+        _bosalsin(r)
+        # Kayıt sürerken vakti gelen alarm kaydı bölmez, iş bitince çalar.
+        alarm(4, "Ders başlıyor")
+        r.uyu(2.5)
+        k.siradaki.append("Biraz yorgunum.")
+        t = r.d["t"]
+        r.dugme1(True)
+        r.bekle_durum("LISTENING")
+        r.konus(konusma(4.0))
+        r.uyu(4.2)
+        bolundu = bool(r.yazdi("[Alarm] caliyor", t))
+        r.dugme1(False)
+        r.bekle(lambda: r.yazdi("[Alarm] caliyor", t), 40, "alarm cevaptan sonra çalsın")
+        kontrol("alarm kaydı bölmez, cevaptan sonra çalar", not bolundu and any("mola" in m for m in k.okunan), k.okunan[-3:])
+        t = r.yazdi("[Alarm] caliyor", t)[0]
+        r.bekle(lambda: r.yazdi("zil suresi doldu", t), 60, "kimse susturmazsa zil dursun")
+        sure = (r.yazdi("zil suresi doldu", t)[0] - t) / 1000
+        kontrol("susturulmayan zil 40 sn'de durur, mesajı söyler", 38 <= sure <= 42, f"{sure:.1f} sn")
+        r.bekle(lambda: any(m.endswith("Ders başlıyor") for m in k.okunan), 15, "alarm mesajı")
         _bosalsin(r)
 
 
