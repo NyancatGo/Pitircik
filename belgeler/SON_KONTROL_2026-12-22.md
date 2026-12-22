@@ -123,7 +123,7 @@ arduino-cli upload -p COM5 --fqbn $fqbn --input-dir ciktilar\firmware\son-kontro
 | 3 | **Düğmeler:** Buton 2'ye 10 hızlı basış, 5 çift tık. Buton 1'e 3 kez basılı tutup konuş | 10 kez MOD ekranı, 5 kez nefes egzersizi. Her kayıtta ilk kelime de duyulmuş | 2.4.1'e dön |
 | 4 | **Ses:** bir deneme sorusu sor | Hoparlör temiz, ağız sesle oynuyor, cevap sonunda yüz normale dönüyor | Amfi USB'sini tak çıkar |
 | 5 | **T8:** `/sohbet kapa`, kendi sesinle 10 soru | En az 8 doğru metin. İlk ses 4 sn civarı (20 Aralık medyanı 4,5 sn) | Laptopun internetine bak, `/mik 13` |
-| 6 | **Adım 6 ve 9b:** "bugün nasılsın?" de. İki nota çalarsa bir kez dokun. Sonra 9b'yi salondaki sesle dene, cümleyle cevap ver | Dokununca dinleme bırakılıyor. 9b'de butonsuz cevap alınıyor | `/sohbet kapa`, 9b'yi butonla yap |
+| 6 | **Adım 6 ve 9b:** önce `/sohbet ac` yaz (T8 kapatmıştı). "bugün nasılsın?" de. İki nota çalarsa bir kez dokun. Sonra 9b'yi salondaki sesle dene, cümleyle cevap ver | Dokununca dinleme bırakılıyor. 9b'de butonsuz cevap alınıyor | `/sohbet kapa`, 9b'yi butonla yap |
 | 7 | **Sallama:** 1 sn sertçe ileri geri, hemen Buton 2 | Baş dönmesi, MOD ekranında mutluluk düşmüş | Daha sert salla (H 0,9'u geçmeli) |
 | 8 | **Köprüyü kapatıp aç** | 15 sn içinde `/durum` yine `openai=var` | `/baglan` |
 | 9 | **T15:** gerçek köprüyü kapat, `README_TAKIM.md` bölüm 9'daki iki komutu çalıştır, 30 dk bekle | `SONUC: T15 PASS` | Günlüğü bana ver |
@@ -131,7 +131,7 @@ arduino-cli upload -p COM5 --fqbn $fqbn --input-dir ciktilar\firmware\son-kontro
 | 11 | **Mikrofon (yalnız 1.5.0):** `git switch telefon-mikrofon` yazıp köprüyü kapat-aç, APK'yı kur, izin ver. Basılı tutup 5 soru sor. Birinde klavye açıkken dene, birinde kayıttayken uygulamadan çık | Söylediğin balon olarak çıkıyor, cevabı robot söylüyor. Çıkınca "Kayıt yarım kaldı" | 1.4.2'ye dön |
 | 12 | **Baştan sona prova:** `DEMO_SENARYOSU.md`, sunumda kullanacağın sürümlerle | Bütün adımlar | |
 
-**APK notu.** Android düşük sürüm kodunu yükseğin üstüne kurmaz. Yeni APK'dan 1.4.1'e dönmek için uygulamayı kaldırıp QR ile yeniden eşleştirmek gerekir. Üç aday da 1.4.1 ile aynı imzayı taşır:
+**APK notu.** Android düşük sürüm kodunu yükseğin üstüne kurmaz. Yeni APK'dan 1.4.1'e dönmek için uygulamayı kaldırıp QR ile yeniden eşleştirmek gerekir. Bu yüzden önce 1.4.2, o iyiyse üstüne 1.5.0 kurulur. Yarın bir düzeltme yeni APK gerektirirse derleme kopyası `C:\ptk` hazır duruyor (sunumdan sonra `git worktree remove --force C:\ptk`). Üç aday da 1.4.1 ile aynı imzayı taşır:
 
 | APK (`ciktilar/aday/`) | Dal | İçinde |
 |---|---|---|
