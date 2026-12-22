@@ -86,9 +86,11 @@ class Protokol(unittest.TestCase):
 
     def tel(self, yol, govde=None, yontem=None):
         anahtar = (self.klasor / "uygulama_anahtari.txt").read_text(encoding="ascii").strip()
+        ses = isinstance(govde, bytes)
         r = urllib.request.Request(f"http://127.0.0.1:{self.port}/uygulama{yol}", headers={"X-Uygulama-Anahtari": anahtar,
-                                   "Content-Type": "application/json"}, method=yontem or ("GET" if govde is None else "POST"),
-                                   data=None if govde is None else json.dumps(govde).encode())
+                                   "Content-Type": "application/octet-stream" if ses else "application/json"},
+                                   method=yontem or ("GET" if govde is None else "POST"),
+                                   data=govde if ses else None if govde is None else json.dumps(govde).encode())
         try:
             with urllib.request.urlopen(r, timeout=5) as y:
                 return y.status, json.loads(y.read())
@@ -124,6 +126,17 @@ class Protokol(unittest.TestCase):
         self.assertEqual((s["cevap"], s["tamam"]), ("Kabul denemesi tamam.", True))
         turlar = self.tel("/sohbet")[1]["turlar"]
         self.assertEqual((turlar[-1]["duyulan"], turlar[-1]["cevap"]), ("Çok güzel bir gün, değil mi?", "Kabul denemesi tamam."))
+
+    def test_telefonun_mikrofonundan_soru_uctan_uca(self):
+        # Telefon sesi yazıya çevirtir, metni soru olarak yollar, cevabı robot söyler.
+        kod, j = self.tel("/duy", PCM)
+        self.assertEqual((kod, j), (200, {"metin": "Kabul denemesi"}))
+        self.assertFalse(any(s["tur"] in ("sor", "ask") for s in self.r.soylenen))   # ses tek başına robotu konuşturmaz
+        kod, j = self.tel("/sor", {"metin": j["metin"]})
+        self.assertEqual((kod, self.teslim(j["teslim_id"])), (200, "uygulandi"))
+        self.bekle(lambda: any(s["tur"] == "sor" and s["tamam"] for s in self.r.soylenen) and self.bos(), 10, "robot cevabı söylesin")
+        tur = self.tel("/sohbet")[1]["turlar"][-1]
+        self.assertEqual((tur["duyulan"], tur["cevap"]), ("Kabul denemesi", "Kabul denemesi tamam."))
 
     def test_sesli_soru_parcali_ses_ve_mesgul(self):
         self.r.kapat()

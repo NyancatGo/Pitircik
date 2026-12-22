@@ -2,7 +2,7 @@
   "expo": {
     "name": "Pıtırcık",
     "slug": "pitircik-mobil",
-    "version": "1.4.2",
+    "version": "1.5.0",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
     "scheme": "pitircik",
@@ -10,7 +10,7 @@
     "ios": {
       "supportsTablet": true,
       "bundleIdentifier": "com.pitircik.mobil",
-      "buildNumber": "9",
+      "buildNumber": "10",
       "infoPlist": {
         "NSAppTransportSecurity": {
           "NSAllowsLocalNetworking": true
@@ -24,7 +24,7 @@
     },
     "android": {
       "package": "com.pitircik.mobil",
-      "versionCode": 9,
+      "versionCode": 10,
       "blockedPermissions": [
         "android.permission.READ_EXTERNAL_STORAGE",
         "android.permission.WRITE_EXTERNAL_STORAGE",
@@ -60,6 +60,15 @@
           "cameraPermission": "Pıtırcık eşleştirme QR kodunu okutmak için kamera gerekir.",
           "recordAudioAndroid": false,
           "barcodeScannerEnabled": true
+        }
+      ],
+      [
+        "expo-audio",
+        {
+          "microphonePermission": "Pıtırcık'a konuşarak soru sorabilmek için mikrofon gerekir.",
+          "recordAudioAndroid": true,
+          "enableBackgroundPlayback": false,
+          "enableBackgroundRecording": false
         }
       ],
       "expo-secure-store",

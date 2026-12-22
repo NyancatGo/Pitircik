@@ -310,5 +310,72 @@ class SonKontrol(unittest.TestCase):
                 self.assertEqual(sonuc["oyuncu"], "tas")
 
 
+class TelefonMikrofonu(unittest.TestCase):
+    """/uygulama/duy: telefondan gelen ses -> yalnız metin."""
+    PCM = b"\x10\x20" * 24000              # 1,5 sn
+
+    def setUp(self):
+        klasor = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.enterContext(patch.object(ayarlar, "KAYIT_KLASORU", klasor))
+        self.enterContext(patch.object(ayarlar, "SAYAC_DOSYASI", klasor / "gunluk_sayac.json"))
+        self.enterContext(patch.object(K, "_client", object()))
+        self.enterContext(patch.object(K, "log", lambda _m: None))
+        self.enterContext(patch.dict(os.environ, {"PITIRCIK_ROBOT_ANAHTARI": ""}))
+        self.stt = self.enterContext(patch.object(K, "stt_cagri", return_value=("Bugün hava nasıl?", "sahte")))
+        self.c = K.app.test_client()
+        self.baslik = {"X-Uygulama-Anahtari": U.anahtar_al(), "Content-Type": "application/octet-stream"}
+        self._robot("IDLE")
+
+    def _robot(self, durum):
+        self.assertEqual(self.c.post("/robot/nabiz", json={"durum": durum, "m": 50, "e": 50}).status_code, 200)
+
+    def _duy(self, pcm=PCM):
+        r = self.c.post("/uygulama/duy", data=pcm, headers=self.baslik)
+        return r.status_code, r.get_json()
+
+    def test_ses_metne_doner_ve_kotadan_bir_duser(self):
+        self.assertEqual(self._duy(), (200, {"metin": "Bugün hava nasıl?"}))
+        self.assertEqual(self.stt.call_args.args[1], self.PCM)
+        self.assertEqual(K.gunluk_sohbet_oku(), 1)
+        self.assertEqual(self._duy(self.PCM + b"\x01")[0], 200)          # tek kalan bayt örneği kaydırmaz
+        self.assertEqual(self.stt.call_args.args[1], self.PCM)
+
+    def test_anahtarsiz_kisa_uzun_ve_bos_ses_kota_harcamaz(self):
+        self.assertEqual(self.c.post("/uygulama/duy", data=self.PCM).status_code, 401)
+        self.assertEqual(self._duy(b"")[0], 400)
+        self.assertEqual(self._duy(b"\0" * (U.SES_EN_AZ_BAYT - 2))[0], 400)
+        self.assertEqual(self._duy(b"\0" * (ayarlar.MAX_ASK_BYTES + 2))[0], 413)
+        self.stt.assert_not_called()
+        self.assertEqual(K.gunluk_sohbet_oku(), 0)
+        self.assertEqual(self._duy(b"\1" * ayarlar.MAX_ASK_BYTES)[0], 200)   # tam 6 sn geçer
+
+    def test_robot_mesgul_ya_da_cevrimdisiyken_ses_cevrilmez(self):
+        for durum in ("LISTENING", "THINKING", "TALKING"):
+            self._robot(durum)
+            self.assertEqual(self._duy()[0], 409)
+        self._robot("IDLE")
+        with patch.object(U, "_cevrimici_mi", return_value=False):
+            self.assertEqual(self._duy()[0], 503)
+        self.stt.assert_not_called()
+        self.assertEqual(K.gunluk_sohbet_oku(), 0)
+
+    def test_konusma_yoksa_metin_bos_doner(self):
+        for ham in ("", " ", "...", "a", "\n"):
+            with self.subTest(ham):
+                self.stt.return_value = (ham, None)
+                self.assertEqual(self._duy(), (200, {"metin": ""}))
+        self.stt.return_value = ("Saat\nkaç?\x07", "sahte")
+        self.assertEqual(self._duy()[1], {"metin": "Saat kaç?"})
+
+    def test_kota_ve_openai_hatasi_robot_cevrimdisi_gibi_gorunmez(self):
+        with patch.dict(os.environ, {"PITIRCIK_GUNLUK_SINIR": "0"}):
+            self.assertEqual(self._duy(), (429, {"hata": "Günlük soru sınırı doldu."}))
+        self.stt.side_effect = RuntimeError("ag")
+        kod, govde = self._duy()
+        self.assertEqual((kod, "çevrilemedi" in govde["hata"]), (502, True))
+        with patch.object(K, "_client", None):
+            self.assertEqual(self._duy()[0], 502)
+
+
 if __name__ == "__main__":
     unittest.main()

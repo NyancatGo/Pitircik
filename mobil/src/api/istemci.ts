@@ -28,6 +28,8 @@ export class ApiHatasi extends Error {
 interface IstekSecenekleri {
   method?: 'GET' | 'POST' | 'DELETE';
   govde?: unknown;
+  /** Ham ses; JSON yerine olduğu gibi gider. */
+  ses?: ArrayBuffer;
   zamanAsimiMs?: number;
   deneme?: number;
   sinyal?: AbortSignal;
@@ -128,9 +130,9 @@ export class PitircikApi {
           headers: {
             Accept: 'application/json',
             'X-Uygulama-Anahtari': this.anahtar,
-            ...(secenek.govde === undefined ? {} : { 'Content-Type': 'application/json' }),
+            ...(secenek.ses ? { 'Content-Type': 'application/octet-stream' } : secenek.govde === undefined ? {} : { 'Content-Type': 'application/json' }),
           },
-          body: secenek.govde === undefined ? undefined : JSON.stringify(secenek.govde),
+          body: secenek.ses ?? (secenek.govde === undefined ? undefined : JSON.stringify(secenek.govde)),
           signal: denetleyici.signal,
         });
         const metin = await yanit.text();
@@ -189,6 +191,18 @@ export class PitircikApi {
 
   sor(metin: string) {
     return this.teslimliIstek<TeslimCevabi>('/uygulama/sor', { metin });
+  }
+
+  /** Telefonda söylenen sesi köprüde yazıya çevirtir. Yeniden denenmez: her istek günlük kotadan düşer. */
+  async duy(ses: ArrayBuffer, sinyal = this.oturumSinyali): Promise<string> {
+    try {
+      const { metin } = await this.istek<{ metin?: unknown }>('/uygulama/duy', { method: 'POST', ses, deneme: 0, zamanAsimiMs: 20_000, sinyal });
+      if (typeof metin === 'string') return metin;
+    } catch (hata) {
+      if (hata instanceof ApiHatasi && hata.kod === 404) throw new ApiHatasi('gecersiz', 'Bu köprü sesi yazıya çeviremiyor. Köprüyü güncelle.', 404);
+      throw hata;
+    }
+    throw new ApiHatasi('gecersiz', 'Köprüden geçersiz cevap geldi.');
   }
 
   soyle(metin: string) {
