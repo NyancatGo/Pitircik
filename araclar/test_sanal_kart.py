@@ -143,8 +143,10 @@ def t_eksik_donanim():
         r.bekle(lambda: any("mola" in m for m in k.okunan), 12, "yazılı soru cevaplansın")
         kontrol("mikrofon yokken takılmaz, yazılı soruyu cevaplar", True)
     with Sahne(amfi=0) as (k, r):
+        t = r.d["t"]
         r.seri("/sor Biraz yorgunum.")
-        r.bekle_durum("TALKING", sn=12)
+        # Amfisiz cevap ~30 ms sürer; anlık durumu yoklamak onu kaçırır, robotun günlüğü kaçırmaz.
+        r.bekle(lambda: any(d == "TALKING" for _, d in r.durumlar(t)), 12, "amfisiz cevap")
         _bosalsin(r)
         kontrol("amfi yokken cevap biter, robot boşa döner", r.durum() in ("IDLE", "HAPPY", "SAD"), r.durum())
 
@@ -271,7 +273,7 @@ def t_buton_uclari():
 
 def t_demo():
     """belgeler/DEMO_SENARYOSU.md adım 1-12."""
-    from demo_koprusu import konusma, sor
+    from demo_koprusu import K, konusma, sor
     import numpy as np
     with Sahne(hiz=2.5, hazir=False) as (k, r):
         r.bekle(lambda: "WiFi ok Kopru ok" in r.ekran()[0], 20)
@@ -350,7 +352,10 @@ def t_demo():
         sor(r, k, "Saat kaç?")
         r.uyu(1)
         t = sor(r, k, "Taş kâğıt makas oynayalım. Ben taş!")
-        kontrol("9c taş-kâğıt-makas animasyonla", r.yazdi("[Oyun] animasyon (3)", t) and k.okunan[-2].startswith("Ben "), k.okunan[-2:])
+        # Köprü iki cümlenin sesini aynı anda ister; sahte OpenAI'ye varış sırası rastgele. (Robota veriliş sırası: test_kopru.py)
+        son = sorted(k.okunan[-2:], key=lambda c: not c.startswith("Ben "))
+        kontrol("9c taş-kâğıt-makas animasyonla", r.yazdi("[Oyun] animasyon (3)", t) and son[0].endswith(" seçtim.")
+                and son[1] in [cumle for cumle, *_ in K._TKM_SONUC.values()], son)
         r.uyu(4)
         t = sor(r, k, "Pıtırcık, bize neşeli bir şarkı çal!")
         r.bekle(lambda: r.yazdi("[Dans]", t), 5, "dans")
