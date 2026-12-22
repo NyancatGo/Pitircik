@@ -16,6 +16,9 @@ export const renkler = {
     uyari: '#FFD39E',
     hata: '#FFA6A0',
     goz: '#FFF0DA',
+    kalp: '#FF8C9B',
+    yanak: '#F28C8C',
+    gozyasi: '#9AD0FF',
   },
   acik: {
     zemin: '#F7F2EA',
@@ -34,7 +37,37 @@ export const renkler = {
     uyari: '#915019',
     hata: '#AA363F',
     goz: '#FFF0DA',
+    kalp: '#FF8C9B',
+    yanak: '#F28C8C',
+    gozyasi: '#9AD0FF',
   },
 } as const;
+
+/** Ana ekrandaki robot sahnesi iki temada da koyudur. */
+export const sahne = {
+  zemin: '#2B2133',
+  hale: '#48394F',
+  dalga: '#7A6284',
+  dinleme: '#9EE4CE',
+  dusunme: '#D3B9F2',
+  konusma: '#FFCA88',
+  yildiz: '#FFCA88',
+  yildizNane: '#9EE4CE',
+  kulak: '#FFBC79',
+  govde: '#826075',
+  govdeIci: '#19131C',
+  golge: '#1B1422',
+  rozet: '#463448',
+  tus: '#392B38',
+  tusKenar: '#67495D',
+  simge: '#F1DEEB',
+  baslik: '#FFF8F0',
+  aciklama: '#E2D5E6',
+  bagli: '#A2E9CB',
+  bekliyor: '#FFD0A1',
+} as const;
+
+/** Sohbetteki küçük robot simgesi. */
+export const piti = { zemin: '#2B2230', goz: '#FFCC8F' } as const;
 
 export type Tema = (typeof renkler)[keyof typeof renkler];

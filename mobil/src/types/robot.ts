@@ -165,6 +165,7 @@ export type YuzStili =
   | 'thinking'
   | 'talking'
   | 'happy'
+  | 'love'
   | 'sad'
   | 'surprised'
   | 'dizzy'

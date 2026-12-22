@@ -7,6 +7,7 @@ import { useBaglanti, useOlcum } from '@/src/baglanti/BaglantiContext';
 import { girdiYaz } from '@/src/bulanik/deney';
 import { RuhGecmisi, UyelikGrafigi } from '@/src/bulanik/grafik';
 import { CIKTILAR, GIRDILER, KURALLAR, bulanikHesap, kuralAcik, sinir } from '@/src/bulanik/motor';
+import { Cubuk } from '@/src/components/Hareketli';
 import { GeriTusu, Kart, Tus } from '@/src/components/Ortak';
 import { useTema } from '@/src/tema/useTema';
 import type { Robot } from '@/src/types/robot';
@@ -90,9 +91,7 @@ export default function BeyinEkrani() {
           return <View key={k} style={[st.sonuc, { backgroundColor: k === 'm' ? tema.vurguYumusak : tema.basariYumusak }]}>
             <Text style={{ color: renk, fontWeight: '700' }}>{CIKTILAR[k].ad}</Text>
             <Text style={[st.buyuk, { color: renk }]}>{v == null ? '—' : v.toFixed(sim ? 1 : 0)}</Text>
-            <View style={[st.olcek, { backgroundColor: tema.yuzey }]}>
-              <View style={[st.olcek, { width: `${sinir(v ?? 0, 0, 100)}%`, backgroundColor: renk }]} />
-            </View>
+            <Cubuk oran={sinir(v ?? 0, 0, 100) / 100} renk={renk} zemin={tema.yuzey} kalin={5} />
           </View>;
         })}
       </View>
@@ -124,9 +123,7 @@ export default function BeyinEkrani() {
             {sim ? <Slider accessibilityLabel={alan.ad} value={v} minimumValue={0} maximumValue={alan.ust} step={k === 'h' ? 0.05 : 1}
               style={{ height: 34 }} disabled={gonderiliyor} minimumTrackTintColor={tema.vurgu} maximumTrackTintColor={tema.kenar} thumbTintColor={tema.vurgu}
               onValueChange={(yeni) => { setNot(null); setGirdi((eski) => ({ ...eski, [k]: Number(yeni.toFixed(2)) })); }} />
-              : <View style={[st.olcek, { backgroundColor: tema.yuzey2, marginBottom: 5 }]}>
-                  <View style={[st.olcek, { width: `${sinir(v / alan.ust, 0, 1) * 100}%`, backgroundColor: tema.vurgu }]} />
-                </View>}
+              : <Cubuk oran={sinir(v / alan.ust, 0, 1)} renk={tema.vurgu} zemin={tema.yuzey2} kalin={5} style={{ marginBottom: 5 }} />}
           </View>;
         }) : <Tus tema={tema} ad="Simülasyonu aç" onPress={() => setSim(true)} />}
         {ornekMod && !sim && !donuk && <Tus ad="Sonraki örnek" tema={tema} ikincil onPress={ornekDegistir} />}
@@ -194,6 +191,5 @@ const st = StyleSheet.create({
   secim: { flexDirection: 'row', borderRadius: 17, padding: 4 },
   sekme: { flex: 1, minHeight: 44, alignItems: 'center', justifyContent: 'center', borderRadius: 14 },
   sonuc: { flex: 1, gap: 6, borderRadius: 22, padding: 16 },
-  olcek: { height: 5, borderRadius: 4 },
   kural: { minWidth: 42, textAlign: 'center', paddingVertical: 9, borderRadius: 12, fontWeight: '800' },
 });
