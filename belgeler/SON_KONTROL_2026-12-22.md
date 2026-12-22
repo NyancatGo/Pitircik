@@ -104,8 +104,41 @@ Hepsi gerçek firmware + gerçek köprü kodu + sahte OpenAI ile oynandı. Hopar
 
 ## Yalnız robotla görülecekler
 
-(Üç iş bitince yarının listesi buraya yazılacak.)
+Yarının listesi, en risklisi başta. Sırayla yapılacak, her adımda "tamam" denmeden sonrakine geçilmeyecek.
+
+**0. Hazırlık.** Açık bütün köprü pencerelerini kapat, seçtiğin dalda `kopru\kopru_baslat.bat` dosyasını aç. `KOPRU HAZIR` görmelisin. "zaten bir kopru acik" derse eski pencere hâlâ açıktır.
+
+**1. Robot yazılımı 2.5.** Robotu tak, seri monitörü kapat:
+
+```powershell
+$fqbn = 'esp32:esp32:esp32s3:FlashMode=qio,FlashSize=16M,PSRAM=opi,PartitionScheme=app3M_fat9M_16MB,USBMode=hwcdc,CDCOnBoot=cdc'
+arduino-cli upload -p COM5 --fqbn $fqbn --input-dir ciktilar\firmware\son-kontrol-2.5 firmware\pitircik_ana
+```
+
+`/durum` yaz: `surum=2.5`, `WiFi=OK`, `Kopru=OK`, `openai=var`, `ses=85`. Geri dönüş: aynı komutta `--input-dir ciktilar\firmware-2.4.1` (20 Aralık'ta robota yüklediğin paket) ya da `ciktilar\firmware\main-dadf9ca` (2.4). İki klasör arasında gidip gelmek güvenli: yükleme aracı karttaki yazılımı denetler, farklıysa tamamını yazar.
+
+| # | Ne yap | Ne görmelisin | Olmazsa |
+|---|---|---|---|
+| 2 | **Alkış:** 1 metreden 10 kez çift alkışla, sonra 2 dakika robotun yanında normal konuş | En az 8 alkışta bir nota ve `Konusmak icin BUTON 1`. Konuşurken hiç tepki yok | `/alkis kapa` yaz, 9b2 adımını atla |
+| 3 | **Düğmeler:** Buton 2'ye 10 hızlı basış, 5 çift tık. Buton 1'e 3 kez basılı tutup konuş | 10 kez MOD ekranı, 5 kez nefes egzersizi. Her kayıtta ilk kelime de duyulmuş | 2.4.1'e dön |
+| 4 | **Ses:** bir deneme sorusu sor | Hoparlör temiz, ağız sesle oynuyor, cevap sonunda yüz normale dönüyor | Amfi USB'sini tak çıkar |
+| 5 | **T8:** `/sohbet kapa`, kendi sesinle 10 soru | En az 8 doğru metin. İlk ses 4 sn civarı (20 Aralık medyanı 4,5 sn) | Laptopun internetine bak, `/mik 13` |
+| 6 | **Adım 6 ve 9b:** "bugün nasılsın?" de. İki nota çalarsa bir kez dokun. Sonra 9b'yi salondaki sesle dene, cümleyle cevap ver | Dokununca dinleme bırakılıyor. 9b'de butonsuz cevap alınıyor | `/sohbet kapa`, 9b'yi butonla yap |
+| 7 | **Sallama:** 1 sn sertçe ileri geri, hemen Buton 2 | Baş dönmesi, MOD ekranında mutluluk düşmüş | Daha sert salla (H 0,9'u geçmeli) |
+| 8 | **Köprüyü kapatıp aç** | 15 sn içinde `/durum` yine `openai=var` | `/baglan` |
+| 9 | **T15:** gerçek köprüyü kapat, `README_TAKIM.md` bölüm 9'daki iki komutu çalıştır, 30 dk bekle | `SONUC: T15 PASS` | Günlüğü bana ver |
+| 10 | **Telefon:** seçtiğin APK'yı kur, eşleşme duruyorsa QR gerekmez | Sohbet en yeni mesajda açılıyor. 1.4.2 ve sonrasında robot uyanıyor, yüzler akıcı, kenarlarda bozukluk yok. Robota 3 kez dokununca ikisinde de kalp göz. Ana ekran 3 dk açık kalınca ısınma ya da takılma yok | Telefonda **Animasyonları kaldır** açıksa kapat. Açılışta çökerse 1.4.1'e dön |
+| 11 | **Mikrofon (yalnız 1.5.0):** `git switch telefon-mikrofon` yazıp köprüyü kapat-aç, APK'yı kur, izin ver. Basılı tutup 5 soru sor. Birinde klavye açıkken dene, birinde kayıttayken uygulamadan çık | Söylediğin balon olarak çıkıyor, cevabı robot söylüyor. Çıkınca "Kayıt yarım kaldı" | 1.4.2'ye dön |
+| 12 | **Baştan sona prova:** `DEMO_SENARYOSU.md`, sunumda kullanacağın sürümlerle | Bütün adımlar | |
+
+**APK notu.** Android düşük sürüm kodunu yükseğin üstüne kurmaz. Yeni APK'dan 1.4.1'e dönmek için uygulamayı kaldırıp QR ile yeniden eşleştirmek gerekir. Üç aday da 1.4.1 ile aynı imzayı taşır:
+
+| APK (`ciktilar/aday/`) | Dal | İçinde |
+|---|---|---|
+| `Pitircik-1.4.1-son-kontrol-arm64.apk` (kod 8) | `son-kontrol` | Bugünkü uygulama + sohbet düzeltmesi |
+| `Pitircik-1.4.2-arm64.apk` (kod 9) | `telefon-animasyon` | + animasyonlar |
+| `Pitircik-1.5.0-arm64.apk` (kod 10) | `telefon-mikrofon` | + mikrofon |
 
 ## İş 2 ve İş 3
 
-(başlamadı)
+Bu dalda yok. Animasyonlar `telefon-animasyon`, mikrofon `telefon-mikrofon` dalında; ne yapıldığı ve kanıtları o dallardaki bu dosyada.
