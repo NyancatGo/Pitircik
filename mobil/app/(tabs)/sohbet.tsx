@@ -1,7 +1,7 @@
 import { useReducedMotion } from 'react-native-reanimated';
 import { soruOlc } from '@/src/api/soru';
-import { memo, useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, FlatList, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { ActivityIndicator, FlatList, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { router, useFocusEffect } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -12,6 +12,7 @@ import { Isaret, PitiSimge, Tus } from '@/src/components/Ortak';
 import { useTema } from '@/src/tema/useTema';
 import type { Tema } from '@/src/tema/renkler';
 import { duyguYazisi, type SohbetTuru } from '@/src/types/robot';
+import { ayniTur, sohbetSatirlari, type SohbetSatiri } from '@/src/veri/sohbet';
 
 const ornekSorular = ['Kendini tanıtır mısın?', 'PWM nedir?', 'İki zar at'];
 
@@ -110,7 +111,7 @@ const Mesaj = memo(function Mesaj({ tur, tema }: { tur: SohbetTuru; tema: Tema }
       </View>
     </View>
   );
-});
+}, (once, simdi) => once.tema === simdi.tema && ayniTur(once.tur, simdi.tur));
 
 export default function SohbetEkrani() {
   const { durum, sohbet, sorGonder, sohbetYenile, ornekMod, baglanti } = useBaglanti();
@@ -123,7 +124,7 @@ export default function SohbetEkrani() {
   const [bekleyen, setBekleyen] = useState<BekleyenSoru | null>(null);
   const [ilkCekimBitti, setIlkCekimBitti] = useState(false);
   const oncekiUzunluk = useRef(0);
-  const liste = useRef<FlatList<SohbetTuru>>(null);
+  const liste = useRef<FlatList<SohbetSatiri>>(null);
   const girdi = useRef<React.ComponentRef<typeof TextInput>>(null);
   const gonderKilit = useRef(false);
   const insets = useSafeAreaInsets();
@@ -149,7 +150,8 @@ export default function SohbetEkrani() {
     return () => clearTimeout(zaman);
   }, [bekleyen]);
 
-  const renderItem = useCallback(({ item }: { item: SohbetTuru }) => <Mesaj tur={item} tema={tema} />, [tema]);
+  const satirlar = useMemo(() => sohbetSatirlari(sohbet.turlar), [sohbet.turlar]);
+  const renderItem = useCallback(({ item }: { item: SohbetSatiri }) => <Mesaj tur={item.tur} tema={tema} />, [tema]);
 
   useFocusEffect(useCallback(() => {
     if (ornekMod || sohbetSurumu === undefined) return;
@@ -163,11 +165,11 @@ export default function SohbetEkrani() {
 
   useEffect(() => {
     const uzunluk = sohbet.turlar.length;
-    // Sohbet ilk kez dolunca liste en üstten aşağı kaymasın, doğrudan en altta açılsın.
+    // Liste ters çevrili: en yeni satır ofset 0'dadır. Sohbet ilk kez dolunca kaymadan orada açılır.
     const animasyonlu = !azalt && oncekiUzunluk.current > 0;
     oncekiUzunluk.current = uzunluk;
     if (uzunluk === 0 && !canliVar) return;
-    const zaman = setTimeout(() => liste.current?.scrollToEnd({ animated: animasyonlu }), animasyonlu ? 100 : 0);
+    const zaman = setTimeout(() => liste.current?.scrollToOffset({ offset: 0, animated: animasyonlu }), animasyonlu ? 100 : 0);
     return () => clearTimeout(zaman);
   }, [sohbet.turlar.length, sohbet.sohbet_surum, canliVar, azalt]);
 
@@ -219,39 +221,46 @@ export default function SohbetEkrani() {
           ) : null}
         </View>
 
-        <FlatList
-          ref={liste}
-          data={sohbet.turlar}
-          keyExtractor={(tur, n) => tur.zaman + '-' + n}
-          renderItem={renderItem}
-          keyboardShouldPersistTaps="handled"
-          contentContainerStyle={[styles.liste, sohbet.turlar.length === 0 && !canliVar && styles.bosListe]}
-          ListFooterComponent={<CanliBalon bekleyen={gorunenSoru} yazi={canli} tema={tema} />}
-          ListEmptyComponent={canliVar ? undefined : !ornekMod && !cevrimdisi && !ilkCekimBitti ? (
-            <View style={styles.bos} accessibilityLabel="Sohbet yükleniyor">
-              <ActivityIndicator color={tema.ikincilMetin} />
-            </View>
-          ) : (
-            <View style={styles.bos}>
-              <PitiSimge boyut={58} />
-              <Text style={[styles.bosBaslik, { color: tema.metin }]}>{cevrimdisi ? (baglanti ? 'Pıtırcık çevrimdışı' : 'Pıtırcık’la eşleş') : 'İlk sorunu sor'}</Text>
-              {cevrimdisi ? (
-                <Tus tema={tema} simge="baglanti" ad={baglanti ? 'Bağlantıyı kontrol et' : 'Eşleştirmeyi aç'}
-                  onPress={() => router.navigate('/baglanti')} />
-              ) : (
-                <View style={styles.ornekler}>
-                  {ornekSorular.map((soru) => (
-                    <Pressable key={soru} accessibilityRole="button" disabled={engelli}
-                      onPress={() => { setMetin(soru); girdi.current?.focus(); }}
-                      style={[styles.ornek, { backgroundColor: tema.yuzey, borderColor: tema.kenar, opacity: engelli ? 0.6 : 1 }]}>
-                      <Text style={[styles.ornekMetin, { color: tema.metin }]}>{soru}</Text>
-                    </Pressable>
-                  ))}
-                </View>
-              )}
-            </View>
-          )}
-        />
+        {satirlar.length > 0 || canliVar ? (
+          <FlatList
+            ref={liste}
+            inverted
+            style={styles.esnek}
+            data={satirlar}
+            keyExtractor={(satir) => satir.anahtar}
+            renderItem={renderItem}
+            keyboardShouldPersistTaps="handled"
+            contentContainerStyle={styles.liste}
+            ListHeaderComponent={<CanliBalon bekleyen={gorunenSoru} yazi={canli} tema={tema} />}
+          />
+        ) : (
+          <ScrollView style={styles.esnek} contentContainerStyle={[styles.liste, styles.bosListe]} keyboardShouldPersistTaps="handled">
+            {!ornekMod && !cevrimdisi && !ilkCekimBitti ? (
+              <View style={styles.bos} accessibilityLabel="Sohbet yükleniyor">
+                <ActivityIndicator color={tema.ikincilMetin} />
+              </View>
+            ) : (
+              <View style={styles.bos}>
+                <PitiSimge boyut={58} />
+                <Text style={[styles.bosBaslik, { color: tema.metin }]}>{cevrimdisi ? (baglanti ? 'Pıtırcık çevrimdışı' : 'Pıtırcık’la eşleş') : 'İlk sorunu sor'}</Text>
+                {cevrimdisi ? (
+                  <Tus tema={tema} simge="baglanti" ad={baglanti ? 'Bağlantıyı kontrol et' : 'Eşleştirmeyi aç'}
+                    onPress={() => router.navigate('/baglanti')} />
+                ) : (
+                  <View style={styles.ornekler}>
+                    {ornekSorular.map((soru) => (
+                      <Pressable key={soru} accessibilityRole="button" disabled={engelli}
+                        onPress={() => { setMetin(soru); girdi.current?.focus(); }}
+                        style={[styles.ornek, { backgroundColor: tema.yuzey, borderColor: tema.kenar, opacity: engelli ? 0.6 : 1 }]}>
+                        <Text style={[styles.ornekMetin, { color: tema.metin }]}>{soru}</Text>
+                      </Pressable>
+                    ))}
+                  </View>
+                )}
+              </View>
+            )}
+          </ScrollView>
+        )}
 
         {hata || yenilemeHatasi ? (
           <View>
@@ -290,7 +299,9 @@ const styles = StyleSheet.create({
   altBaslik: { fontSize: 13, lineHeight: 18, fontWeight: '500' },
   gunluk: { fontSize: 12, fontWeight: '700', paddingVertical: 7, paddingHorizontal: 10, borderRadius: 14, fontVariant: ['tabular-nums'] },
   hata: { fontSize: 13, marginBottom: 8 },
-  liste: { gap: 17, paddingVertical: 16, flexGrow: 1 },
+  esnek: { flex: 1 },
+  // Ters listede 'flex-end' ekranın üstüdür: az mesaj varken sohbet yukarıdan başlar.
+  liste: { gap: 17, paddingVertical: 16, flexGrow: 1, justifyContent: 'flex-end' },
   bosListe: { justifyContent: 'center' },
   tur: { gap: 11 },
   canliTur: { marginTop: 17 },
