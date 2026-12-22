@@ -470,14 +470,14 @@ Aşağıdaki sonuçlar 22 Aralık 2026’da robot takılı değilken alındı. A
 
 | Kontrol | Sonuç |
 |---|---|
-| Köprü · çevrimdışı | 561 kontrol, 18 karakter ve 17 protokol testi geçti |
+| Köprü · çevrimdışı | 561 kontrol, 18 karakter ve 22 protokol testi geçti |
 | Asistan araçları | 57 kontrol geçti |
 | Dayanıklılık aracı · sahte sunucu | 28 kontrol geçti |
 | Alkış algılama · sentetik ses | 14 kontrol geçti |
 | Butonsuz dinleme ve duruş algılama | 16 kontrol geçti |
 | Sanal kart · gerçek firmware bilgisayarda | 57 kontrol geçti: demo adımları, kısa basış, alarm, köprü kopması, eksik donanım, bellek hatası |
-| Sanal robot · köprü protokolü | 12 test geçti |
-| Mobil · Jest | 94 test geçti, canlı API testi atlandı |
+| Sanal robot · köprü protokolü | 13 test geçti |
+| Mobil · Jest | 116 test geçti, canlı API testi atlandı |
 | Mobil · TypeScript ve ESLint | Temiz |
 | Mobil web · 12 ekran | 320, 390 ve 768 piksel genişliklerinde kontroller geçti. Altı araçtan geri dönüş, QR ekranından elle bağlantıya geçiş ve örnek sohbet denendi. |
 | Telefondaki motor ile eFLL karşılaştırması | 990 örnekte aynı etkin kurallar, en büyük fark 0,0001 puanın altında |
