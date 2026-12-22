@@ -1,0 +1,106 @@
+# Son kontrol · 22 Aralık 2026
+
+Sunum: 24 Aralık 2026. Bu dosya robotsuz kontrolün durumudur: bulgu, kanıt, düzeltme, kalan.
+Oturum özetlenirse ya da yarın yeni oturum açılırsa buradan devam edilir.
+
+## Başlangıç durumu
+
+| Ne | Durum |
+|---|---|
+| `main` | `dadf9ca`, `origin/main` ile aynı. Dokunulmadı. |
+| Çalışma klasöründe bulunan iş | Commit edilmemiş **robot 2.4.1** (`sallama.h`, `.ino` ve üç belge). Baran'ın işi. İçeriği değişmeden `son-kontrol` dalının ilk commit'i oldu (`d356947`). Yedeği: `ciktilar/firmware/calisma-2.4.1-commitsiz/` |
+| Robotta yüklü sürüm | Büyük ihtimalle **2.4.1**. `ciktilar/firmware-2.4.1/` içindeki `*_flashed.bin` dosyalarını yükleme aracı yalnız başarılı yüklemeden sonra yazar (ESP32 4.0.0 `tools/flasher.py`), klasör saati 20 Aralık 20:03. `/durum` ile doğrulanacak. |
+| Geri dönüş firmware'i | `ciktilar/firmware/main-dadf9ca/` · 2.611.864 bayt · önceki 2.4 paketinden farkı yalnız derleme saati ve özet (73 bayt) |
+
+## Taban (hiçbir şey değişmeden)
+
+| Kontrol | Beklenen | Sonuç |
+|---|---|---|
+| `kopru/test_kopru.py --offline` | 561 | 561/561 |
+| `kopru/test_yeni_surum.py` | 9 | 9 |
+| `kopru/test_karakter.py` | 18 | 18 |
+| `kopru/test_zeka.py` | 57 | 57/57 |
+| `araclar/test_dayaniklilik.py` | 28 | 28/28 |
+| `araclar/test_alkis.cpp` | 11 | 11/11 |
+| Jest | 57 + 1 atlanan | 57 + 1 atlanan |
+| TypeScript, ESLint | temiz | temiz |
+| `main` firmware derlemesi | 2.611.864 bayt | 2.611.864 bayt (%83), RAM 62.748 (%19) |
+
+Bilgisayarda masaüstü C++ derleyicisi yoktu. `test_alkis.cpp` geçici klasöre kurulan `ziglang 0.17.1` ile derlendi (proje klasörüne ve `.venv` klasörüne kurulmadı).
+
+## 20 Aralık kullanım kaydı (T8 / T15)
+
+`kayitlar/sorular_2026-12-20.jsonl` 19:08–20:03 arasında 38 cevap içeriyor, 34'ü sesli soru.
+
+- **T8:** Ayrı bir T8 kaydı yok, ama robot kartta kullanılmış ve sesli sorular cevaplanmış. Köprüde ilk sesin hazır olması: medyan 4,5 sn, en iyi 2,6 sn, en kötü 8,0 sn. T8'in 4 sn hedefi bu kayıtta medyanda tutmuyor.
+- **T15:** 30 dakikalık dayanıklılık kaydı yok. Denenmemiş sayılıyor.
+
+## Bulgular (kanıtlı, hepsi düzeltildi)
+
+Önem sırasıyla. "Eski kod" = robotta büyük ihtimalle yüklü olan 2.4.1 ve o günkü köprü.
+
+| # | Sahnede ne olurdu | Kanıt | Düzeltme ve testi |
+|---|---|---|---|
+| 1 | **Sen konuşurken robot bunu çift alkış sanıyor**, iki nota çalıp "Konusmak icin BUTON 1" yazıyor. Dakikada 2–3 kez. | Senaryodaki cümleler Windows'un Türkçe sesiyle okutulup gerçek firmware'e verildi: 60 sn'de 3 (−20 dBFS) ve 2 (−27 dBFS) yanlış alkış. 15,6 dk konuşmada dakikada 2,62. | `alkis.h`: el çırpma tek karelik sivri tepe ister, öncesi ve arası sessiz olmalı. Konuşmada dakikada 0,05. Yapay alkış algılama %96 → %94. `test_alkis.cpp` (3 yeni kontrol, eski kodda 2'si kalır), `test_sanal_kart.py` |
+| 2 | **Kısa basış kaçıyor.** Buton 2'ye hızlı basınca MOD ekranı açılmıyor, çift tıkla nefes egzersizi başlamıyor. | Gerçek firmware: 80 ms basışın %75'i, 60 ms çift tıkın 0/10'u algılandı. | Butonlar ayrı bir görevde 5 ms'de bir okunuyor. 35 ms'den uzun her basış yakalanıyor. `test_sanal_kart.py` |
+| 3 | **Köprü robottan sonra açılırsa** (ya da yeniden başlarsa) `/durum` ve `/demo` `openai=yok` diyor, saat gelmiyor. | Gerçek firmware + gerçek köprü kodu: 60 sn boyunca `openai=yok`. | Nabız ilk kez geçince `/ping` yeniden atılıyor. `test_sanal_kart.py` |
+| 4 | **Köprü iki kez açılırsa** ikinci pencere de "KOPRU HAZIR" yazıyor ama bütün istekler ilk pencereye gidiyor. Güncellemeden sonra eski pencere açık kaldıysa prova eski kodla yapılır. | Windows'ta iki süreç, 100 isteğin 100'ü ilk açılana gitti. | İkinci pencere "zaten bir kopru acik" deyip kapanıyor. `test_yeni_surum.py` |
+| 5 | "**Taş kâğıt makas oynayalım. Ben taş.**" noktalı duyulunca hızlı yoldan çıkıyor, cevap ~3 sn gecikiyor. | Ses tanımanın noktalama koyduğu gerçek cümlelerle test. | Hızlı yol noktalama ve kesme işaretinden etkilenmiyor. `test_yeni_surum.py` |
+| 6 | "Oyun oynayabilir miyiz?" deyince **robot taşı senin yerine seçip oynuyor**. | 20 Aralık 19:26 kaydı. | Seçim cümlede yoksa oyun başlamıyor, robot soruyor. `test_yeni_surum.py` |
+| 7 | Sayaç ekrandayken "**yüzünü görmek istiyorum**" işe yaramıyor. | 20 Aralık 19:34 kaydı. | Hızlı yola eklendi. `test_yeni_surum.py` |
+| 8 | **Telefon robotla uyuşmuyor:** robot konuşurken "boşta", 13,5 sn'lik ninnide "çevrimdışı" görünüyor, melodi onayı şarkı bitince geliyor. | Gerçek firmware + köprü ile saniye saniye kayıt. | Köprü, verdiği sesin süresinden robotun ne yaptığını biliyor. Eşleşme %100, onay 1,6 sn. `test_yeni_surum.py`, `test_sanal_kart.py`, `test_sanal_robot.py` |
+| 9 | Seri porttan `/yuz thinking` yazılırsa robot 40 sn "Mesgul…" diyor. | Gerçek firmware. | 3 sn önizleyip boşa dönüyor. `test_sanal_kart.py` |
+| 10 | Telefonda "mutlu 5 · notr 1 · saskin 1", "Pıtırcığın başı döndü" yazıları. | Ekran görüntüsü. | "Mutlu · Sakin · Şaşkın", "Pıtırcık’ın". Jest. (1.4.1 APK'da eski yazılar durur, 1.4.2 ile gelir.) |
+
+19 Aralık'taki dört bulgunun düzeltmeleri aynı senaryolarla yeniden denendi, dördü de sağlam: görev kimliği, tek alarm yuvası, 250 bayt sınırı, kota dosyası yazma hatası.
+
+## Katmanlar
+
+1. **Testler.** Köprü 561, yeni sürüm 18 (9'du), karakter 18, asistan 57, dayanıklılık aracı 28, alkış 14 (11'di), sanal kart 47 (yeni), sanal robot 12 (yeni), Jest 58 + 1 atlanan. TypeScript ve ESLint temiz.
+2. **Firmware derlemesi.** 2.5: 2.613.300 bayt (%83), RAM 62.860 (%19). Uyarılar `main` ile birebir aynı (biri `sayacEkraniCiz` içinde kısaltılabilecek yazı, ikisi `volatile` artırma, gerisi RoboEyes kitaplığında). Çıktı: `ciktilar/firmware/son-kontrol-2.5/`.
+3. **Firmware mantığı.** Gerçek `pitircik_ana.ino` bilgisayarda derlenip gerçek köprü koduna bağlandı (`araclar/sanal_kart.py`). Denenenler: çok kısa ve 6 sn'yi geçen basış, düşünürken basma, konuşurken kesme (0,2 sn), basılı kalan buton, butonsuz dinleme, alarm ve zilin konuşma, kayıt ve sayaçla çakışması, susturulmayan alarm (40 sn), köprünün kapanıp açılması, Wi-Fi'siz açılış, `/cevrimdisi` ve `/cevrimici`, PSRAM ayrılamaması, görev kurulamaması, ses üretiminin yarıda kesilmesi, kota dolması, mikrofonsuz ve amfisiz açılış. 2.4.1 ve 2.5 için 16'şar rastgele olay dizisi: hepsinde robot en geç 6 sn'de kendine geldi.
+4. **Köprü ve sanal robot.** `araclar/sanal_robot.py` + `kabul_koprusu.py`: nabız, komut onayı, `/ask`, `/ask_text`, parçalı `/audio`, sayaç, alarm, kopup gelme, robotun yeniden başlaması. `dayaniklilik.py` 30 dakikalık koşu: 2.4.1 ile PASS (15/15 cevap, 4/4 komut), 2.5 ile koşu sürüyor. **Bu, köprüyü ve protokolü sınar. Gerçek T15'in yerine geçmez.**
+5. **Telefon.** Web önizlemesinde, telefondaki yüz bileşeniyle: 12 ekran, 300/320/390 piksel, yazı ×1 / ×1,3 / ×1,6, açık ve koyu tema. Taşan ya da kesilen yazı yok. Gerçek bağlantı akışı (gerçek köprü + gerçek firmware): yanlış anahtar, eşleşme, meşgul robot, robotun ağı gidince "çevrimdışı" (12 sn) ve dönünce 2 sn'de toparlanma, köprü kapanınca üç denemeden sonra uyarı ve açılınca 1 sn'de dönüş, arka plana gidip gelme. Android'in kendisinde denenmedi (telefon ve emülatör yok).
+6. **Masa başı prova.** Aşağıdaki tablo.
+
+## Demo senaryosu, adım adım
+
+Hepsi gerçek firmware + gerçek köprü kodu + sahte OpenAI ile oynandı. Hoparlör, mikrofon, ekran parlaklığı ve gerçek OpenAI gecikmesi her adımda ayrıca robotla görülür.
+
+| Adım | İşaret | Not |
+|---|---|---|
+| Hazırlık | sorun bulundu, düzeltildi | #3, #4. `/durum`, `/demo`, `/unut` sağlam. |
+| 1 Açılış ve selam | sağlam | Öz-test yazısı, saat ve selam geliyor. |
+| 2 Boşta canlılık, eğme | sağlam | Gözler eğilen yöne kayıyor, dikleşince ortalanıyor. |
+| 3 Dokunma | sağlam | Kıkırdama ve kalp gözler geliyor. Günün ilk dokunuşunda 4 sn "günün sözü" çıkar, provada bir kez dokun. |
+| 4 Sallama, ters çevirme | yalnız robotla | Mantık sağlam. Baş dönmesi H≈0,64'te gelir ama **mutluluğun düşmesi için H 0,9'u geçmeli**, yani gerçekten sert salla. |
+| 5 MOD ekranı, `/bulanik` | sorun bulundu, düzeltildi | #2. Değerler: `8 0 5` → M=84,44 E=84,44; `0 1.8 10` → M=29,19 E=50,00. |
+| 6 İlk soru | sağlam | Gecikme robotla: 20 Aralık medyanı 4,5 sn. |
+| 7 Hava | sağlam | |
+| 8 Çay zamanlayıcısı | sağlam | Anons 60 sn'de geliyor. |
+| 9 Hafıza | sağlam | |
+| 9b Butonsuz cevap | yalnız robotla | Sessiz odada sağlam. Salon gürültüsü −35 dBFS'i geçerse kısık sesi kaçırabilir: yakından konuş ya da `/sohbet kapa`. |
+| 9b2 Alkış | sorun bulundu, düzeltildi | #1. **Gerçek el çırpması yalnız robotla görülür.** Ekranda "?" yüzü yok, yalnız yazı var. Senaryo buna göre düzeltildi. |
+| 9c Taş kâğıt makas | sorun bulundu, düzeltildi | #5, #6. |
+| 9d Şarkı | sağlam | #8 telefon tarafıydı. |
+| 10 `/cevrimdisi` | sağlam | |
+| 11 `/cevrimici`, nefes | sorun bulundu, düzeltildi | #2: hızlı çift tık. |
+| 12 Yan yatır, dikleştir | sağlam | |
+
+## Şüpheler (kanıtlanamadı)
+
+- **OpenAI önbelleği hiç tutmuyor.** 20 Aralık'ta tek çağrılık 15 sorunun hepsinde önbellekten okunan belirteç 0. Belgelere göre istek başına değişen sistem iletisi, sabit iletinin hemen arkasında olduğu için eşleşme olmuyor. Düzeltilirse ilk ses öne gelebilir. Canlı deneme gerektirir (1–2 sent), karar Baran'ın.
+- Cevap sürerken Wi-Fi giderse robot 15 sn'ye kadar konuşma yüzünde sessiz kalabilir. Buton 1 keser. Tek seferlik demoda dokunmadım.
+
+## Robot ekranı için fikirler (yapılmadı)
+
+- Alkıştan sonra yazının yanında "?" yüzü.
+- Günün ilk kalp gözlerinden önce ağızlı tepki yüzü ~1–1,5 sn görünüyor. Kalp hemen gelebilir.
+
+## Yalnız robotla görülecekler
+
+(Üç iş bitince yarının listesi buraya yazılacak.)
+
+## İş 2 ve İş 3
+
+(başlamadı)

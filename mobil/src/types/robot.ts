@@ -171,6 +171,14 @@ export type YuzStili =
   | 'sleepy'
   | 'offline';
 
+const DUYGULAR: Record<string, string> = {
+  mutlu: 'Mutlu', uzgun: 'Üzgün', saskin: 'Şaşkın', notr: 'Sakin',
+};
+
+export function duyguYazisi(duygu: string): string {
+  return DUYGULAR[duygu] ?? '';
+}
+
 export function durumYazisi(robot: Robot): string {
   if (!robot.cevrimici) return "Pıtırcık'a ulaşamıyorum.";
   switch (robot.durum) {

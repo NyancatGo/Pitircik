@@ -8,7 +8,7 @@ Bartın Üniversitesi · **BTS421 Robotik Programlama** final projesi · **MAT40
 
 | Robot yazılımı | Telefon uygulaması | Bulanık mantık |
 |:---:|:---:|:---:|
-| **2.4.1** · ESP32-S3 N16R8 | **1.4.1** · Android 7.0+ (ARM64) | **3 giriş · 2 çıkış · 12 kural** (Mamdani + ağırlık merkezi) |
+| **2.5** · ESP32-S3 N16R8 | **1.4.1** · Android 7.0+ (ARM64) | **3 giriş · 2 çıkış · 12 kural** (Mamdani + ağırlık merkezi) |
 
 **[Android APK’yı indir](https://github.com/NyancatGo/Pitircik/raw/refs/heads/main/ciktilar/mobil-1.4.1/Pitircik-1.4.1-arm64.apk)** · [Sunum rehberi](https://github.com/NyancatGo/Pitircik/raw/refs/heads/main/ciktilar/mobil-1.3.0/Sunum-Rehberi.html) · [Takım kılavuzu](belgeler/README_TAKIM.md) · [7–8 dakikalık demo senaryosu](belgeler/DEMO_SENARYOSU.md)
 
@@ -19,7 +19,7 @@ Bartın Üniversitesi · **BTS421 Robotik Programlama** final projesi · **MAT40
 *Görseller mobil web önizlemesinden alınmıştır. Örnek moddaki ölçümler temsilidir.*
 
 > [!IMPORTANT]
-> Profil kaydetme ve silme işlemlerinde çakışmaları önlemek için uygulamayla birlikte **aynı sürümdeki köprüyü** çalıştır. Mevcut 2.3 kartlarla temel özellikler çalışır. Oyunun yeni dokunma ve hareket sayaçları için robot yazılımını 2.4’e güncelle. Ek sensör gerekmez.
+> Profil kaydetme ve silme işlemlerinde çakışmaları önlemek için uygulamayla birlikte **aynı sürümdeki köprüyü** çalıştır. Mevcut 2.3 kartlarla temel özellikler çalışır. Oyunun yeni dokunma ve hareket sayaçları için robot yazılımını 2.5’e güncelle. Ek sensör gerekmez.
 
 | Ne yapmak istiyorsun? | Nereden başlamalı? |
 |---|---|
@@ -30,8 +30,9 @@ Bartın Üniversitesi · **BTS421 Robotik Programlama** final projesi · **MAT40
 
 ## Son güncelleme · Robot ve köprü
 
-Yeni yazılım, robot boşken kısa OLED jestleri gösteriyor. Bir konuşma, alarm veya sayaç devreye girdiğinde kart yeni otomatik jesti reddediyor. Jestler uyku sayacını sıfırlamıyor. **Kart artık 2.4.1 bildiriyor.** Köprü, OLED jesti desteğini durum mesajındaki `mimik` alanından tanıyor.
+Yeni yazılım, robot boşken kısa OLED jestleri gösteriyor. Bir konuşma, alarm veya sayaç devreye girdiğinde kart yeni otomatik jesti reddediyor. Jestler uyku sayacını sıfırlamıyor. **Kart artık 2.5 bildiriyor.** Köprü, OLED jesti desteğini durum mesajındaki `mimik` alanından tanıyor.
 
+- **2.5 ile düzelenler:** Kısa basışlar kaçmaz. Konuşma sesi çift alkış sanılmaz. Köprü robottan sonra açılırsa saat ve `openai=var` kendiliğinden gelir. Robot konuşurken ya da melodi çalarken telefon onu “boşta” veya “çevrimdışı” göstermez.
 - **Beyin ve Deney** ekranlarına hareket ile ilgisizlik süresi kesirli olarak ulaşır. Örneğin `/bulanik 4 0.2 15.9` için mutluluk yaklaşık 81,59 ve kural maskesi 396 olur.
 - **Kumanda** uzun metni kesmeden uyarır. Üst sınır 200 karakterdir. Söyletme için 248, soru için 250 UTF-8 baytı kullanılabilir.
 - **Ritmi yakala** son dakikadaki dokunuş sayısı 10’a çıktığında da yeni dokunuşları algılar. Hafif hareketten sonra robotu sabit tut ve bir sonraki işareti bekle. [Oyun ve ölçümler](belgeler/DENEY_VE_KARAKTER.md)
@@ -269,7 +270,7 @@ Pencerede `OPENAI_API_KEY: VAR` ve `KOPRU HAZIR` satırlarını gör. Güvenlik 
 
 1. Bilgisayarda **Mobil etkin nokta**yı aç. Bandı **2,4 GHz** seç ve güç tasarrufunu kapat. Windows etkin noktasında bilgisayarın adresi her zaman `192.168.137.1` olur.
 2. Robot USB’deyken seri monitörü kapat ve [`araclar/wifi_ayarla.bat`](araclar/wifi_ayarla.bat) dosyasını çalıştır. Betik ağ adını ve köprü adresini bulur, şifreyi gizli sorar ve karta gönderir. Şifre dosyaya yazılmaz.
-3. Seri monitörü **115200 baud** ile açıp `/durum` yaz. `surum=2.4.1`, `WiFi=OK`, `Kopru=OK` ve `openai=var` görmelisin.
+3. Seri monitörü **115200 baud** ile açıp `/durum` yaz. `surum=2.5`, `WiFi=OK`, `Kopru=OK` ve `openai=var` görmelisin.
 
 <details>
 <summary>Elle bağlama</summary>
@@ -354,7 +355,7 @@ Telefon ve robot, bilgisayarla aynı yerel ağda olmalı. Başka ağdan bağlanm
 | Yaklaşık bir saniye ileri geri salla | En az üç güçlü yön değişimi baş dönmesini tetikler. Tek darbede tepki vermez. Yeniden tetiklemek için robotu kısa süre sabit tut. |
 | Eğ / yan yatır / ters çevir | O yöne bakar / uyur / şaşırır |
 | 60 sn kimse ilgilenmezse | Uykuya geçer; herhangi bir etkileşim uyandırır |
-| İki kez alkışla | Merak yüzüyle dikkat kesilir |
+| İki kez alkışla | İki nota çalar, ekranda `Konusmak icin BUTON 1` yazar |
 
 Sesli örnekler: *"Bugün Bartın’da hava nasıl?"*, *"25 dakikalık Pomodoro başlat"*, *"Yarın sabah 8’de beni uyandır"*, *"Taş kâğıt makas oynayalım, ben taş"*, *"Bir ninni çalar mısın?"*
 
@@ -454,7 +455,7 @@ Pitircik/
 │   ├── app/                 Ekranlar (sekmeler, Beyin, Kumanda, Sunum, Teknik, Eşleştir)
 │   ├── src/bulanik/         Telefondaki bulanık mantık motoru ve grafikler
 │   └── __tests__/           Jest testleri
-├── araclar/                 Wi-Fi kurulumu, robot eşleştirme, ses üretimi, dayanıklılık testi
+├── araclar/                 Wi-Fi kurulumu, robot eşleştirme, ses üretimi, dayanıklılık testi, sanal robot ve sanal kart
 ├── belgeler/                Takım kılavuzu, demo senaryosu, raporlar, ekran görüntüleri
 ├── ciktilar/mobil-1.3.0/    Önceki paket ve sunum rehberi
 ├── ciktilar/mobil-1.4.1/    Güncel ARM64 APK ve SHA-256
@@ -465,15 +466,17 @@ Pitircik/
 
 ## Doğrulama ve testler
 
-Bu sürümde köprü için 561 çevrimdışı kontrol ve 18 regresyon testi, mobilde 57 Jest testi geçti. TypeScript ve ESLint hata bildirmedi. Protokol, asistan, dayanıklılık, alkış, mobil web ve eFLL sonuçları önceki doğrulamaya aittir.
+Aşağıdaki sonuçlar 22 Aralık 2026’da robot takılı değilken alındı. Ayrıntılar ve robotla bakılacaklar [son kontrol notunda](belgeler/SON_KONTROL_2026-12-22.md). eFLL karşılaştırması önceki doğrulamaya aittir.
 
 | Kontrol | Sonuç |
 |---|---|
-| Köprü · çevrimdışı | 561 kontrol ve 18 regresyon testi geçti. Önceki sürümde 9 protokol testi geçti. |
+| Köprü · çevrimdışı | 561 kontrol, 18 karakter ve 18 protokol testi geçti |
 | Asistan araçları | 57 kontrol geçti |
 | Dayanıklılık aracı · sahte sunucu | 28 kontrol geçti |
-| Alkış algılama · sentetik ses | 11 kontrol geçti |
-| Mobil · Jest | 57 test geçti, canlı API testi atlandı |
+| Alkış algılama · sentetik ses | 14 kontrol geçti |
+| Sanal kart · gerçek firmware bilgisayarda | 47 kontrol geçti: demo adımları, kısa basış, alarm, köprü kopması, bellek hatası |
+| Sanal robot · köprü protokolü | 12 test geçti |
+| Mobil · Jest | 58 test geçti, canlı API testi atlandı |
 | Mobil · TypeScript ve ESLint | Temiz |
 | Mobil web · 12 ekran | 320, 390 ve 768 piksel genişliklerinde kontroller geçti. Altı araçtan geri dönüş, QR ekranından elle bağlantıya geçiş ve örnek sohbet denendi. |
 | Telefondaki motor ile eFLL karşılaştırması | 990 örnekte aynı etkin kurallar, en büyük fark 0,0001 puanın altında |
@@ -481,7 +484,7 @@ Bu sürümde köprü için 561 çevrimdışı kontrol ve 18 regresyon testi, mob
 
 ### ESP32-S3 derlemesi ve ek kontroller
 
-Arduino ESP32 4.0.0 ile N16R8 hedefi için derleme başarılı oldu. Uygulama **2.611.864 / 3.145.728 bayt (%83)**, global değişkenler **62.748 / 327.680 bayt (%19)** kullandı. Kart çalışırken en yüksek RAM kullanımı henüz ölçülmedi.
+Arduino ESP32 4.0.0 ile N16R8 hedefi için derleme başarılı oldu. Uygulama **2.613.300 / 3.145.728 bayt (%83)**, global değişkenler **62.860 / 327.680 bayt (%19)** kullandı. Kart çalışırken en yüksek RAM kullanımı henüz ölçülmedi.
 
 Hareket sayacı bilgisayarda örnek ivme dizileriyle kontrol edildi. İki ayrı hafif hareket iki olay, tek kesintisiz hareket bir olay üretti. Sert sallama sayılmadı.
 
@@ -499,6 +502,8 @@ Bu iki ek kontrol önceki sürümde yapıldı. Fiziksel kartta OLED, ses, Wi-Fi,
 .\.venv\Scripts\python.exe kopru\test_karakter.py
 .\.venv\Scripts\python.exe kopru\test_zeka.py
 .\.venv\Scripts\python.exe araclar\test_dayaniklilik.py
+.\.venv\Scripts\python.exe araclar\test_sanal_robot.py
+.\.venv\Scripts\python.exe araclar\test_sanal_kart.py
 Set-Location mobil
 npm ci
 npm run typecheck
@@ -506,6 +511,8 @@ npm run lint
 $env:PITIRCIK_CANLI_TEST = '0'
 npm test
 ```
+
+`test_sanal_kart.py` robotun gerçek yazılımını bilgisayarda derler; `arduino-cli` kitaplıkları ve bir C++ derleyicisi (g++, clang++ ya da `pip install ziglang`) ister. Derleyici yoksa bunu söyleyip atlar.
 
 </details>
 

@@ -1,7 +1,7 @@
 import { boslukYuzu, yuzModeli } from '@/src/components/yuzModel';
 import { sayaclariAyristir } from '@/src/veri/sayaclar';
 import { sayacKalanSaniye, sayacYazisi, ornekDurum } from '@/src/veri/ornek';
-import { ROBOT_DURUMLARI } from '@/src/types/robot';
+import { duyguYazisi, ROBOT_DURUMLARI } from '@/src/types/robot';
 
 test('sayaç ayrıştırma: pomodoro, zamanlayıcı ve hatırlatma', () => {
   expect(sayaclariAyristir('P=calisma,1200,1,4;Z=300;H=60')).toEqual([
@@ -23,6 +23,11 @@ test('sayaç geri sayımı sıfırın altına inmez', () => {
   expect(sayacKalanSaniye(96, 2500)).toBe(94);
   expect(sayacKalanSaniye(1, 2500)).toBe(0);
   expect(sayacYazisi(754)).toBe('12:34');
+});
+
+test('köprünün duygu adları ekranda Türkçe yazılır', () => {
+  expect(['mutlu', 'uzgun', 'saskin', 'notr'].map(duyguYazisi)).toEqual(['Mutlu', 'Üzgün', 'Şaşkın', 'Sakin']);
+  expect(duyguYazisi('bilinmiyor')).toBe('');
 });
 
 test('tüm robot durumları kendi yüz modeline eşlenir', () => {
