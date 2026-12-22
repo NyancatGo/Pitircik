@@ -141,7 +141,13 @@ export function BaglantiSaglayici({ children }: { children: React.ReactNode }) {
     const abone = AppState.addEventListener('change', (yeni) => {
       setUygulamaAktif(yeni === 'active');
     });
-    return () => abone.remove();
+    // Soğuk açılışta ilk çizim 'background' okuyup dinleyici kurulmadan 'active' olmuş olabilir;
+    // eşitlenmezse nabız hiç başlamaz ve ekran "Robot çevrimdışı"da kalır.
+    const esitle = setTimeout(() => setUygulamaAktif(AppState.currentState === 'active'), 0);
+    return () => {
+      abone.remove();
+      clearTimeout(esitle);
+    };
   }, []);
 
   useEffect(() => {
