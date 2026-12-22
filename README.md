@@ -8,7 +8,7 @@ Bartın Üniversitesi · **BTS421 Robotik Programlama** final projesi · **MAT40
 
 | Robot yazılımı | Telefon uygulaması | Bulanık mantık |
 |:---:|:---:|:---:|
-| **2.4** · ESP32-S3 N16R8 | **1.4.1** · Android 7.0+ (ARM64) | **3 giriş · 2 çıkış · 12 kural** (Mamdani + ağırlık merkezi) |
+| **2.4.1** · ESP32-S3 N16R8 | **1.4.1** · Android 7.0+ (ARM64) | **3 giriş · 2 çıkış · 12 kural** (Mamdani + ağırlık merkezi) |
 
 **[Android APK’yı indir](https://github.com/NyancatGo/Pitircik/raw/refs/heads/main/ciktilar/mobil-1.4.1/Pitircik-1.4.1-arm64.apk)** · [Sunum rehberi](https://github.com/NyancatGo/Pitircik/raw/refs/heads/main/ciktilar/mobil-1.3.0/Sunum-Rehberi.html) · [Takım kılavuzu](belgeler/README_TAKIM.md) · [7–8 dakikalık demo senaryosu](belgeler/DEMO_SENARYOSU.md)
 
@@ -30,7 +30,7 @@ Bartın Üniversitesi · **BTS421 Robotik Programlama** final projesi · **MAT40
 
 ## Son güncelleme · Robot ve köprü
 
-Yeni yazılım, robot boşken kısa OLED jestleri gösteriyor. Bir konuşma, alarm veya sayaç devreye girdiğinde kart yeni otomatik jesti reddediyor. Jestler uyku sayacını sıfırlamıyor. **Kart artık 2.4 bildiriyor.** Köprü, OLED jesti desteğini durum mesajındaki `mimik` alanından tanıyor.
+Yeni yazılım, robot boşken kısa OLED jestleri gösteriyor. Bir konuşma, alarm veya sayaç devreye girdiğinde kart yeni otomatik jesti reddediyor. Jestler uyku sayacını sıfırlamıyor. **Kart artık 2.4.1 bildiriyor.** Köprü, OLED jesti desteğini durum mesajındaki `mimik` alanından tanıyor.
 
 - **Beyin ve Deney** ekranlarına hareket ile ilgisizlik süresi kesirli olarak ulaşır. Örneğin `/bulanik 4 0.2 15.9` için mutluluk yaklaşık 81,59 ve kural maskesi 396 olur.
 - **Kumanda** uzun metni kesmeden uyarır. Üst sınır 200 karakterdir. Söyletme için 248, soru için 250 UTF-8 baytı kullanılabilir.
@@ -269,7 +269,7 @@ Pencerede `OPENAI_API_KEY: VAR` ve `KOPRU HAZIR` satırlarını gör. Güvenlik 
 
 1. Bilgisayarda **Mobil etkin nokta**yı aç. Bandı **2,4 GHz** seç ve güç tasarrufunu kapat. Windows etkin noktasında bilgisayarın adresi her zaman `192.168.137.1` olur.
 2. Robot USB’deyken seri monitörü kapat ve [`araclar/wifi_ayarla.bat`](araclar/wifi_ayarla.bat) dosyasını çalıştır. Betik ağ adını ve köprü adresini bulur, şifreyi gizli sorar ve karta gönderir. Şifre dosyaya yazılmaz.
-3. Seri monitörü **115200 baud** ile açıp `/durum` yaz. `surum=2.4`, `WiFi=OK`, `Kopru=OK` ve `openai=var` görmelisin.
+3. Seri monitörü **115200 baud** ile açıp `/durum` yaz. `surum=2.4.1`, `WiFi=OK`, `Kopru=OK` ve `openai=var` görmelisin.
 
 <details>
 <summary>Elle bağlama</summary>
@@ -351,7 +351,7 @@ Telefon ve robot, bilgisayarla aynı yerel ağda olmalı. Başka ağdan bağlanm
 | **Buton 2** bir kez | 4 sn MOD ekranı: mutluluk, enerji, girişler, çalışan kurallar |
 | **Buton 2** çift tık | 3 turluk nefes egzersizi (4 sn al, 4 sn ver) |
 | Dokunma sensörüne dokun | Mutlu yüz; art arda 3 hızlı dokunuşta kıkırdama |
-| Sert salla | Başı döner (DIZZY), mutluluk düşer |
+| Yaklaşık bir saniye ileri geri salla | En az üç güçlü yön değişimi baş dönmesini tetikler. Tek darbede tepki vermez. Yeniden tetiklemek için robotu kısa süre sabit tut. |
 | Eğ / yan yatır / ters çevir | O yöne bakar / uyur / şaşırır |
 | 60 sn kimse ilgilenmezse | Uykuya geçer; herhangi bir etkileşim uyandırır |
 | İki kez alkışla | Merak yüzüyle dikkat kesilir |
