@@ -72,6 +72,15 @@ _teslim_sonuclari = {}          # kimlik -> (monotonic, sonuç)
 _robot_baslangic = None
 _sohbet_surum = 0
 _uygulama_son = None            # son geçerli anahtarlı uygulama isteği (monotonic)
+# Robotun ağ görevi ses çalarken nabız atamaz. Konuştuğunu ve hâlâ burada olduğunu, verdiğimiz sesin süresinden
+# biliriz. _ses_sira'dan sonra nabız gelirse gerçek durum yine önceliklidir.
+MELODI_SN = {"neseli": 5.4, "dogum_gunu": 9.9, "kucuk_yildiz": 12.8, "ninni": 13.5}   # firmware MEL_* toplamları
+OYUN_ANIM_SN = 2.2              # firmware OYUN_ANIM_MS: ses inmiş olsa da konuşma animasyondan sonra başlar
+SES_PAY_SN = 3.0                # indirme, dolgu sözü ve ilk nabız payı (yalnız çevrimiçi sayılmak için)
+_ses_sira = -1
+_konusma_bitis = 0.0
+_melodi_sn = _oyun_sn = 0.0
+_calma_bitis = 0.0
 
 _kopru = None                   # pitircik_kopru modülü (dairesel import olmasın diye kayıt sırasında verilir)
 
@@ -345,6 +354,27 @@ def robot_goruldu():
             _son_gorulme = _simdi()
 
 
+def robot_cevabi(eylemler):
+    """Robota cevap JSON'u verildi: ses parçalarından önce animasyon, sonra melodi var mı?"""
+    global _konusma_bitis, _calma_bitis, _melodi_sn, _oyun_sn
+    with _kilit:
+        _konusma_bitis = _calma_bitis = 0.0
+        _melodi_sn = sum(MELODI_SN.get(e.get("ad"), 0.0) for e in eylemler or () if e.get("tur") == "melodi")
+        _oyun_sn = OYUN_ANIM_SN if any(e.get("tur") in ("zar", "yazitura", "tkm") for e in eylemler or ()) else 0.0
+
+
+def robot_sesi(ilk, sn):
+    """Robota sn saniyelik ses verildi; parçalar sırayla çalınır."""
+    global _ses_sira, _konusma_bitis, _calma_bitis
+    with _kilit:
+        if _son_durum is None or request.remote_addr != _robot_adres:
+            return
+        simdi = _simdi()
+        _konusma_bitis = (simdi + _oyun_sn if ilk else max(simdi, _konusma_bitis)) + sn
+        _calma_bitis = _konusma_bitis + _melodi_sn
+        _ses_sira = _nabiz_sira
+
+
 @contextmanager
 def robot_istegi():
     """HTTP yanıtı hazırlanırken aynı robota ait çalışmayı mobilde görünür tut."""
@@ -370,13 +400,19 @@ def _robot_durumu_kilitli(istekler):
     # İstekten sonra gelen gerçek robot durumu her zaman önceliklidir.
     if durum is not None and durum != "TALKING" and _nabiz_sira in istekler:
         return "THINKING"
+    if durum is not None and _ses_sira == _nabiz_sira and _simdi() < _konusma_bitis:
+        return "TALKING"
     return durum
+
+
+def _caliyor_kilitli(simdi):
+    return _ses_sira == _nabiz_sira and simdi < _calma_bitis + SES_PAY_SN
 
 
 def _cevrimici_mi():
     with _kilit:
         simdi = _simdi()
-        return _son_durum is not None and (simdi - _son_gorulme < CEVRIMICI_SN
+        return _son_durum is not None and (simdi - _son_gorulme < CEVRIMICI_SN or _caliyor_kilitli(simdi)
                                            or bool(_aktif_robot_istekleri_kilitli(simdi)))
 
 
@@ -391,7 +427,7 @@ def _mesgul_kontrol():
 
 @bp.route("/robot/nabiz", methods=["POST"])
 def robot_nabiz():
-    global _son_durum, _son_gorulme, _nabiz_sira, _robot_baslangic, _robot_adres
+    global _son_durum, _son_gorulme, _nabiz_sira, _robot_baslangic, _robot_adres, _ses_sira, _calma_bitis
     if not request.content_length or request.content_length > 8192:
         return _hata("nabiz boyutu gecersiz", 400)
     ham = request.get_json(silent=True)
@@ -428,7 +464,10 @@ def robot_nabiz():
             _, _, paket = _teslimler.popleft()
             _teslim_sonuclari[paket["id"]] = (simdi, "baglanti_degisti")
         if _teslimler and _teslimler[0][2]["id"] == onay and isinstance(uygulandi, bool):
-            _teslimler.popleft()
+            _, _, paket = _teslimler.popleft()
+            eylem = paket.get("eylem") or {}
+            if uygulandi and eylem.get("tur") == "melodi":     # robot şimdi çalmaya başlıyor
+                _ses_sira, _calma_bitis = _nabiz_sira, simdi + MELODI_SN.get(eylem.get("ad"), 0.0)
             _teslim_sonuclari[onay] = (simdi, "uygulandi" if uygulandi else "reddedildi")
         _temizle_kilitli(simdi)
         teslim = _teslimler[0][2] if _teslimler else None
@@ -511,7 +550,7 @@ def uygulama_durum():
         robot = dict(_son_durum) if _son_durum else None
         istekler = _aktif_robot_istekleri_kilitli(simdi)
         gecen = round(simdi - _son_gorulme, 1) if robot else None
-        cevrimici = robot is not None and (simdi - _son_gorulme < CEVRIMICI_SN or bool(istekler))
+        cevrimici = robot is not None and _cevrimici_mi()
         if robot:
             robot["durum"] = _robot_durumu_kilitli(istekler)
         surum = _sohbet_surum

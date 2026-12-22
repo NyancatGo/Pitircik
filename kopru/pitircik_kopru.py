@@ -2115,6 +2115,7 @@ def _ses_cevabi(duyulan, cevap, duygu, ekran, stt_s, llm_s, stt_model, llm_model
     govde = {"duyulan": duyulan, "cevap": cevap, "duygu": duygu, "ekran": ekran,
              "jest": jest, "devam_dinle": devam_dinle,
              "eylemler": eylemler, "kutlama": bool(kutlama)}
+    uygulama_api.robot_cevabi(eylemler)
     if parcali:
         # Yalnızca parçalı yol: kısa ilk cümle ("Merhaba!") tek başına kalsın. Eski yol varsayılan 12'yi kullanır.
         cumleler = cumlelere_bol(cevap, ilk_min=ayarlar.ILK_PARCA_MIN_KR) or [cevap]
@@ -2459,6 +2460,7 @@ def audio(kimlik):
         return jsonify({"hata": "yok"}), 404
     uygulama_api.robot_goruldu()
     if not isinstance(kayit, SesParcalari):
+        uygulama_api.robot_sesi(True, len(kayit) / (2 * ayarlar.SAMPLE_RATE_ESP))
         return _pcm_cevabi(kayit)
     if p is None:                                   # parçalı kaydın tamamı (hata ayıklama için)
         pcm = kayit.hepsi(2 * ayarlar.PARCA_BEKLEME_SN)
@@ -2495,6 +2497,7 @@ def audio(kimlik):
     if not devam:
         with _audio_lock:
             _cache_cikar_kilitli(kimlik)
+    uygulama_api.robot_sesi(n == 0, len(pcm) / (2 * ayarlar.SAMPLE_RATE_ESP))
     resp = _pcm_cevabi(pcm)
     resp.headers["X-Devam"] = "1" if devam else "0"
     return resp

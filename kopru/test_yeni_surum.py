@@ -227,6 +227,54 @@ class SonKontrol(unittest.TestCase):
             _, _, eylemler, _ = K.llm_cagri(istemci, soru, 50, 50, None)
         return eylemler, json.loads(gelen[1][-1]["content"])
 
+    def test_telefon_robotu_ses_calarken_konusuyor_ve_cevrimici_gorur(self):
+        # Robotun ağ görevi ses çalarken nabız atamaz: telefon konuşan robotu "boşta", ninni çalanı "çevrimdışı" görüyordu.
+        with tempfile.TemporaryDirectory() as klasor, patch.object(ayarlar, "KAYIT_KLASORU", Path(klasor)), \
+                patch.dict(os.environ, {"PITIRCIK_ROBOT_ANAHTARI": ""}), patch.object(U, "_teslimler", type(U._teslimler)()):
+            c, saat, bas = K.app.test_client(), [1000.0], {"X-Uygulama-Anahtari": U.anahtar_al()}
+            with patch.object(U, "_simdi", lambda: saat[0]):
+                def nabiz(**ek):
+                    return c.post("/robot/nabiz", json={"durum": "IDLE", "m": 50, "e": 50, "teslim_baslangic": "abcd1234abcd1234",
+                                                        "uzak_melodi": True, **ek}).get_json()
+
+                def durum():
+                    r = c.get("/uygulama/durum", headers=bas).get_json()["robot"]
+                    return r["durum"], r["cevrimici"]
+                nabiz()
+                kayit = K.SesParcalari(2)
+                kayit.ekle(bytes(32000 * 4))
+                kayit.ekle(bytes(32000 * 3))
+                kayit.bitir()
+                kimlik = K.cache_ekle(kayit)
+                U.robot_cevabi([{"tur": "melodi", "ad": "ninni"}])
+                self.assertEqual(durum(), ("IDLE", True))
+                for p in (0, 1):
+                    self.assertEqual(c.get(f"/audio/{kimlik}?p={p}").status_code, 200)
+                saat[0] += 6.5                                  # 4 + 3 sn'lik iki parça
+                self.assertEqual(durum(), ("TALKING", True))
+                self.assertEqual(c.post("/uygulama/sor", headers=bas, json={"metin": "a"}).status_code, 409)
+                saat[0] += 12.0                                 # 13,5 sn'lik ninni sürüyor, 18,5 sn'dir nabız yok
+                self.assertEqual(durum(), ("IDLE", True))
+                saat[0] += 10.0                                 # ninni bitti, robot hâlâ sessiz
+                self.assertFalse(durum()[1])
+                nabiz()
+                self.assertEqual(c.get(f"/audio/{K.cache_ekle(bytes(32000 * 5))}").status_code, 200)
+                self.assertEqual(durum()[0], "TALKING")
+                nabiz(durum="HAPPY")                            # gerçek durum her zaman önceliklidir
+                self.assertEqual(durum()[0], "HAPPY")
+                self.assertEqual(c.post("/uygulama/melodi", headers=bas, json={"ad": "ninni"}).status_code, 200)
+                t = nabiz()["teslim"]
+                nabiz(teslim_onay=t["id"], teslim_uygulandi=True)
+                saat[0] += 13.0
+                self.assertTrue(durum()[1])
+
+    def test_melodi_sureleri_firmware_ile_ayni(self):
+        import re
+        ino = (Path(K.__file__).resolve().parents[1] / "firmware/pitircik_ana/pitircik_ana.ino").read_text(encoding="utf-8")
+        for ad, sn in U.MELODI_SN.items():
+            govde = re.search(rf"MEL_{ad.upper()}\[\] = \{{(.*?)\}};", ino, re.S)[1]
+            self.assertAlmostEqual(sum(int(m) for m in re.findall(r"\{\d+,(\d+)\}", govde)) / 1000, sn, delta=0.1, msg=ad)
+
     def test_model_kullanici_yerine_tas_secemez(self):
         # 20 Aralık 19:26: "oyun oynayabilir miyiz?" -> robot taşı kendisi seçip oynadı.
         for soru in ("Mesela oyun oynayabilir miyiz seninle?", "Taş kağıt makas oynayalım mı?", "Bir daha oynayalım."):
