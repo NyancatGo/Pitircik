@@ -335,6 +335,39 @@ def t_alarm():
         _bosalsin(r)
 
 
+def t_telefon():
+    """2.4.1: robot konuşurken telefon "boşta", ninni çalarken "çevrimdışı" görüyor, melodi onayı şarkı bitince geliyordu."""
+    from demo_koprusu import konusma
+    with Sahne(hiz=1.0) as (k, r):
+        r.uyu(1.5)
+
+        def izle(sn, bitti):
+            iz, son = [], time.monotonic() + sn
+            while time.monotonic() < son and not bitti():
+                t = k.uygulama("/uygulama/durum")[1]["robot"]
+                iz.append((r.durum(), t["durum"], t["cevrimici"]))
+                time.sleep(0.05)
+            return iz
+        k.siradaki.append("Merhaba Pıtırcık, bugün nasılsın?")
+        r.dugme1(True)
+        r.bekle_durum("LISTENING")
+        r.konus(konusma(1.2))
+        r.uyu(1.3)
+        r.dugme1(False)
+        r.bekle_durum("TALKING")
+        iz = izle(12, lambda: r.durum() != "TALKING")
+        ayni = sum(t == "TALKING" for d, t, _ in iz if d == "TALKING")
+        kontrol("robot konuşurken telefon konuşuyor görür", len(iz) > 20 and ayni >= 0.95 * len(iz), f"{ayni}/{len(iz)}")
+        r.uyu(3)
+        t0 = time.monotonic()
+        kod, j = k.uygulama("/uygulama/melodi", {"ad": "ninni"})
+        r.bekle(lambda: k.uygulama("/uygulama/teslim/" + j["teslim_id"])[1].get("durum") == "uygulandi", 14, "melodi onayı")
+        kontrol("melodi onayı 3 sn içinde gelir", kod == 200 and time.monotonic() - t0 < 3, f"{time.monotonic() - t0:.1f} sn")
+        iz = izle(15, lambda: False)
+        kontrol("13,5 sn'lik ninni boyunca telefon robotu çevrimiçi görür", all(c for _, _, c in iz),
+                f"{sum(not c for _, _, c in iz)}/{len(iz)} çevrimdışı")
+
+
 def t_bellek_ve_ses_hatasi():
     from demo_koprusu import K, sor
     for no, ad in ((3, "ikinci ses tamponu"), (4, "ham kayıt tamponu")):

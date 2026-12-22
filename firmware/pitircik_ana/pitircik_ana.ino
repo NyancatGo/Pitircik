@@ -412,35 +412,6 @@ static Girdi gButon1 = { PIN_BTN_PTT, true, 0, 0, 0 };
 static Girdi gButon2 = { PIN_BTN_MOD, true, 0, 0, 0 };
 static uint8_t gGirdiElek = GIRDI_ELEK;
 
-static void girdiOrnekle(Girdi &g) {
-  if ((digitalRead(g.pin) == HIGH) == g.kararli) { g.say = 0; return; }
-  if (++g.say < gGirdiElek) return;
-  g.say = 0;
-  g.kararli = !g.kararli;
-  g.degisim = g.degisim + 1;
-}
-
-static void girdileriOrnekle() {
-  girdiOrnekle(gDokunma);
-  girdiOrnekle(gButon1);
-  girdiOrnekle(gButon2);
-}
-
-static void girdiTask(void *pv) {
-  (void)pv;
-  for (;;) {
-    girdileriOrnekle();
-    vTaskDelay(pdMS_TO_TICKS(GIRDI_ARALIK_MS));
-  }
-}
-
-// UI: siradaki kesin degisimi uygular. true: seviye degisti. Dongu basina en fazla bir degisim.
-static bool girdiDegisti(Girdi &g, bool &seviye) {
-  if (g.islenen == g.degisim) return false;
-  g.islenen++;
-  seviye = !seviye;
-  return true;
-}
 // DEMO DUZELTMESI (cihazda denenmedi): cevabi hazir istek; dolgu (hmm) bunu gorunce bir dilimde susar.
 static volatile uint32_t gCevapHazirId = 0;
 static volatile int gOfflineIdx = 0;
@@ -525,6 +496,37 @@ static const char *stateName(PitircikState s) {
     case ST_SLEEPY:    return "SLEEPY";
     default:           return "?";
   }
+}
+
+// Bu islevler tip tanimlarindan sonra durmali: Arduino butun bildirimleri dosyadaki ilk islevin onune ekler.
+static void girdiOrnekle(Girdi &g) {
+  if ((digitalRead(g.pin) == HIGH) == g.kararli) { g.say = 0; return; }
+  if (++g.say < gGirdiElek) return;
+  g.say = 0;
+  g.kararli = !g.kararli;
+  g.degisim = g.degisim + 1;
+}
+
+static void girdileriOrnekle() {
+  girdiOrnekle(gDokunma);
+  girdiOrnekle(gButon1);
+  girdiOrnekle(gButon2);
+}
+
+static void girdiTask(void *pv) {
+  (void)pv;
+  for (;;) {
+    girdileriOrnekle();
+    vTaskDelay(pdMS_TO_TICKS(GIRDI_ARALIK_MS));
+  }
+}
+
+// UI: siradaki kesin degisimi uygular. true: seviye degisti. Dongu basina en fazla bir degisim.
+static bool girdiDegisti(Girdi &g, bool &seviye) {
+  if (g.islenen == g.degisim) return false;
+  g.islenen++;
+  seviye = !seviye;
+  return true;
 }
 
 static void initFuzzy() {
@@ -3413,6 +3415,7 @@ static void netTask(void *pv) {
                        gState != ST_LISTENING && gState != ST_THINKING && gState != ST_TALKING;
           teslimOnayla(cmd.teslimId, hazir);
           if (!hazir) break;
+          if (onayBekliyor()) robotNabiz();     // calarken nabiz yok: onay sarkinin bitmesini beklemesin
           Answer melodi{};
           melodi.real = true;
           melodi.melodi = cmd.arg;
