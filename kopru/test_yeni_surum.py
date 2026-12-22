@@ -5,6 +5,7 @@ import tempfile
 import unittest
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 import alarmlar as A
@@ -162,6 +163,82 @@ class YeniSurum(unittest.TestCase):
         self.assertEqual(d["llm_kullanimi"]["girdi"], 61500)
         self.assertIsNotNone(d["llm_kullanimi"]["tahmini_usd"])
         self.assertNotIn("gizli ornek", json.dumps(d))
+
+
+class SonKontrol(unittest.TestCase):
+    """22 Aralık son kontrolünde bulunan hatalar: 20 Aralık günlüğü ve demo cümlelerinin yazıya döküm biçimleri."""
+
+    def _hizli(self, soru, sayaclar=()):
+        y = K._dogrudan_arac(soru, {"sayaclar": list(sayaclar)})
+        return y and (y[0]["cevap"], y[2])
+
+    def test_demo_cumleleri_noktalama_degisse_de_hizli_yolda(self):
+        for soru in ("Taş kâğıt makas oynayalım, ben taş!", "Taş kağıt makas oynayalım. Ben taş.",
+                     "Taş, kağıt, makas oynayalım. Ben taş.", "Taş-kağıt-makas oynayalım! Ben taş!",
+                     "Taş kağıt makas oynayalım mı? Ben taş.", "Pıtırcık! Taş kağıt makas. Ben taşı seçiyorum."):
+            with self.subTest(soru):
+                eylem = self._hizli(soru)[1][0]
+                self.assertEqual((eylem["tur"], eylem["oyuncu"]), ("tkm", "tas"))
+        self.assertEqual(self._hizli("Taş kağıt makas. Ben kağıdı seçtim.")[1][0]["oyuncu"], "kagit")
+        for soru in ("Pıtırcık! Bize neşeli bir şarkı çal.", "Hey Pıtırcık, bize neşeli bir şarkı çal!"):
+            with self.subTest(soru):
+                self.assertEqual(self._hizli(soru)[1], [{"tur": "melodi", "ad": "neseli"}])
+        eylem = self._hizli("Bir dakikalık bir çay zamanlayıcısı kur.")[1][0]
+        self.assertEqual((eylem["tur"], eylem["sn"]), ("zamanlayici", 60))
+        self.assertIn("ay", eylem["metin"])
+
+    def test_benzer_ama_komut_olmayan_cumleler_modele_kalir(self):
+        for soru in ("Taş kağıt makas oynayalım", "Taş kağıt makas nasıl oynanır?", "Ben taş severim.",
+                     "Taş kağıt makas oynamayalım. Ben taş.", "1,5 dakikalık zamanlayıcı kur.",
+                     "Zar atma.", "Bir şarkı söyleme.", "Yüzünü yıka.", "Bana iki dakikalık bir masal anlat."):
+            with self.subTest(soru):
+                self.assertIsNone(self._hizli(soru))
+
+    def test_hava_sorusu_virgul_ve_kesmesiz_varsayilan_sehir(self):
+        for soru, sehir in (("Bugün, Bartın'da hava nasıl?", "Bartın"), ("Bugün Bartında hava nasıl?", None),
+                            ("Hey Pıtırcık, bugün Bartın’da hava nasıl?", "Bartın"), ("Bugün hava nasıl?", None)):
+            with self.subTest(soru):
+                self.assertEqual(K._hava_on_sehir(soru), (True, sehir))
+        self.assertEqual(K._hava_on_sehir("Bugün Ankarada hava nasıl?"), (False, None))
+
+    def test_yuzunu_gormek_istiyorum_sayac_ekranini_kapatir(self):
+        sayac = [{"tur": "zamanlayici", "kalan_sn": 40}]
+        for soru in ("Tamam, şimdi yüzünü görmek istiyorum.", "Yüzünü göster", "Artık gözlerini göster!"):
+            with self.subTest(soru):
+                veri, _, eylemler, _ = K.llm_cagri(None, soru, 50, 50, None, sayaclar=sayac, sayac_ekrani_destekli=True)
+                self.assertEqual(eylemler, [{"tur": "sayac_ekrani", "mod": "gizle"}])
+                self.assertTrue(veri["cevap"])
+
+    def _model(self, soru):
+        """Model aracı 'taş' ile çağırır; ikinci turda cevap verir. (eylemler, modele dönen araç sonucu)"""
+        gelen = []
+
+        def create(**kw):
+            gelen.append(kw["messages"])
+            if len(gelen) == 1:
+                mesaj = SimpleNamespace(content=None, tool_calls=[SimpleNamespace(id="a1", type="function", function=SimpleNamespace(
+                    name="tas_kagit_makas", arguments='{"oyuncu": "tas"}'))])
+            else:
+                mesaj = SimpleNamespace(content=json.dumps({"duygu": "notr", "jest": "yok", "cevap": "Hangisini seçtin?",
+                                                            "ekran": "", "devam_dinle": True}), tool_calls=None)
+            return SimpleNamespace(choices=[SimpleNamespace(message=mesaj)], usage=None)
+        istemci = SimpleNamespace(chat=SimpleNamespace(completions=SimpleNamespace(create=create)))
+        with patch.object(K, "log"):
+            _, _, eylemler, _ = K.llm_cagri(istemci, soru, 50, 50, None)
+        return eylemler, json.loads(gelen[1][-1]["content"])
+
+    def test_model_kullanici_yerine_tas_secemez(self):
+        # 20 Aralık 19:26: "oyun oynayabilir miyiz?" -> robot taşı kendisi seçip oynadı.
+        for soru in ("Mesela oyun oynayabilir miyiz seninle?", "Taş kağıt makas oynayalım mı?", "Bir daha oynayalım."):
+            with self.subTest(soru):
+                eylemler, sonuc = self._model(soru)
+                self.assertEqual(eylemler, [])
+                self.assertIn("hata", sonuc)
+        for soru in ("Taş.", "Ben taşı seçiyorum bu sefer.", "Bu sefer taş diyorum, hadi bakalım."):
+            with self.subTest(soru):
+                eylemler, sonuc = self._model(soru)
+                self.assertEqual([e["tur"] for e in eylemler], ["tkm"])
+                self.assertEqual(sonuc["oyuncu"], "tas")
 
 
 if __name__ == "__main__":
