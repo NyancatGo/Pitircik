@@ -19,6 +19,7 @@ const isaretler = {
   yenile: { ios: 'arrow.clockwise', android: 'refresh', web: 'refresh' },
   ok: { ios: 'arrow.right', android: 'arrow_forward', web: 'arrow_forward' },
   gonder: { ios: 'arrow.up', android: 'arrow_upward', web: 'arrow_upward' },
+  mikrofon: { ios: 'mic.fill', android: 'mic', web: 'mic' },
   zar: { ios: 'die.face.5', android: 'casino', web: 'casino' },
   para: { ios: 'circle.lefthalf.filled', android: 'toll', web: 'toll' },
   nefes: { ios: 'wind', android: 'air', web: 'air' },

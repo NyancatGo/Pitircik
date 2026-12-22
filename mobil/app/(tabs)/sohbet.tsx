@@ -10,7 +10,9 @@ import { ApiHatasi, hataYazisi } from '@/src/api/istemci';
 import { BalonGirisi, UcNokta, useBasma, YumusakYazi } from '@/src/components/Hareketli';
 import { KlavyeKacin } from '@/src/components/KlavyeKacin';
 import { Isaret, PitiSimge, Tus } from '@/src/components/Ortak';
+import { KayitSeridi, MikrofonTusu } from '@/src/components/Mikrofon';
 import { PitiYuz } from '@/src/components/PitiYuz';
+import { useSesliSoru } from '@/src/bilesen/useSesliSoru';
 import { useTema } from '@/src/tema/useTema';
 import type { Tema } from '@/src/tema/renkler';
 import { duyguYazisi, type RobotDurumu, type SohbetTuru } from '@/src/types/robot';
@@ -51,10 +53,17 @@ function simdiSaat(): string {
   return String(t.getHours()).padStart(2, '0') + ':' + String(t.getMinutes()).padStart(2, '0');
 }
 
-function CanliBalon({ bekleyen, yazi, durum, tema }: { bekleyen: BekleyenSoru | null; yazi: string | null; durum?: RobotDurumu; tema: Tema }) {
-  if (!bekleyen && !yazi) return null;
+function CanliBalon({ bekleyen, yazi, durum, ceviriliyor, tema }: {
+  bekleyen: BekleyenSoru | null; yazi: string | null; durum?: RobotDurumu; ceviriliyor: boolean; tema: Tema;
+}) {
+  if (!bekleyen && !yazi && !ceviriliyor) return null;
   return (
     <View style={styles.tur}>
+      {ceviriliyor ? (
+        <BalonGirisi oyna yan="sag" style={[styles.balon, styles.kullanici, { backgroundColor: tema.anaEylem }]}>
+          <UcNokta renk={tema.eylemMetin} />
+        </BalonGirisi>
+      ) : null}
       {bekleyen ? (
         <BalonGirisi key={bekleyen.basladi} oyna yan="sag" style={[styles.balon, styles.kullanici, { backgroundColor: tema.anaEylem }]}>
           <Text selectable style={[styles.mesaj, { color: tema.eylemMetin }]}>{bekleyen.metin}</Text>
@@ -105,12 +114,14 @@ const Mesaj = memo(function Mesaj({ tur, yeni, tema }: { tur: SohbetTuru; yeni: 
 }, (once, simdi) => once.tema === simdi.tema && ayniTur(once.tur, simdi.tur));
 
 export default function SohbetEkrani() {
-  const { durum, sohbet, sorGonder, sohbetYenile, ornekMod, baglanti } = useBaglanti();
+  const { durum, sohbet, sorGonder, sesiYaz, sohbetYenile, ornekMod, baglanti } = useBaglanti();
   const azalt = useReducedMotion();
   const [odakta, odakla] = useState(false);
   const [metin, setMetin] = useState('');
   const [gonderiliyor, setGonderiliyor] = useState(false);
-  const [hata, setHata] = useState<string | null>(null);
+  const [uyari, setUyari] = useState<{ yazi: string; iyi: boolean } | null>(null);
+  const hata = uyari?.yazi ?? null;
+  const setHata = useCallback((yazi: string | null, iyi = false) => setUyari(yazi ? { yazi, iyi } : null), []);
   const [yenilemeHatasi, setYenilemeHatasi] = useState<string | null>(null);
   const [bekleyen, setBekleyen] = useState<BekleyenSoru | null>(null);
   const [ilkCekimBitti, setIlkCekimBitti] = useState(false);
@@ -182,8 +193,12 @@ export default function SohbetEkrani() {
   const { stil: gonderStili, ...gonderBasma } = useBasma();
   const { soru, uzun, karakter, bayt } = soruOlc(metin);
   const gonderilemez = engelli || !soru || uzun;
-  async function gonder() {
-    if (gonderilemez || gonderKilit.current) return;
+  function gonder() {
+    if (!gonderilemez) void soruyuGonder(soru);
+  }
+
+  async function soruyuGonder(soru: string) {
+    if (gonderKilit.current) return;
     gonderKilit.current = true;
     setGonderiliyor(true);
     setHata(null);
@@ -208,9 +223,25 @@ export default function SohbetEkrani() {
     }
   }
 
+  // Söylenen soru, yazılan sorunun bütün denetimlerinden geçer. Gidemeyecekse kaybolmaz, kutuya yazılır.
+  function sesliSoruGeldi(duyulan: string) {
+    const olcu = soruOlc(duyulan);
+    if (!olcu.soru) {
+      setHata('Seni duyamadım. Telefona yaklaşıp yeniden dene.');
+    } else if (olcu.uzun || engelli || gonderKilit.current) {
+      setMetin(olcu.soru);
+      setHata(olcu.uzun ? 'Söylediğin uzun oldu. Kısaltıp gönder.' : 'Pıtırcık şu an cevap veremiyor. Söylediğin kutuda, birazdan gönder.');
+    } else {
+      void soruyuGonder(olcu.soru);
+    }
+  }
+  const sesli = useSesliSoru({ engelli: engelli || kopru?.openai === false, ornekMod, cevir: sesiYaz, metinGeldi: sesliSoruGeldi, uyar: setHata });
+  const sesSuruyor = sesli.evre !== 'bos';
+  const mikrofonVar = sesli.destekli && (sesSuruyor || !metin.trim());
+
   const altBaslik = ornekMod ? 'Örnek mod' : cevrimdisi ? (baglanti ? 'Robot çevrimdışı' : 'Henüz eşleşmedi')
     : mesgul ? 'Robot meşgul' : 'Yanıtı robot seslendirir';
-  const ipucu = gunlukDoldu ? 'Günlük soru sınırı doldu' : cevrimdisi ? 'Robot çevrimdışı' : mesgul ? 'Pıtırcık meşgul…' : 'Bir soru yaz…';
+  const ipucu = sesli.destekli && !engelli ? 'Yaz ya da basılı tut…' : gunlukDoldu ? 'Günlük soru sınırı doldu' : cevrimdisi ? 'Robot çevrimdışı' : mesgul ? 'Pıtırcık meşgul…' : 'Bir soru yaz…';
 
   return (
     <KlavyeKacin style={[styles.ekran, { backgroundColor: tema.zemin }]}>
@@ -229,7 +260,7 @@ export default function SohbetEkrani() {
           ) : null}
         </View>
 
-        {satirlar.length > 0 || canliVar ? (
+        {satirlar.length > 0 || canliVar || sesli.evre === 'ceviri' ? (
           <FlatList
             ref={liste}
             inverted
@@ -239,7 +270,7 @@ export default function SohbetEkrani() {
             renderItem={renderItem}
             keyboardShouldPersistTaps="handled"
             contentContainerStyle={styles.liste}
-            ListHeaderComponent={<CanliBalon bekleyen={gorunenSoru} yazi={canli} durum={robot?.durum} tema={tema} />}
+            ListHeaderComponent={<CanliBalon bekleyen={gorunenSoru} yazi={canli} durum={robot?.durum} ceviriliyor={sesli.evre === 'ceviri'} tema={tema} />}
           />
         ) : (
           <ScrollView style={styles.esnek} contentContainerStyle={[styles.liste, styles.bosListe]} keyboardShouldPersistTaps="handled">
@@ -272,7 +303,7 @@ export default function SohbetEkrani() {
 
         {hata || yenilemeHatasi ? (
           <View>
-            <Text accessibilityLiveRegion="polite" style={[styles.hata, { color: tema.hata }]}>{hata || yenilemeHatasi}</Text>
+            <Text accessibilityLiveRegion="polite" style={[styles.hata, { color: uyari?.iyi ? tema.basari : tema.hata }]}>{hata || yenilemeHatasi}</Text>
             {hata && !gonderilemez && !hata.includes('ulaşmış olabilir') ? (
               <Pressable accessibilityRole="button" onPress={gonder} style={styles.baglan}>
                 <Text style={[styles.ornekMetin, { color: tema.vurgu }]}>Yeniden dene</Text>
@@ -286,14 +317,18 @@ export default function SohbetEkrani() {
         {cevrimdisi && sohbet.turlar.length === 0 ? null : <View style={[styles.yazma, { backgroundColor: tema.yuzey, borderColor: uzun ? tema.hata : odakta ? tema.vurgu : tema.kenar }]}>
           <TextInput ref={girdi} onFocus={() => odakla(true)} onBlur={() => odakla(false)} value={metin} onChangeText={setMetin} onSubmitEditing={gonder} returnKeyType="send"
             placeholder={ipucu} placeholderTextColor={tema.ikincilMetin} style={[styles.girdi, { color: tema.metin }]}
-            editable={!engelli} accessibilityLabel="Pıtırcık’a soru" />
-          <Animated.View style={gonderStili}>
+            editable={!engelli && !sesSuruyor} accessibilityLabel="Pıtırcık’a soru" />
+          <KayitSeridi evre={sesli.evre} duzey={sesli.duzey} tema={tema} />
+          {mikrofonVar ? (
+            <MikrofonTusu evre={sesli.evre} duzey={sesli.duzey} tema={tema} onBas={sesli.bas} onBirak={sesli.birak}
+              kapali={sesSuruyor ? sesli.evre === 'ceviri' : engelli || kopru?.openai === false} />
+          ) : <Animated.View style={gonderStili}>
             <Pressable {...gonderBasma} accessibilityRole="button" accessibilityLabel="Soruyu gönder" accessibilityState={{ disabled: gonderilemez }}
               disabled={gonderilemez} onPress={gonder}
               style={({ pressed }) => [styles.gonder, { backgroundColor: tema.anaEylem, opacity: gonderilemez ? 0.45 : pressed ? 0.7 : 1 }]}>
               <Animated.View style={okStili}><Isaret ad="gonder" renk={tema.eylemMetin} boyut={21} /></Animated.View>
             </Pressable>
-          </Animated.View>
+          </Animated.View>}
         </View>}
       </View>
     </KlavyeKacin>

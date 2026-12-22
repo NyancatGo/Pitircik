@@ -6,8 +6,10 @@ Robot bu modüle izinli ağdan nabız atar. Robot anahtarı ayarlandığında na
 Uygulama X-Uygulama-Anahtari başlığıyla konuşur; anahtar kayitlar/uygulama_anahtari.txt'de
 durur ve yalnızca 127.0.0.1'den açılan /uygulama/eslestir sayfasında QR ile gösterilir.
 
-Bu modül OpenAI'ye HİÇ gitmez; /uygulama/sor yalnızca robotun mevcut /sor -> /ask_text
-yolunu tetikleyen bir seri komut kuyruğa ekler. Komut ve eylem kuyrukları kilitlidir.
+OpenAI'ye giden TEK uç /uygulama/duy'dur: telefonda basılı tutarak söylenen sesi yazıya çevirir ve yalnız
+metni döndürür (köprünün kendi stt_cagri işleviyle; günlük kotadan bir istek düşer). Öteki uçlar OpenAI'ye
+gitmez; /uygulama/sor yalnızca robotun mevcut /sor -> /ask_text yolunu tetikleyen bir seri komut kuyruğa ekler.
+Komut ve eylem kuyrukları kilitlidir.
 """
 import hmac
 import io
@@ -52,6 +54,7 @@ ROBOT_ISTEK_TAVAN_SN = 30.0      # firmware'in HTTP bekleme süresini az bir pay
 UYGULAMA_AKTIF_SN = 8.0         # telefon bu sürede köprüye geldiyse robot sık nabız atar (yoksa seyrek)
 SORU_MAX = 200
 SOYLE_MAX = 200                 # seri satır 255 bayt tavanına sığmalı
+SES_EN_AZ_BAYT = 16000          # 0,5 sn: robottaki bas-konuş butonuyla aynı alt sınır
 GECMIS_SAAT = 24                # ruh hâli grafiği: son 24 saat, dakikada bir örnek
 
 _DURUMLAR = ("IDLE", "LISTENING", "THINKING", "TALKING", "HAPPY", "SAD", "SURPRISED", "DIZZY", "SLEEPY")
@@ -649,6 +652,37 @@ def uygulama_sor():
     # Seri satır, sonlandırıcı hariç 255 bayt; Türkçe harf ortasında kesme.
     satir = "/sor " + metin
     return _kuyruga_al("komut", satir)
+
+
+@bp.route("/uygulama/duy", methods=["POST"])
+def uygulama_duy():
+    """Telefonun mikrofonu: 16 kHz, 16 bit, tek kanal ham ses -> {"metin": ...}. Konuşma yoksa metin boştur.
+
+    Robota bir şey göndermez. Telefon metni kendi denetiminden geçirip /uygulama/sor ile sorar."""
+    if not request.content_length:
+        return _hata("Ses gelmedi.")
+    if request.content_length > ayarlar.MAX_ASK_BYTES:
+        return _hata("Kayıt en fazla 6 saniye olabilir.", 413)
+    pcm = request.get_data(cache=False)
+    pcm = pcm[: len(pcm) // 2 * 2]
+    if len(pcm) < SES_EN_AZ_BAYT:
+        return _hata("Kayıt çok kısa.")
+    hata = _mesgul_kontrol()        # robot soruyu zaten alamayacaksa kota harcama
+    if hata:
+        return hata
+    kota = _kopru._on_kontrol()
+    if kota:
+        # 503 telefonda "robot çevrimdışı" demektir; burada eksik olan robot değil, köprünün OpenAI'si ya da kotası.
+        return _hata("Günlük soru sınırı doldu.", 429) if kota[1] == 429 \
+            else _hata("Köprü şu an sesi yazıya çeviremiyor.", 502)
+    t0 = time.monotonic()
+    try:
+        duyulan, _ = _kopru.stt_cagri(_kopru._client, pcm)
+    except Exception as ex:  # noqa: BLE001
+        _kopru.log(f"  [HATA] /uygulama/duy: {type(ex).__name__}: {_kopru.guvenli_metin(ex)}")
+        return _hata("Ses yazıya çevrilemedi. Tekrar dene.", 502)
+    _kopru.log(f"  [TELEFON] {len(pcm) / 32000:.1f} sn ses yaziya cevrildi ({time.monotonic() - t0:.1f} sn)")
+    return jsonify({"metin": "" if _kopru._bos_duyulan(duyulan) else metin_temizle(duyulan)})
 
 
 @bp.route("/uygulama/soyle", methods=["POST"])

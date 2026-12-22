@@ -143,6 +143,14 @@ Bilgiler kartta saklanır (kaynak kodda yok). Wi-Fi bağlanamazsa Pıtırcık ç
 - **Yüz geçişleri ve sıcaklık tepkisi:** uykuya dalarken gözler ~1 sn'de yavaşça kapanır; uyanınca kırpar; boşta ara sıra çift kırpar. Sıcaklık 18 °C altındaysa titrer, 32 °C üstündeyse eriyen göz animasyonu gösterir (`/canli kapa` ile kapanır; `/sicaklik 15` ve `/sicaklik 33` ile denenebilir). Sensör odadan yüksek okur; provada bir kez `/sicaklik ofset` ile kalibre et.
 - Eğme yönü ters çıkarsa: `firmware\pitircik_ana\hareket.h` başındaki `HAREKET_X_ISARET` / `HAREKET_Y_ISARET` / `HAREKET_EKSEN_TAKAS` sabitleri. Robot açılırken dik durmalı (yukarı yönünü öğrenir).
 
+### Telefondan konuşarak sorma (uygulama 1.5.0)
+
+Sohbet ekranında yazı kutusu boşken sağdaki düğme mikrofondur: **basılı tut, konuş, bırak.** Söylediğin soru balonu olarak
+çıkar ve kendiliğinden gider, cevabı robot söyler. En fazla 6 sn, en az 0,5 sn. İlk basışta Android mikrofon izni sorar,
+kayıt bir sonraki basışta başlar. Robot meşgul, çevrimdışı ya da günlük sınır doluysa düğme kapalıdır. Telefondan sesli
+soru günlük sınırdan **iki** düşer (biri yazıya çevirme, biri cevap). Köprü de bu sürümden olmalı; eski köprüde uygulama
+"Köprüyü güncelle" der. Yedek yol: Android klavyesinin kendi mikrofonuyla kutuya yazdırıp gönder.
+
 ### Telefonu her yerden bağlama (Tailscale)
 
 Telefon uygulaması robotla değil, laptoptaki köprüyle konuşur. Normalde telefonun laptopun etkin noktasına bağlı
@@ -158,7 +166,7 @@ Bir kez yapılacaklar:
    **Her yerden** QR'ını okut. Bu adres hem evde hem dışarıda çalışır; telefonda Tailscale açık kalsın.
 
 Güvenlik: Tailscale üzerinden yalnız telefon uygulamasının anahtarlı uçları (`/uygulama/...`) ve `/ping` açıktır.
-Soru, ses ve robot uçları (OpenAI kredisi harcayanlar) yalnız etkin nokta ağından çalışır. Tailscale erişimini
+Robotun soru ve ses uçları yalnız etkin nokta ağından çalışır. Telefonun mikrofonu da anahtarlı `/uygulama/duy` ucundan geçer. Tailscale erişimini
 kapatmak için köprüyü `PITIRCIK_UZAK_AGLAR=yok` ortam değişkeniyle başlat.
 
 Bağlanmıyorsa:
