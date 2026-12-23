@@ -1406,7 +1406,8 @@ static bool klipBilgi(uint8_t tur, const AdpcmSes **liste, int *adet, DuyguTipi 
 
 static bool klipDurumUygun(bool dolgu) {
   if (dolgu) return gState == ST_THINKING;
-  return gState != ST_LISTENING && gState != ST_THINKING && gState != ST_TALKING;
+  // Buton 1 basiliysa siradaki tepki klibi baslamaz; yoksa kayit klip bitene kadar beklerdi.
+  return !gPttHeld && gState != ST_LISTENING && gState != ST_THINKING && gState != ST_TALKING;
 }
 
 // 256 ornek coz, olcekle, stereo yaz. Cagiran amp kilidini tutar. Dudak = playMonoRam RMS.
@@ -3341,7 +3342,10 @@ static void netTask(void *pv) {
         case CMD_REC:        doRecord(cmd); break;
         case CMD_REC_OTO:    doRecordOto(cmd); break;
         case CMD_ASK_TEXT:   doAskText(cmd); break;
-        case CMD_SFX:        sfxPlay(cmd.arg); break;
+        case CMD_SFX:
+          // Tepki klibi calarken bip bekletilmez: ag gorevi klip boyunca durur, bip de gec calardi.
+          if (ampMusait()) sfxPlay(cmd.arg);
+          break;
         case CMD_ALARM_ZIL:
           if (cmd.reqId != gActiveReqId) break;
           gGeceMuaf = true;                  // alarm gece de tam ses
