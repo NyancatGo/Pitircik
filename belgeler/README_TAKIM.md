@@ -64,14 +64,24 @@ Robot yalnızca **2,4 GHz** Wi-Fi görür. **eduroam olmaz** (okul ağı, robotu
 
 1. Telefonda hotspot'u aç (2,4 GHz). Laptopu ona bağla, laptopta **Mobil etkin nokta**'yı kapat.
 2. `kopru\kopru_baslat.bat` açık olsun (`OPENAI_API_KEY: VAR`).
-3. Robot USB'deyken seri monitörü kapat ve `araclar\wifi_ayarla.bat` dosyasına çift tıkla. Wi-Fi adını (Enter = bulunan ad), sonra şifreyi sorar. **Robot bu ağa daha önce bağlandıysa şifreyi boş bırakıp Enter'a bas:** yalnız laptopun adresi güncellenir.
+3. Robot USB'deyken seri monitörü kapat ve `araclar\wifi_arayuzu.bat` dosyasına çift tıkla. **Wi-Fi penceresi** açılır, laptopun bağlı olduğu ağ seçili gelir. Şifreyi yaz, **Robotu bağla**'ya bas.
+   - Robot tek ağ saklar. Seçtiğin zaten kayıtlı ağıysa şifre gerekmez: yalnız laptopun adresi yenilenir.
+   - Robot köprüye ancak laptopla aynı ağdan ulaşır. Başka bir ağ seçersen pencere önce laptopu oraya bağlatır, laptop geçince kendisi güncellenir.
+   - 5 GHz ağlar, eduroam gibi kullanıcı adı isteyenler ve köprünün kabul etmediği geniş okul ağları nedeniyle birlikte işaretlenir.
+   - Olmazsa nedenini söyler: yanlış şifre, kapalı köprü, güvenlik duvarı, başka programda açık USB. **Ayrıntılar** bölümünde robotun yazdıkları vardır.
+   - Şifre yalnız robota gider, dosyaya ya da günlüğe yazılmaz. Ağın adresi `kayitlar\robot_agi.txt` dosyasına (köprü o ağı da kabul etsin diye), adı `kayitlar\robot_wifi.json` dosyasına yazılır.
+   - Port numarası sormaz, robotu USB kimliğinden bulur.
+   - Windows 11 konum izni sorarsa izin ver: çevredeki ağları listelemek için ister. İstemezsen ağın adını kendin yazabilirsin.
+   - Pencere kapanınca programı da kapanır. Sayfası (`127.0.0.1:5051`) yalnız bu bilgisayardan açılır.
+
+**Yedek: yazıyla bağlama.** Pencere açılmazsa `araclar\wifi_ayarla.bat` aynı işi yapar. Wi-Fi adını (Enter = bulunan ad), sonra şifreyi sorar. Robot bu ağa daha önce bağlandıysa şifreyi boş bırakıp Enter'a bas: yalnız laptopun adresi güncellenir.
    - Mobil Etkin Nokta açıksa onu, kapalıysa laptopun bağlı olduğu Wi-Fi'ı seçer. Etkin noktanın şifresini okumaz.
    - Yazdığın şifre yıldızla gizlenir, dosyaya yazılmaz, karta gidince bellekten silinir. Kart yalnızca `Sifre kaydedildi.` der.
    - Portu açmak kartı yeniden başlatır. Betik açılışın bitmesini bekler ve her komutun cevabına bakar.
    - Robotun ağını `kayitlar\robot_agi.txt` dosyasına yazar, köprü o ağı da kabul eder.
    - Yeşil **TAMAM**: robot köprüye ulaştı ve `openai=var`. Sarı: Wi-Fi var ama köprü yok ya da ağı kabul etmedi. Kırmızı: Wi-Fi bağlanamadı.
 
-Telefon yeniden başlarsa hotspot'un adresi değişebilir. O zaman 3. adımı iki kez Enter ile tekrarla ve uygulamada yeni QR'ı okut.
+Telefon yeniden başlarsa hotspot'un adresi değişebilir. O zaman pencerede **Robotu bağla**'ya bir kez bas (şifre gerekmez) ve uygulamada yeni QR'ı okut.
 
 **Laptopun interneti kabloyla ya da telefondan USB ile geliyorsa** Windows Mobil Etkin Nokta da iyi çalışır, çünkü Wi-Fi kartı yalnız robota kalır: **Ayarlar → Ağ ve İnternet → Mobil etkin nokta → Aç**, bant **2,4 GHz**, güç tasarrufu kapalı. Laptopun adresi hep `192.168.137.1` olur.
 
@@ -84,7 +94,7 @@ Telefon yeniden başlarsa hotspot'un adresi değişebilir. O zaman 3. adımı ik
 /baglan
 ```
 
-Telefon hotspot'unda elle bağlama: köprü robotun ağını `wifi_ayarla.bat`'tan öğrenir, elle bağlanan robota `403` verir.
+Telefon hotspot'unda elle bağlama: köprü robotun ağını Wi-Fi penceresinden ya da `wifi_ayarla.bat`'tan öğrenir, elle bağlanan robota `403` verir.
 
 Bilgiler kartta saklanır (kaynak kodda yok). Wi-Fi bağlanamazsa Pıtırcık çevrimdışı açılır ve 30 sn'de bir yeniden dener.
 
@@ -198,7 +208,7 @@ Cümle sırası `cumleler.txt`'te: 0–6 çevrimdışı (ekran metniyle aynı s�
 
 | Sorun | Çözüm |
 |---|---|
-| Köprü IP'si değişti (telefon yeniden başladı) | `araclar\wifi_ayarla.bat`, iki kez Enter. Telefonda yeni QR'ı okut. Mobil Etkin Nokta'da laptop hep `192.168.137.1`'dir |
+| Köprü IP'si değişti (telefon yeniden başladı) | `araclar\wifi_arayuzu.bat` → **Robotu bağla**, şifre gerekmez (yedeği `araclar\wifi_ayarla.bat`, iki kez Enter). Telefonda yeni QR'ı okut. Mobil Etkin Nokta'da laptop hep `192.168.137.1`'dir |
 | Pıtırcık köprüye ulaşamıyor | Mobil Etkin Nokta: telefonda laptopun ağına bağlan, tarayıcıda `http://192.168.137.1:5000/ping` aç. Telefon hotspot'u: `http://<laptop-ip>:5000/ping`. Açılmıyorsa Güvenlik Duvarı'nda Python'a **özel ağ** izni ver |
 | Hep çevrimdışı cümle söylüyor | `/durum`: WiFi=OK, Kopru=OK, openai=var olmalı. `OPENAI_API_KEY` yoksa köprü 503 verir (ortam değişkenini ekleyip köprüyü yeniden başlat) |
 | Gündüz ekran kısık, ses yarı, "Saat kaç?" yanlış | Robot saati köprüden öğrenir. Laptop kapanıp açılınca saati 8 saat geri kalabiliyor (22 ve 24 Aralık'ta oldu), robot gece moduna girer. Köprü açılışta saati internetten denetler, yanlışsa `UYARI: Bilgisayarin saati ...` yazıp doğru saati kullanır. İnternetsiz açıldıysa: Ayarlar → Saat ve dil → Tarih ve saat → **Şimdi eşitle**, sonra köprüyü yeniden aç |
@@ -207,11 +217,11 @@ Cümle sırası `cumleler.txt`'te: 0–6 çevrimdışı (ekran metniyle aynı s�
 | Cevap geç geliyor | Laptopta indirme var mı? Steam, Epic, Windows Update gibi bir indirme sürerken cevaplar 10–14 sn'ye çıktı (23 Aralık). Durdur, telefonun Wi-Fi'ını Windows'ta **tarifeli bağlantı** yap. Sonra köprü penceresindeki STT / LLM / TTS sürelerine bak. OpenAI yavaşsa yedek istek zaten devreye girer. Hepsi birden uzunsa laptopun interneti kötü olabilir: terminalde `ping -n 20 1.1.1.1` yaz; **paket kaybı** (gönderilip geri gelmeyen paket) %5'ten fazlaysa sorun internettedir. Bazı ağlar (yurt, okul) ping'i engeller; o zaman `curl -o NUL -w "%{time_total}" https://api.openai.com/v1/models` yaz: 1–2 sn'nin altı iyidir (7 Aralık akşamı telefonun mobil verisinde %26–60 kayıp vardı). Telefonu çekimi iyi yere koy ya da laptopa başka internet bağla |
 | Ses yok / cızırtı | Amfinin USB kablosu **USB-A → Type-C** mi, GND jumper'ı takılı mı, önce amfi sonra kart takılmış mı? `/ses 70` dene |
 | Beni yanlış duyuyor | Seri çıktıda `[Kayit]` satırına bak: `kazanc +12.0 dB` hep tavandaysa ses çok kısık → robota yaklaş ya da `/mik 13`. Köprü penceresindeki `[STT] girdi ... sn` satırı köprünün sesi nasıl temizlediğini gösterir. Özel adlar (Pıtırcık, Bartın, PWM…) için ipucu listesi `kopru\ayarlar.py` → `STT_IPUCU`; yeni bir ad sık yanlış duyuluyorsa listeye ekle |
-| COM portu değişti | `arduino-cli board list` ile yeni portu bul, `upload -p COMx` yaz |
+| COM portu değişti | `arduino-cli board list` ile yeni portu bul, `upload -p COMx` yaz. Wi-Fi penceresi portu kendisi bulur, `wifi_ayarla.bat` COM5'i dener |
 | "PSRAM yok" mesajı | Arduino IDE'de Araçlar → PSRAM = **OPI PSRAM** |
 | Ekran bozuk | `Wire.setClock(400000)` satırını `200000` yap |
 | Robot ortam sesinde kendi kendine dinliyor | Sohbet modu yalnız robot bir soru sorunca açılır. Gürültülü salonda istemezsen `/sohbet kapa` |
-| Köprü robota `403` veriyor | Köprü yalnız tanıdığı ağları kabul eder. `araclar\wifi_ayarla.bat` dosyasını çalıştır: robotun ağını köprüye bildirir (`kayitlar\robot_agi.txt`). Sabit liste: `kopru\ayarlar.py` → `IZINLI_AGLAR`; `PITIRCIK_IZINLI_AGLAR` ortam değişkeni hepsini ezer |
+| Köprü robota `403` veriyor | Köprü yalnız tanıdığı ağları kabul eder. `araclar\wifi_arayuzu.bat` ile robotu yeniden bağla: robotun ağını köprüye bildirir (`kayitlar\robot_agi.txt`). Sabit liste: `kopru\ayarlar.py` → `IZINLI_AGLAR`; `PITIRCIK_IZINLI_AGLAR` ortam değişkeni hepsini ezer |
 | Köprü `zaten bir kopru acik` deyip kapanıyor | Başka bir köprü penceresi açık kalmış. Güncellemeden sonra o pencere eski kodla çalışmaya devam eder: önce onu kapat, sonra `kopru_baslat.bat` dosyasını yeniden aç |
 | Köprü `OpenAI istemcisi baslatilamadi: ModuleNotFoundError` diyor | Köprü sistem Python'uyla açılmış. Her zaman `kopru_baslat.bat` ile aç (`.venv` Python'unu kullanır) |
 

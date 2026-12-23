@@ -275,8 +275,25 @@ arduino-cli lib install --no-deps "ArduinoJson@7.4.3" "eFLL@1.5.1" "Adafruit Bus
 ### 3. Robotu Wi-Fi'a bağla
 
 1. Telefonunun hotspot'unu aç (**2,4 GHz**) ve bilgisayarı ona bağla. Bilgisayarın kendi **Mobil etkin nokta**sı kapalı kalsın: ikisi birden açıkken tek Wi-Fi kartı iki ağ arasında atlar ve robot ara ara kopar. (İnternet kablodan geliyorsa tersine, Mobil etkin noktayı kullan.)
-2. Robot USB'deyken seri monitörü kapat ve [`araclar/wifi_ayarla.bat`](araclar/wifi_ayarla.bat) dosyasını çalıştır. Ağ adını ve köprü adresini kendisi bulur, şifreyi gizli sorar. Robot bu ağı zaten biliyorsa iki kez Enter yeter.
-3. Seri monitörü 115200 baud ile aç ve `/durum` yaz. `surum=2.5.1`, `WiFi=OK`, `Kopru=OK` ve `openai=var` görmelisin.
+2. Robot USB'deyken seri monitörü kapat ve [`araclar/wifi_arayuzu.bat`](araclar/wifi_arayuzu.bat) dosyasına çift tıkla. Wi-Fi penceresi açılır, bilgisayarın bağlı olduğu ağ seçili gelir.
+3. Şifreyi yaz, **Robotu bağla**'ya bas. Robot bu ağı zaten biliyorsa şifre gerekmez.
+4. Robot gülümseyip **Bağlandı!** yazınca hazır. Olmazsa pencere nedenini ve ne yapacağını söyler.
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="belgeler/gorseller/wifi-penceresi-koyu.webp">
+    <img src="belgeler/gorseller/wifi-penceresi-acik.webp" width="100%" alt="Wi-Fi penceresinin üç hâli: ağ seçip şifre yazma, robotun ağa bağlanması ve gülen robotla Bağlandı yazısı">
+  </picture>
+</p>
+
+<details>
+<summary><b>Pencere açılmazsa: yazıyla bağlama</b></summary>
+
+[`araclar/wifi_ayarla.bat`](araclar/wifi_ayarla.bat) aynı işi siyah pencerede yapar. Ağ adını ve köprü adresini kendisi bulur, şifreyi gizli sorar. Robot bu ağı zaten biliyorsa iki kez Enter yeter.
+
+Sonucu seri monitörde de görebilirsin: 115200 baud, `/durum`. `surum=2.5.1`, `WiFi=OK`, `Kopru=OK` ve `openai=var` yazmalı.
+
+</details>
 
 <details>
 <summary><b>Elle bağlama</b></summary>
@@ -291,7 +308,7 @@ Seri monitörde satır sonunu "Yeni satır" yap:
 /durum
 ```
 
-Bu adres Windows etkin noktası içindir. Telefonun hotspot'unda `wifi_ayarla.bat` kullan: köprü robotun ağını ondan öğrenir.
+Bu adres Windows etkin noktası içindir. Telefonun hotspot'unda Wi-Fi penceresini kullan: köprü robotun ağını ondan öğrenir.
 
 </details>
 
@@ -340,10 +357,10 @@ Tam liste [takım kılavuzunun 5. bölümünde](belgeler/README_TAKIM.md#5-seri-
 
 | Belirti | İlk bakılacak yer |
 |:---|:---|
-| Robot Wi-Fi'a bağlanmıyor | Hotspot'un bandı 2,4 GHz mi? |
+| Robot Wi-Fi'a bağlanmıyor | [Wi-Fi penceresini](araclar/wifi_arayuzu.bat) aç, nedenini söyler. En sık: hotspot'un bandı 2,4 GHz değil |
 | Robot ara ara kopuyor | Telefonun hotspot'u ile bilgisayarın Mobil etkin noktası aynı anda açık mı? Birini kapat |
 | Hep hazır cümle söylüyor | Köprü penceresi açık mı? `/durum` çıktısında `Kopru=OK` ve `openai=var` olmalı |
-| Köprü açık ama robot bağlanmıyor ya da `403` alıyor | [`araclar/wifi_ayarla.bat`](araclar/wifi_ayarla.bat), iki kez Enter |
+| Köprü açık ama robot bağlanmıyor ya da `403` alıyor | Telefon yeniden başlayınca adres değişir. [Wi-Fi penceresinde](araclar/wifi_arayuzu.bat) **Robotu bağla**'ya bas |
 | Gündüz ekranı kısık, sesi yarı, saati yanlış | Kendini gece sanıyor. Bilgisayarın saatini düzelt: Ayarlar → Saat ve dil → Tarih ve saat → **Şimdi eşitle**, sonra köprüyü yeniden aç |
 | Konuşuyor görünüyor ama ses yok | Amfinin ayrı USB kablosu takılı mı? Ses kısılmış olabilir, `/ses 85` dene |
 | Telefon köprüyü bulamıyor | Aynı ağda mısınız? Güvenlik Duvarı'nda TCP 5000 açık mı? |
@@ -354,7 +371,7 @@ Fazlası [takım kılavuzunun 8. bölümünde](belgeler/README_TAKIM.md#8-sık-s
 
 ## Testler ve güncel durum
 
-Güncel sürümler robot **2.5.1** ve uygulama **1.5.0**. 24 Aralık 2026'da 917 kontrolün hepsi geçti:
+Güncel sürümler robot **2.5.1** ve uygulama **1.5.0**. 24 Aralık 2026'da 954 kontrolün hepsi geçti:
 
 | Ne denendi? | Sonuç |
 |:---|:---|
@@ -365,6 +382,7 @@ Güncel sürümler robot **2.5.1** ve uygulama **1.5.0**. 24 Aralık 2026'da 917
 | Köprü protokolü, sanal robotla | 13 test |
 | Dayanıklılık aracı, sahte sunucuyla | 28 kontrol |
 | Alkış, butonsuz dinleme ve duruş algılama | 30 kontrol |
+| Wi-Fi penceresi, robotun gerçek yazılımı ve gerçek köprü koduyla | 37 test |
 
 Kart yazılımı ayrıca bilgisayarda bir ESP32-S3 taklitçisinde açılıp gerçek köprüye bağlandı. [Demo senaryosunun](belgeler/DEMO_SENARYOSU.md) 12 adımı, köprünün ve ağın kopması, elektriğin kesilmesi, telefon mikrofonu ve art arda 41 soru denendi. Çökme ve bellek sızıntısı görülmedi. OpenAI, ses ve mikrofon bu denemede yapaydı.
 
@@ -372,7 +390,7 @@ Telefondaki bulanık mantık motoru ile karttaki kod 42.099 noktada karşılaşt
 
 23 Aralık'ta 2.5.1 gerçek robota, 1.5.0 gerçek telefona yüklendi: 31 dakikada 22 cevap, hiç çevrimdışı cümle ve yeniden başlama yok. Ölçümler [doğrulama kılavuzunda](belgeler/ROBOT_DOGRULAMA.md#23-aralık-2026-gerçek-robot).
 
-> **Henüz eksik:** Demonun baştan sona tek seferde provası, Buton 2'nin tek ve çift basışı, gerçek el çırpmasının algılanma oranı ve 30 dakikalık dayanıklılık testi. Prova adımları [sunum gecesi planında](belgeler/SUNUM_GECESI.md).
+> **Henüz eksik:** Demonun baştan sona tek seferde provası, Buton 2'nin tek ve çift basışı, gerçek el çırpmasının algılanma oranı, 30 dakikalık dayanıklılık testi ve Wi-Fi penceresinin gerçek robotla denenmesi. Prova adımları [sunum gecesi planında](belgeler/SUNUM_GECESI.md).
 
 <details>
 <summary><b>Testleri kendin çalıştır</b></summary>
@@ -384,6 +402,7 @@ Telefondaki bulanık mantık motoru ile karttaki kod 42.099 noktada karşılaşt
 .\.venv\Scripts\python.exe kopru\test_zeka.py
 .\.venv\Scripts\python.exe araclar\test_dayaniklilik.py
 .\.venv\Scripts\python.exe araclar\test_sanal_robot.py
+.\.venv\Scripts\python.exe araclar\test_wifi_arayuzu.py
 .\.venv\Scripts\python.exe araclar\test_sanal_kart.py
 Set-Location mobil
 npm ci
@@ -400,7 +419,7 @@ npm test
 ## Güvenlik ve gizlilik
 
 - OpenAI anahtarı yalnız bilgisayardaki ortam değişkeninde durur. Kodda, günlükte ve robotta yer almaz.
-- Wi-Fi şifresi yalnız kartta saklanır ve geri yazdırılmaz.
+- Wi-Fi şifresi yalnız kartta saklanır ve geri yazdırılmaz. Wi-Fi penceresi yalnız bu bilgisayara açıktır, şifreyi kaydetmez.
 - Köprü yalnız izinli yerel ağlardan istek kabul eder. Telefon ayrıca eşleştirme anahtarı ister.
 - Sorduğun soru cevap için OpenAI'ye gider. Köprü ses kaydını saklamaz, soru ve cevap metnini yalnız bilgisayardaki `kayitlar/` klasörüne yazar. Bu klasör depoya girmez.
 - Günde 300 istek ve soru başına 6 saniyelik kayıt sınırı bütçeyi korur.
@@ -412,7 +431,7 @@ npm test
 | [`firmware/`](firmware/pitircik_ana/) | Robotun yazılımı: ana dosya ile yüz, hareket, ses ve alkış kodları |
 | [`kopru/`](kopru/) | Python köprüsü: sunucu, asistan araçları, alarmlar, telefon API'si ve testleri |
 | [`mobil/`](mobil/) | Expo ve React Native uygulaması, telefondaki bulanık mantık motoru |
-| [`araclar/`](araclar/) | Wi-Fi kurulumu, robot eşleştirme, ses üretimi, dayanıklılık testi |
+| [`araclar/`](araclar/) | Wi-Fi penceresi, robot eşleştirme, ses üretimi, sanal kart, dayanıklılık testi |
 | [`ciktilar/`](ciktilar/) | Hazır APK'lar ve özetleri |
 | [`belgeler/`](belgeler/) | Kılavuzlar, raporlar ve görseller |
 

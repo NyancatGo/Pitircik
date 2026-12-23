@@ -83,7 +83,8 @@ Bu belge, Bartın Üniversitesi **BTS421** dersi için geliştirilen **Pıtırc�
 | `firmware\yedek\phrases_edge_2026-12-07.h` | Eski Edge-TTS cümlelerinin yedeği (derlemeye girmez) |
 | `araclar\cumleler.txt` | 9 cümle listesi (0–6 `OFFLINE_EKRAN` sırası, 7 açılış, 8 "duyamadım") |
 | `araclar\pitircik_cumleler.py` | `--openai` / `--edge` / `--mp3-dir` ile `phrases.h` üretici |
-| `araclar\wifi_ayarla.bat` & `wifi_bagla.ps1` | Önce Mobil Etkin Nokta, yoksa laptopun Wi-Fi'si. Şifre `Read-Host -AsSecureString` ile maskeli |
+| `araclar\wifi_arayuzu.bat` & `.py` & `.html`, `wifi_windows.py` | Wi-Fi penceresi (24 Aralık). Windows çağrıları `wifi_windows.py`'de (ctypes, ek paket yok), kararlar `wifi_arayuzu.py`'de, ekrandaki metinler `.html`'de. Testi: `test_wifi_arayuzu.py` |
+| `araclar\wifi_ayarla.bat` & `wifi_bagla.ps1` | Pencerenin yazılı yedeği. Önce Mobil Etkin Nokta, yoksa laptopun Wi-Fi'si. Şifre `Read-Host -AsSecureString` ile maskeli |
 | `araclar\sesleri_dinle.bat` | `nova` / `shimmer` / `sage` örneklerini sırayla çalan betik |
 | `araclar\seri_test.ps1` | `COM5` otomatik seri test betiği |
 | `belgeler\README_TAKIM.md` | Takım kılavuzu (7 Aralık: Mobil Etkin Nokta, `/tx` `/proto` `/ses 85`, amfi kablosu, parçalı ses) |

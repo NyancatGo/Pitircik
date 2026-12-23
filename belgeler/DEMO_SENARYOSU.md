@@ -25,7 +25,7 @@ Her adımın yanında konuşmacı için tek cümlelik açıklama var.
 
 ## Demo günü kontrol listesi
 
-- [ ] Telefonun hotspot'u açık (bant **2,4 GHz**), laptop ve robot ona bağlı, laptopun Mobil Etkin Noktası **kapalı**. Telefon yeniden başladıysa `araclar\wifi_ayarla.bat`, iki kez Enter
+- [ ] Telefonun hotspot'u açık (bant **2,4 GHz**), laptop ve robot ona bağlı, laptopun Mobil Etkin Noktası **kapalı**. Telefon yeniden başladıysa `araclar\wifi_arayuzu.bat` → **Robotu bağla** (yedeği `araclar\wifi_ayarla.bat`, iki kez Enter)
 - [ ] Laptopun saati telefonunkiyle aynı (kapanıp açılınca 8 saat geri kalabiliyor; robot kendini gece sanıp sesini kısar). Değilse Ayarlar → Saat ve dil → Tarih ve saat → **Şimdi eşitle**
 - [ ] Laptopun interneti sağlam (`curl -o NUL -w "%{time_total}" https://api.openai.com/v1/models` 1–2 sn altı)
 - [ ] `kopru_baslat.bat` açık, `OPENAI_API_KEY: VAR`

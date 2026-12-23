@@ -47,6 +47,24 @@ Bakılmadı: Buton 2'nin tek ve çift basışı, gerçek el çırpmasının alg�
 
 **24 Aralık, robotsuz son kontrol.** Laptop kapanıp açılınca saati 8 saat geride kalmıştı: robot gündüz gece moduna girip sesini yarıya indirecekti. Köprü artık saati açılışta internetten denetliyor (8 saat geri laptopta sapma 1 sn). Laptop pildeyken 3 dakikada uyuyordu, köprü açıkken uyumuyor. `wifi_ayarla.bat` laptop Wi-Fi'da değilken robota Tailscale adresini yazıyordu, artık uyarıp duruyor.
 
+## 24 Aralık 2026 Wi-Fi penceresi
+
+`araclar\wifi_arayuzu.bat` robotun gerçek yazılımına (sanal kart) ve gerçek köprü koduna karşı denendi. **Gerçek laptopta ve gerçek robotta henüz denenmedi.** Süreler taklit Wi-Fi ile ölçüldü, gerçek ağa girmek birkaç saniye daha sürebilir.
+
+| Ne denendi | Pencerenin söylediği | Süre |
+|---|---|---|
+| Doğru şifre / robotun bildiği ağ, şifresiz | Bağlandı | 3 sn / 1 sn |
+| Telefon yeniden başladı, köprünün adresi değişti | Tek tıkla bağlandı | 1 sn |
+| Port açılınca kart yeniden başladı / robot konuşuyordu | Bekledi, bağlandı | 11 sn |
+| Yanlış şifre | Ağa giremedi | 31 sn |
+| Köprü kapalı / köprüde OpenAI anahtarı yok | Köprü kapalı / OpenAI hazır değil | 5 sn / 7 sn |
+| Güvenlik duvarı / köprü ağı reddetti (`403`) | Köprüye ulaşamıyor / Köprü bu ağı kabul etmedi | 18 sn |
+| İş ortasında kablo çıktı | USB bağlantısı koptu | hemen |
+
+Windows tarafı Windows Python 3.11 ile, ama Windows yerine Wine üzerinde çalıştırıldı: çift tıklama, robotun portunu USB kimliğinden bulma, seri port, pencere kapanınca programın kapanması. Wi-Fi listesini veren Windows işlevleri, Microsoft'un başlık dosyalarıyla derlenmiş taklit bir kitaplıkla denendi.
+
+İlk gerçek denemede bakılacaklar: port açılınca kartın yeniden başlayıp başlamadığı (DTR ve RTS kapalı açılıyor, başlamaması beklenir), Windows 11'in konum izni sorusu, ağ listesinin dolması. Olmazsa yedeği `araclar\wifi_ayarla.bat`.
+
 ## 23 Aralık 2026 taklit kart doğrulaması
 
 2.5.1 yazılımı ESP32-S3 taklitçisinde (Espressif QEMU 9.2.2) açıldı ve gerçek köprüye bağlandı. Ekran, sensör, buton, mikrofon, hoparlör ve Wi-Fi çağrıları sanal karşılıklarına yönlendirildi, robotun geri kalan kodu aynı kaldı. OpenAI yapaydı.
