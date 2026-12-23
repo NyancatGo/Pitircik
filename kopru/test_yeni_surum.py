@@ -498,6 +498,19 @@ class RobotunAgi(unittest.TestCase):
             os.environ["PITIRCIK_IZINLI_AGLAR"] = "127.0.0.0/8"                     # elle verilen liste hepsini ezer
             self.assertEqual(kod("10.203.174.130"), 403)
 
+    def test_eslestirme_sayfasi_telefonun_agini_one_koyar(self):
+        with tempfile.TemporaryDirectory() as klasor, patch.object(ayarlar, "KAYIT_KLASORU", Path(klasor)), \
+                patch.object(U, "_tailscale_ip", return_value="100.97.44.27"):
+            c = K.app.test_client()
+            with patch.object(K, "yerel_ipler", return_value=(["10.203.174.228", "100.97.44.27"], "10.203.174.228")):
+                sayfa = c.get("/uygulama/eslestir").get_data(as_text=True)
+            self.assertIn("telefonun hotspot", sayfa)
+            self.assertLess(sayfa.index("10.203.174.228:5000"), sayfa.index("100.97.44.27:5000"))
+            with patch.object(K, "yerel_ipler", return_value=(["192.168.137.1", "10.203.174.228"], "10.203.174.228")):
+                sayfa = c.get("/uygulama/eslestir").get_data(as_text=True)
+            self.assertIn("192.168.137.1:5000", sayfa)
+            self.assertNotIn("10.203.174.228:5000", sayfa)
+
 
 class IstenmeyenAraclar(unittest.TestCase):
     """23 Aralık, gerçek robot: "Bugün ne yapsam bilemedim" deyince model kendiliğinden (iki kez) Pomodoro başlattı.
@@ -531,6 +544,10 @@ class IstenmeyenAraclar(unittest.TestCase):
                 (self.POMODORO, "Biraz yorgunum.", None),
                 (self.POMODORO, "Yarın sınavım var, çok stresliyim.", None),
                 (self.POMODORO, "Hayır, şimdi değil.", self.ONERI),
+                (self.POMODORO, "Olur ama sonra.", self.ONERI),
+                (self.POMODORO, "Pomodoro istemiyorum.", None),
+                (self.MELODI, "Şarkı çalma artık.", self.SARKI),
+                (self.MELODI, "Pıtırcık, bize bir ses ver.", None),
                 (self.POMODORO, "Peki az önce ne sordum?", self.ONERI),
                 (self.MELODI, "Kendini tanıt bize.", self.SARKI),
                 (self.MELODI, "Kendini tanıtır mısın?", None)):
@@ -546,6 +563,10 @@ class IstenmeyenAraclar(unittest.TestCase):
                 (self.POMODORO, "Olur, başlayalım.", self.ONERI),
                 (self.MELODI, "Bize neşeli bir şarkı çalabilir misin acaba?", None),
                 (self.MELODI, "Bugün benim doğum günüm!", None),
+                (self.MELODI, "Yemekten sonra bana bir şarkı çal.", None),       # "sonra" ve "yok" tek başına ret değildir
+                (self.MELODI, "Başka şarkın yok mu, çalsana bir tane.", None),
+                (self.MELODI, "Oğlum bu melodi dışında başka bir melodi çal lan.", self.SARKI),
+                (self.POMODORO, "Bundan sonra Pomodoro ile çalışalım, başlat.", None),
                 (self.MELODI, "Yine söyler misin?", self.SARKI)):
             with self.subTest(soru):
                 eylemler, sonuclar = self._cagir(arac, soru, gecmis)

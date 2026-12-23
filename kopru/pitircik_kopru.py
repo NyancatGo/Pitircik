@@ -1471,7 +1471,8 @@ def _alarm_istegi(soru, gecmis=None) -> str:
 
 # --- Pomodoro ve melodi: model bunları kullanıcı istemeden de çağırabiliyor ("Bugün ne yapsam bilemedim" -> Pomodoro,
 # "Kendini tanıt bize" -> doğum günü melodisi). İstek kullanıcının sözünde ya da robotun önerisine verdiği cevapta olmalı.
-_RET_SOZU = re.compile(r"\b(?:hayir|yok|istem[ei]|gerekm|bos ?ver|vaz ?gec|olmaz|kalsin|simdi degil|sonra)")
+_ISTEMEZ_SOZU = re.compile(r"\b(?:istem(?:iyor|em|ed)|gerek (?:yok|degil)|bos ?ver|vaz ?gec|(?:cal|soyle|baslat|kur|ac)ma\b)")
+_RET_CEVABI = re.compile(r"\b(?:hayir|yok|olmaz|kalsin|simdi degil|sonra)\b")     # yalnız robotun önerisine cevapta rettir
 _CALISMA_SOZU = re.compile(r"\b(?:calis|odak|ders|etut|sayac)")
 _BASLAT_SOZU = re.compile(r"\b(?:basla|kur|ac|say|tut)|\bdakika")
 _SARKI_SOZU = re.compile(r"\b(?:sarki|melodi|muzi[kg]|dans|ninni|turku|ezgi|cal(?:ar|sana|abilir|sin)?\b|dogum gun|iyi ki dogdu)")
@@ -1486,14 +1487,14 @@ _ISTENMEDI = {
 def _istendi_mi(ad, soru, gecmis=None) -> bool:
     """Kullanıcı bu Pomodoro'yu ya da melodiyi kendisi mi istedi?"""
     metin = _komut_metni(soru)
-    if _RET_SOZU.search(metin):
+    if _ISTEMEZ_SOZU.search(metin):
         return False
     if ad == "pomodoro_baslat":
         if "pomodoro" in metin or (_CALISMA_SOZU.search(metin) and _BASLAT_SOZU.search(metin)):
             return True
     elif _SARKI_SOZU.search(metin):
         return True
-    if not gecmis or not _DEVAM_SOZU.search(metin):
+    if not gecmis or _RET_CEVABI.search(metin) or not _DEVAM_SOZU.search(metin):
         return False
     onceki = f"{_komut_metni(gecmis[-1][0])} {_komut_metni(str(gecmis[-1][1] or ''))}"
     return "pomodoro" in onceki if ad == "pomodoro_baslat" else bool(_SARKI_SOZU.search(onceki))

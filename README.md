@@ -274,8 +274,8 @@ arduino-cli lib install --no-deps "ArduinoJson@7.4.3" "eFLL@1.5.1" "Adafruit Bus
 
 ### 3. Robotu Wi-Fi'a bağla
 
-1. Bilgisayarda **Mobil etkin nokta**yı aç. Bandı **2,4 GHz** seç, güç tasarrufunu kapat.
-2. Robot USB'deyken seri monitörü kapat ve [`araclar/wifi_ayarla.bat`](araclar/wifi_ayarla.bat) dosyasını çalıştır. Ağ adını ve köprü adresini kendisi bulur, şifreyi gizli sorar.
+1. Telefonunun hotspot'unu aç (**2,4 GHz**) ve bilgisayarı ona bağla. Bilgisayarın kendi **Mobil etkin nokta**sı kapalı kalsın: ikisi birden açıkken tek Wi-Fi kartı iki ağ arasında atlar ve robot ara ara kopar. (İnternet kablodan geliyorsa tersine, Mobil etkin noktayı kullan.)
+2. Robot USB'deyken seri monitörü kapat ve [`araclar/wifi_ayarla.bat`](araclar/wifi_ayarla.bat) dosyasını çalıştır. Ağ adını ve köprü adresini kendisi bulur, şifreyi gizli sorar. Robot bu ağı zaten biliyorsa iki kez Enter yeter.
 3. Seri monitörü 115200 baud ile aç ve `/durum` yaz. `surum=2.5.1`, `WiFi=OK`, `Kopru=OK` ve `openai=var` görmelisin.
 
 <details>
@@ -291,7 +291,7 @@ Seri monitörde satır sonunu "Yeni satır" yap:
 /durum
 ```
 
-Windows etkin noktasında bilgisayarın adresi her zaman `192.168.137.1` olur. Telefonun etkin noktasını kullanıyorsan `/kopru` satırına bilgisayarın o ağdaki adresini yaz.
+Bu adres Windows etkin noktası içindir. Telefonun hotspot'unda `wifi_ayarla.bat` kullan: köprü robotun ağını ondan öğrenir.
 
 </details>
 
@@ -340,10 +340,10 @@ Tam liste [takım kılavuzunun 5. bölümünde](belgeler/README_TAKIM.md#5-seri-
 
 | Belirti | İlk bakılacak yer |
 |:---|:---|
-| Robot Wi-Fi'a bağlanmıyor | Etkin noktanın bandı 2,4 GHz mi, güç tasarrufu kapalı mı? |
+| Robot Wi-Fi'a bağlanmıyor | Hotspot'un bandı 2,4 GHz mi? |
+| Robot ara ara kopuyor | Telefonun hotspot'u ile bilgisayarın Mobil etkin noktası aynı anda açık mı? Birini kapat |
 | Hep hazır cümle söylüyor | Köprü penceresi açık mı? `/durum` çıktısında `Kopru=OK` ve `openai=var` olmalı |
-| Köprü açık ama robot bağlanmıyor | `/kopru 192.168.137.1`, ardından `/baglan` |
-| Köprü `403` veriyor | Robotun ağı izinli listede değil: [`kopru/ayarlar.py`](kopru/ayarlar.py) içindeki `IZINLI_AGLAR` |
+| Köprü açık ama robot bağlanmıyor ya da `403` alıyor | [`araclar/wifi_ayarla.bat`](araclar/wifi_ayarla.bat), iki kez Enter |
 | Konuşuyor görünüyor ama ses yok | Amfinin ayrı USB kablosu takılı mı? Ses kısılmış olabilir, `/ses 85` dene |
 | Telefon köprüyü bulamıyor | Aynı ağda mısınız? Güvenlik Duvarı'nda TCP 5000 açık mı? |
 | Telefondaki düğmeler kapalı | Robotun dinlemeyi, düşünmeyi ya da konuşmayı bitirmesini bekle |

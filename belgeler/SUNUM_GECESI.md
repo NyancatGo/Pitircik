@@ -7,8 +7,9 @@ Bilgisayardaki ajana "`belgeler/SUNUM_GECESI.md` dosyasını uygula" demen yeter
 ## 1. Hazırlık
 
 - Önce amfinin, sonra kartın USB kablosunu tak. Seri monitörü ve açık köprü penceresini kapat.
-- Mobil etkin nokta açık, bandı 2,4 GHz, güç tasarrufu kapalı.
-- Bilgisayara interneti mümkünse kabloyla ya da telefondan USB ile ver. Etkin nokta ile internet aynı Wi-Fi kartını paylaşınca robotun bağlantısı takılabiliyor.
+- Telefonun hotspot'u açık (2,4 GHz). Bilgisayar ve robot ona bağlı, bilgisayarın Mobil etkin noktası **kapalı**. İkisi birden açıkken tek Wi-Fi kartı iki ağ arasında atlıyor, robot ara ara köprüye ulaşamıyor (23 Aralık'ta ölçüldü).
+- Robot başka bir ağdaysa `araclar\wifi_ayarla.bat`. Telefon yeniden başladıysa aynı dosyada iki kez Enter yeter, sonra uygulamada yeni QR'ı okut.
+- Bilgisayarda indirme olmasın (Steam, Epic, Windows Update). İndirme sürerken cevaplar 10–14 saniyeye çıkıyor.
 
 ```powershell
 git status
@@ -94,7 +95,7 @@ Hepsi tamamsa provanın 2 dakikalık videosunu telefona çek, sınıfta bir aksi
 
 ## 6. Sunumdan önce
 
-1. Bilgisayar şarjda, uyku kapalı. Etkin nokta, internet ve köprü açık. OpenAI hesabında kredi olduğuna bak: telefondaki "Hazır" yalnız anahtarın bulunduğunu gösterir.
+1. Bilgisayar ve telefon şarjda, bilgisayarın uykusu kapalı. Telefonun hotspot'u ve köprü açık, Mobil etkin nokta kapalı, indirme yok. OpenAI hesabında kredi olduğuna bak: telefondaki "Hazır" yalnız anahtarın bulunduğunu gösterir.
 2. Önce amfi, sonra kart. Robot masada dik dursun, açılışta yukarı yönünü öğrenir. Bir kez dokun: günün sözü sahneye kalmasın.
 3. Telefonda **Sunum** ekranında Köprü, Robot ve OpenAI yeşil. **Profili uygula** sesi 85 yapar, hafızayı temizler.
 4. Bir deneme sorusu sor, sesin sınıfa yettiğini duy.

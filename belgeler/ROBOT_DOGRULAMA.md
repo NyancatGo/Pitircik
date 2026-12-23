@@ -23,6 +23,28 @@ Köprü ortak bir profil tutar. Kaydetme ve silme işlemlerinde sürüm denetimi
 - Konuşma, dinleme, sayaç, hatırlatma ve alarm sırasında jestin araya girmediğini kontrol et. Aynı işlemleri bağlantıyı kesip geri getirdikten sonra tekrarla.
 - Profil açıksa “Aramız nasıl?” ve “Bana güveniyor musun?” sorularını dene. Ardından takım kılavuzundaki T8 sesli soru ve T15 dayanıklılık denemelerini yap. Yerel sahte sunucu testleri bu iki ölçümü kapsamaz.
 
+## 23 Aralık 2026 gerçek robot
+
+Robot 2.5.1 karta yüklendi, uygulama 1.5.0 gerçek telefonda (Xiaomi 15T Pro) denendi. Köprü ve OpenAI gerçekti.
+
+| Ne | Sonuç |
+|---|---|
+| Açılış testi | OLED, MPU, PSRAM, Wi-Fi, köprü, mikrofon, amfi `ok`. Yığın en az UI 4440, Ağ 11756, Hmm 2352; boş bellek en az 178 KB |
+| Konuşmayı alkış sanma | Sunum cümleleri laptop hoparlöründen 2 dakika çalındı: 2.4.1 ile 7, 2.5.1 ile iki ölçümde 1'er yanlış algılama |
+| Köprünün kapanıp açılması | Robot ~10 saniyede bağlandı, `openai=var`. 2.4.1'de `openai=yok` kalıyordu |
+| Ağ | Laptop interneti telefondan Wi-Fi ile alırken Mobil Etkin Nokta da açıksa kart iki kanal arasında atlıyor: robot her 186 ms'nin 85'inde duyulmuyor, internet kaybı %26, bir soru kayboldu. Robot da telefonun hotspot'una alınınca kayıp %0, internet gecikmesi 245 ms yerine 72 ms |
+| Gerçek kullanım | 31 dakikada 22 cevap, hiç çevrimdışı cümle ve yeniden başlama yok, 2 nabız kaçtı |
+| İlk ses | Buton 1 bırakıldıktan sonra ortanca 5,3 sn (3,9–6,8). Laptopta büyük bir indirme sürerken köprüde 10–14 sn |
+| Ses tanıma | Robotun ve telefonun mikrofonundan söylenen cümleler doğru yazıya döküldü |
+| Hareket ve dokunma | Sallama, ters çevirme, yan yatırıp uyutma, uyandırma, gıdıklama çalıştı |
+| Telefon | Eşleşme, sohbet mikrofonu, oyunlar, melodi, nefes egzersizi, alarm (tam vaktinde çaldı) |
+| Elektrik | USB çıkarılıp takılınca 5 saniyede köprüye kendisi bağlandı |
+| Hoparlör | Ses 85'te temiz |
+
+Bulunan ve düzeltilen: model kullanıcı istemeden Pomodoro ya da melodi başlatabiliyordu; köprü telefon hotspot'undaki robota `403` veriyordu; `wifi_ayarla.bat` kart yeniden başlarken komutları kaybedip yine de "TAMAM" diyordu.
+
+Bakılmadı: Buton 2'nin tek ve çift basışı, gerçek el çırpmasının algılanma oranı, T15'in 30 dakikalık resmî koşusu.
+
 ## 23 Aralık 2026 taklit kart doğrulaması
 
 2.5.1 yazılımı ESP32-S3 taklitçisinde (Espressif QEMU 9.2.2) açıldı ve gerçek köprüye bağlandı. Ekran, sensör, buton, mikrofon, hoparlör ve Wi-Fi çağrıları sanal karşılıklarına yönlendirildi, robotun geri kalan kodu aynı kaldı. OpenAI yapaydı.

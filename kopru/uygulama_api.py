@@ -1009,8 +1009,12 @@ def _eslestirme_secenekleri():
         secenekler.append(("Her yerden (Tailscale)",
                            "Telefonda Tailscale açıkken mobil veride ya da başka bir Wi-Fi'da da çalışır. "
                            "Önerilen budur.", f"{ts}:{ayarlar.PORT}"))
-    secenekler.append(("Aynı ağ (etkin nokta)",
-                       "Telefon laptopun Mobil Etkin Noktasına bağlıyken çalışır.", yerel))
+    if yerel.startswith("192.168.137.1:"):
+        secenekler.append(("Aynı ağ (etkin nokta)",
+                           "Telefon laptopun Mobil Etkin Noktasına bağlıyken çalışır.", yerel))
+    else:                                         # laptop telefonun hotspot'unda: ek uygulama gerekmez, önce bu
+        secenekler.insert(0, ("Aynı ağ (telefonun hotspot'u)",
+                              "Laptop bu telefonun hotspot'una bağlıyken çalışır.", yerel))
     return secenekler
 
 

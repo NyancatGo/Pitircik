@@ -60,20 +60,22 @@ KOPRU HAZIR -> http://192.168.x.x:5000   <- varsayilan ag (buyuk ihtimalle Wi-Fi
 
 Robot yalnızca **2,4 GHz** Wi-Fi görür. **eduroam olmaz** (okul ağı, robotun kullandığı basit şifreyle bağlanmaz).
 
-**Önerilen yol: Windows Mobil Etkin Nokta.** Bu, laptopun kendi Wi-Fi paylaşımıdır; telefon gerekmez. Laptopun adresi hep `192.168.137.1` olur, robot `192.168.137.x` alır (bu kurulumda `.100` görüldü). Adres değişmediği için köprü adresini bir kez vermek yeter.
+**Önerilen yol: telefonun hotspot'u.** Laptop da robot da telefonun hotspot'una bağlanır, laptopun Mobil Etkin Noktası kapalı kalır. Laptopun tek bir Wi-Fi kartı var: interneti telefondan Wi-Fi ile alırken Mobil Etkin Nokta da açıksa kart iki kanal arasında atlar. 23 Aralık'ta ölçüldü: robotu her 186 ms'nin 85'inde duymuyordu, internet paketlerinin %26'sı kayboluyordu. Tek ağda kayıp %0.
 
-1. Laptopta: **Ayarlar → Ağ ve İnternet → Mobil etkin nokta → Aç**. Bant: **2,4 GHz**.
+1. Telefonda hotspot'u aç (2,4 GHz). Laptopu ona bağla, laptopta **Mobil etkin nokta**'yı kapat.
 2. `kopru\kopru_baslat.bat` açık olsun (`OPENAI_API_KEY: VAR`).
-3. Robot USB'deyken `araclar\wifi_ayarla.bat` dosyasına çift tıkla. Bu dosya `araclar\wifi_bagla.ps1` betiğini çalıştırır:
-   - Mobil Etkin Nokta açıksa ve laptopta `192.168.137.1` varsa onu seçer. Etkin noktanın **adını** okur; şifresini okumaz.
-   - Etkin nokta kapalıysa o anki Wi-Fi adını (`netsh`) ve laptopun adresini okur. Önce adı "Wi-Fi" geçen kartı alır.
-   - Ekranda modu, bulunan adı ve laptop adresini yazar. Wi-Fi adını sorar (Enter = bulunan ad). Ad boşsa durur. Adres bulunamazsa elle ister.
-   - Şifreyi sorar. Yazdığın harfler yıldızla gizlenir. Şifre dosyaya yazılmaz; karta gidince bellekten silinir. Kart yalnızca `Sifre kaydedildi.` der, şifreyi geri yazdırmaz.
-   - **COM5** portunu 115200 hızında açar. Portu açmak kartı resetlemez. Sırayla `/ssid`, `/kopru <adres>`, `/cevrimici`, en son `/sifre` gönderir. Son komut kartın yeniden bağlanmasını başlatır.
-   - En fazla 20 sn seri çıktıyı izler. Wi-Fi bağlanıp köprü yanıtı 4 sn içinde gelmezse `/baglan` gönderir. Sonra `/durum` yazdırır.
-   - Yeşil **TAMAM**: çıktıda köprü tamam ve `openai=var`. Sarı: Wi-Fi var, köprü yok. Kırmızı: Wi-Fi bağlanamadı.
+3. Robot USB'deyken seri monitörü kapat ve `araclar\wifi_ayarla.bat` dosyasına çift tıkla. Wi-Fi adını (Enter = bulunan ad), sonra şifreyi sorar. **Robot bu ağa daha önce bağlandıysa şifreyi boş bırakıp Enter'a bas:** yalnız laptopun adresi güncellenir.
+   - Mobil Etkin Nokta açıksa onu, kapalıysa laptopun bağlı olduğu Wi-Fi'ı seçer. Etkin noktanın şifresini okumaz.
+   - Yazdığın şifre yıldızla gizlenir, dosyaya yazılmaz, karta gidince bellekten silinir. Kart yalnızca `Sifre kaydedildi.` der.
+   - Portu açmak kartı yeniden başlatır. Betik açılışın bitmesini bekler ve her komutun cevabına bakar.
+   - Robotun ağını `kayitlar\robot_agi.txt` dosyasına yazar, köprü o ağı da kabul eder.
+   - Yeşil **TAMAM**: robot köprüye ulaştı ve `openai=var`. Sarı: Wi-Fi var ama köprü yok ya da ağı kabul etmedi. Kırmızı: Wi-Fi bağlanamadı.
 
-**Elle yol (alternatif).** Kart USB'de, seri monitör **115200**, satır sonu "Yeni satır". Telefon hotspot'u da olur (yine 2,4 GHz; laptop ve robot aynı ağda).
+Telefon yeniden başlarsa hotspot'un adresi değişebilir. O zaman 3. adımı iki kez Enter ile tekrarla ve uygulamada yeni QR'ı okut.
+
+**Laptopun interneti kabloyla ya da telefondan USB ile geliyorsa** Windows Mobil Etkin Nokta da iyi çalışır, çünkü Wi-Fi kartı yalnız robota kalır: **Ayarlar → Ağ ve İnternet → Mobil etkin nokta → Aç**, bant **2,4 GHz**, güç tasarrufu kapalı. Laptopun adresi hep `192.168.137.1` olur.
+
+**Elle yol (alternatif, Mobil Etkin Nokta için).** Kart USB'de, seri monitör **115200**, satır sonu "Yeni satır".
 
 ```
 /ssid <wifi adi>
@@ -82,7 +84,7 @@ Robot yalnızca **2,4 GHz** Wi-Fi görür. **eduroam olmaz** (okul ağı, robotu
 /baglan
 ```
 
-Telefon hotspot'unda `/kopru` satırına laptopun o ağdaki adresini yaz. Adres değişirse yeniden gir. Mobil Etkin Nokta'da adres `192.168.137.1` kalır.
+Telefon hotspot'unda elle bağlama: köprü robotun ağını `wifi_ayarla.bat`'tan öğrenir, elle bağlanan robota `403` verir.
 
 Bilgiler kartta saklanır (kaynak kodda yok). Wi-Fi bağlanamazsa Pıtırcık çevrimdışı açılır ve 30 sn'de bir yeniden dener.
 
@@ -153,20 +155,20 @@ soru günlük sınırdan **iki** düşer (biri yazıya çevirme, biri cevap). K�
 
 ### Telefonu her yerden bağlama (Tailscale)
 
-Telefon uygulaması robotla değil, laptoptaki köprüyle konuşur. Normalde telefonun laptopun etkin noktasına bağlı
-olması gerekir. **Tailscale** ile telefon mobil veride ya da başka bir Wi-Fi'dayken de bağlanır: iki cihaz internet
+Telefon uygulaması robotla değil, laptoptaki köprüyle konuşur. Normalde ikisi aynı ağda olmalı (laptop telefonun
+hotspot'una ya da telefon laptopun etkin noktasına bağlı). **Tailscale** ile telefon mobil veride ya da başka bir Wi-Fi'dayken de bağlanır: iki cihaz internet
 üzerinden şifreli, yalnız sana ait özel bir ağ kurar; köprü internete açılmaz, port açmak gerekmez.
-Robot yine laptopun etkin noktasında kalır; laptop açık ve köprü çalışıyor olmalı.
+Robotun ağı değişmez; laptop açık ve köprü çalışıyor olmalı.
 
 Bir kez yapılacaklar:
 1. Laptopa Tailscale'i kur (resmî sayfa: `tailscale.com/download`, Windows) ve giriş yap.
 2. Telefona Google Play'den **Tailscale** uygulamasını kur, **aynı hesapla** giriş yap, bağlantıyı aç.
 3. Köprüyü başlat (`kopru_baslat.bat`), laptopta `http://127.0.0.1:5000/uygulama/eslestir` sayfasını aç.
-   Sayfada artık iki QR görünür: **"Her yerden (Tailscale)"** ve "Aynı ağ (etkin nokta)". Uygulamadan
+   Sayfada artık iki QR görünür: **"Her yerden (Tailscale)"** ve "Aynı ağ". Uygulamadan
    **Her yerden** QR'ını okut. Bu adres hem evde hem dışarıda çalışır; telefonda Tailscale açık kalsın.
 
 Güvenlik: Tailscale üzerinden yalnız telefon uygulamasının anahtarlı uçları (`/uygulama/...`) ve `/ping` açıktır.
-Robotun soru ve ses uçları yalnız etkin nokta ağından çalışır. Telefonun mikrofonu da anahtarlı `/uygulama/duy` ucundan geçer. Tailscale erişimini
+Robotun soru ve ses uçları yalnız robotun ağından çalışır. Telefonun mikrofonu da anahtarlı `/uygulama/duy` ucundan geçer. Tailscale erişimini
 kapatmak için köprüyü `PITIRCIK_UZAK_AGLAR=yok` ortam değişkeniyle başlat.
 
 Bağlanmıyorsa:
@@ -196,29 +198,29 @@ Cümle sırası `cumleler.txt`'te: 0–6 çevrimdışı (ekran metniyle aynı s�
 
 | Sorun | Çözüm |
 |---|---|
-| Köprü IP'si değişti | Mobil Etkin Nokta'da laptop hep `192.168.137.1`'dir; yeniden girmen gerekmez. Telefon hotspot'unda yeni adresi `/kopru <ip>` ile gir, `/baglan` |
+| Köprü IP'si değişti (telefon yeniden başladı) | `araclar\wifi_ayarla.bat`, iki kez Enter. Telefonda yeni QR'ı okut. Mobil Etkin Nokta'da laptop hep `192.168.137.1`'dir |
 | Pıtırcık köprüye ulaşamıyor | Mobil Etkin Nokta: telefonda laptopun ağına bağlan, tarayıcıda `http://192.168.137.1:5000/ping` aç. Telefon hotspot'u: `http://<laptop-ip>:5000/ping`. Açılmıyorsa Güvenlik Duvarı'nda Python'a **özel ağ** izni ver |
 | Hep çevrimdışı cümle söylüyor | `/durum`: WiFi=OK, Kopru=OK, openai=var olmalı. `OPENAI_API_KEY` yoksa köprü 503 verir (ortam değişkenini ekleyip köprüyü yeniden başlat) |
 | Ses yok ama robot konuşuyor gibi (TALKING) | `/durum`'da `Amfi=ok` görmek yetmez. Bu satır kartın ses çıkışının açıldığını söyler; amfinin güç aldığını göremez. Amfinin ayrı USB kablosunu kontrol et, tak-çıkar |
-| Robot arada köprüye ulaşamıyor (`connection refused`, `/ping` saniyeler sürüyor) | Laptop internete **5 GHz** Wi-Fi ile bağlıyken etkin nokta 2,4 GHz'de yayın yapıyorsa tek Wi-Fi kartı iki bant arasında gidip gelir; robotun paketleri gecikir ya da kaybolur (8 Aralık yurt ağında görüldü). Çözüm: laptopa interneti kabloyla ya da telefondan **USB ile** ver, ya da laptopu 2,4 GHz bir ağa bağla |
-| Cevap geç geliyor | Köprü penceresindeki STT / LLM / TTS sürelerine bak. OpenAI yavaşsa yedek istek zaten devreye girer. Hepsi birden uzunsa laptopun interneti kötü olabilir: terminalde `ping -n 20 1.1.1.1` yaz; **paket kaybı** (gönderilip geri gelmeyen paket) %5'ten fazlaysa sorun internettedir. Bazı ağlar (yurt, okul) ping'i engeller; o zaman `curl -o NUL -w "%{time_total}" https://api.openai.com/v1/models` yaz: 1–2 sn'nin altı iyidir (7 Aralık akşamı telefonun mobil verisinde %26–60 kayıp vardı). Telefonu çekimi iyi yere koy ya da laptopa başka internet bağla |
+| Robot arada köprüye ulaşamıyor (`connection refused`, `Nabiz HTTP -1`, `send payload failed`) | Laptop interneti Wi-Fi'dan alırken Mobil Etkin Nokta da açıksa tek Wi-Fi kartı iki kanal arasında atlar; robotun paketleri kaybolur (8 ve 23 Aralık'ta görüldü). Çözüm: robotu da telefonun hotspot'una al ve Mobil Etkin Nokta'yı kapat (bölüm 4), ya da laptopa interneti kabloyla / telefondan **USB ile** ver |
+| Cevap geç geliyor | Laptopta indirme var mı? Steam, Epic, Windows Update gibi bir indirme sürerken cevaplar 10–14 sn'ye çıktı (23 Aralık). Durdur, telefonun Wi-Fi'ını Windows'ta **tarifeli bağlantı** yap. Sonra köprü penceresindeki STT / LLM / TTS sürelerine bak. OpenAI yavaşsa yedek istek zaten devreye girer. Hepsi birden uzunsa laptopun interneti kötü olabilir: terminalde `ping -n 20 1.1.1.1` yaz; **paket kaybı** (gönderilip geri gelmeyen paket) %5'ten fazlaysa sorun internettedir. Bazı ağlar (yurt, okul) ping'i engeller; o zaman `curl -o NUL -w "%{time_total}" https://api.openai.com/v1/models` yaz: 1–2 sn'nin altı iyidir (7 Aralık akşamı telefonun mobil verisinde %26–60 kayıp vardı). Telefonu çekimi iyi yere koy ya da laptopa başka internet bağla |
 | Ses yok / cızırtı | Amfinin USB kablosu **USB-A → Type-C** mi, GND jumper'ı takılı mı, önce amfi sonra kart takılmış mı? `/ses 70` dene |
 | Beni yanlış duyuyor | Seri çıktıda `[Kayit]` satırına bak: `kazanc +12.0 dB` hep tavandaysa ses çok kısık → robota yaklaş ya da `/mik 13`. Köprü penceresindeki `[STT] girdi ... sn` satırı köprünün sesi nasıl temizlediğini gösterir. Özel adlar (Pıtırcık, Bartın, PWM…) için ipucu listesi `kopru\ayarlar.py` → `STT_IPUCU`; yeni bir ad sık yanlış duyuluyorsa listeye ekle |
 | COM portu değişti | `arduino-cli board list` ile yeni portu bul, `upload -p COMx` yaz |
 | "PSRAM yok" mesajı | Arduino IDE'de Araçlar → PSRAM = **OPI PSRAM** |
 | Ekran bozuk | `Wire.setClock(400000)` satırını `200000` yap |
 | Robot ortam sesinde kendi kendine dinliyor | Sohbet modu yalnız robot bir soru sorunca açılır. Gürültülü salonda istemezsen `/sohbet kapa` |
-| Köprü robota `403` veriyor | Köprü yalnız izinli ağlardan istek kabul eder (`kopru\ayarlar.py` → `IZINLI_AGLAR`: laptopun etkin noktası 192.168.137.x, iPhone 172.20.10.x, Android 192.168.43.x). Başka bir ağ kullanıyorsan oraya ekle ya da `PITIRCIK_IZINLI_AGLAR` ortam değişkenine yaz |
+| Köprü robota `403` veriyor | Köprü yalnız tanıdığı ağları kabul eder. `araclar\wifi_ayarla.bat` dosyasını çalıştır: robotun ağını köprüye bildirir (`kayitlar\robot_agi.txt`). Sabit liste: `kopru\ayarlar.py` → `IZINLI_AGLAR`; `PITIRCIK_IZINLI_AGLAR` ortam değişkeni hepsini ezer |
 | Köprü `zaten bir kopru acik` deyip kapanıyor | Başka bir köprü penceresi açık kalmış. Güncellemeden sonra o pencere eski kodla çalışmaya devam eder: önce onu kapat, sonra `kopru_baslat.bat` dosyasını yeniden aç |
 | Köprü `OpenAI istemcisi baslatilamadi: ModuleNotFoundError` diyor | Köprü sistem Python'uyla açılmış. Her zaman `kopru_baslat.bat` ile aç (`.venv` Python'unu kullanır) |
 
 ## 9. Demo günü kontrol listesi
 
-1. Laptopta **Mobil Etkin Nokta** açık, bant **2,4 GHz** ("Auto" bırakma: laptop 5 GHz bir ağa bağlıysa etkin nokta da 5 GHz olur ve robot göremez), **Güç tasarrufu kapalı** (açıksa robot bir an kopunca etkin nokta kapanır). Hızlı açmak için Win + R → `ms-settings:network-mobilehotspot`. (Yedek: telefon hotspot'u, yine 2,4 GHz.) Laptopun kendi interneti sağlam olmalı: `ping -n 20 1.1.1.1` → kayıp ~%0 (ağ ping'i engelliyorsa yukarıdaki `curl` testi). Robot eduroam'a bağlanamaz ama laptop bağlanabilir; laptop interneti eduroam'dan alıp Mobil Etkin Nokta ile robota paylaşabilir (sunumdan önce dene).
+1. Telefonun hotspot'u açık (2,4 GHz), laptop ve robot ona bağlı, laptopun **Mobil Etkin Noktası kapalı** (nedeni bölüm 4). Telefon şarjda. Laptopta indirme yok: Steam, Epic, OneDrive kapalı, Windows Update duraklatılmış. `ping -n 20 1.1.1.1` → kayıp ~%0. İnternet kablodan ya da USB'den geliyorsa Mobil Etkin Nokta da olur (Win + R → `ms-settings:network-mobilehotspot`; bant 2,4 GHz, güç tasarrufu kapalı).
 2. `kopru_baslat.bat` çalışıyor, `OPENAI_API_KEY: VAR`.
 3. Robotta `/durum`: `WiFi=OK`, `Kopru=OK`, `openai=var`, `ses=85`.
 4. Amfinin ayrı USB kablosu takılı; bir deneme sorusunda hoparlörden ses duyuldu.
-5. İstersen telefondan `http://192.168.137.1:5000/ping` (telefon, laptopun etkin noktasına bağlı). Güvenlik Duvarı izni.
+5. İstersen telefondan `http://<laptopun adresi>:5000/ping` (adres köprü penceresinde "varsayilan ag" satırında). Güvenlik Duvarı izni.
 6. Demodan önce bir kez `/cevrimdisi` + soru dene, sonra `/cevrimici`.
 7. Yedek: sorun olursa `/cevrimdisi` ile devam et; Pıtırcık hazır cümlelerle konuşur.
 
