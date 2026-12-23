@@ -1,280 +1,286 @@
-# Pıtırcık 🤖
+<p align="center">
+  <img src="belgeler/gorseller/robot/pitircik.webp" width="100%" alt="Pıtırcık masada çalışıyor: iki breadboard üstünde ESP32-S3 kartı ve renkli kablolar, OLED ekranda iki mavi göz, solda hoparlör, önde dokunma sensörü">
+</p>
 
-**Dokunmayı ve hareketi hisseden, ruh hâlini bulanık mantıkla hesaplayan, Türkçe konuşan bir ESP32-S3 masa robotu.**
+<h1 align="center">Pıtırcık</h1>
 
-OLED gözleri duygusuna göre değişir. Bas-konuş düğmesiyle soru sorarsın, cevabı hoparlörden sesli verir. İnternet yokken bile karttaki hazır cümlelerle konuşmaya devam eder. Telefon uygulamasıyla robotu yönetir, sohbet eder ve hangi bulanık mantık kurallarının o anda çalıştığını canlı izlersin.
+<p align="center">
+  <b>Dokununca sevinen, sallayınca başı dönen, Türkçe konuşan masa robotu.</b><br>
+  Ruh hâlini her saniye bulanık mantıkla hesaplar.
+</p>
 
-Bartın Üniversitesi · **BTS421 Robotik Programlama** final projesi · **MAT403 Bulanık Mantık** uygulaması
+<p align="center">
+  <a href="#kurulum">Kurulum</a> ·
+  <a href="#bulanık-mantık">Bulanık mantık</a> ·
+  <a href="#telefon-uygulaması">Telefon uygulaması</a> ·
+  <a href="belgeler/DEMO_SENARYOSU.md">Demo senaryosu</a> ·
+  <a href="belgeler/README_TAKIM.md">Takım kılavuzu</a>
+</p>
 
-| Robot yazılımı | Telefon uygulaması | Bulanık mantık |
-|:---:|:---:|:---:|
-| **2.4** · ESP32-S3 N16R8 | **1.4.1** · Android 7.0+ (ARM64) | **3 giriş · 2 çıkış · 12 kural** (Mamdani + ağırlık merkezi) |
-
-**[Android APK’yı indir](https://github.com/NyancatGo/Pitircik/raw/refs/heads/main/ciktilar/mobil-1.4.1/Pitircik-1.4.1-arm64.apk)** · [Sunum rehberi](https://github.com/NyancatGo/Pitircik/raw/refs/heads/main/ciktilar/mobil-1.3.0/Sunum-Rehberi.html) · [Takım kılavuzu](belgeler/README_TAKIM.md) · [7–8 dakikalık demo senaryosu](belgeler/DEMO_SENARYOSU.md)
-
-| İlk açılış · açık tema | Örnek mod · koyu tema | 1.4.0 ile gelenler |
-|:---:|:---:|:---|
-| <img src="belgeler/gorseller/mobil-1.4.0/ana.png" width="235" alt="Eşleştirme ve Keşfet ekranı"> | <img src="belgeler/gorseller/mobil-1.4.0/ornek.png" width="235" alt="Örnek modda robot yüzü ve ölçümler"> | **Keşfet** bölümünden altı araca ulaş. <br><br> **Deney masasında** yöntemleri karşılaştır ve ölçümleri CSV olarak dışa aktar. <br><br> **Karakter** ekranında ortak profili düzenle ve hareket oyununu dene. <br><br> **Sohbet** yazarken 200 karakter ve 250 UTF-8 bayt sınırını gösterir. |
-
-*Görseller mobil web önizlemesinden alınmıştır. Örnek moddaki ölçümler temsilidir.*
-
-> [!IMPORTANT]
-> Profil kaydetme ve silme işlemlerinde çakışmaları önlemek için uygulamayla birlikte **aynı sürümdeki köprüyü** çalıştır. Mevcut 2.3 kartlarla temel özellikler çalışır. Oyunun yeni dokunma ve hareket sayaçları için robot yazılımını 2.4’e güncelle. Ek sensör gerekmez.
-
-| Ne yapmak istiyorsun? | Nereden başlamalı? |
-|---|---|
-| Robot olmadan denemek | Örnek modu dene → Beyin → Simülasyon |
-| İki karar yöntemini karşılaştırmak | [Deney masası ve ölçüm sonuçları](#deney-masası) |
-| Pıtırcık'ın tepkilerini kişiselleştirmek | [Karakter ve hafıza](#karakter-ve-hafıza) |
-| Kartı ve telefonu bağlamak | [Kurulum ve çalıştırma](#kurulum-ve-çalıştırma) |
-
-## Son güncelleme · Robot ve köprü
-
-Yeni yazılım, robot boşken kısa OLED jestleri gösteriyor. Bir konuşma, alarm veya sayaç devreye girdiğinde kart yeni otomatik jesti reddediyor. Jestler uyku sayacını sıfırlamıyor. **Kart artık 2.4 bildiriyor.** Köprü, OLED jesti desteğini durum mesajındaki `mimik` alanından tanıyor.
-
-- **Beyin ve Deney** ekranlarına hareket ile ilgisizlik süresi kesirli olarak ulaşır. Örneğin `/bulanik 4 0.2 15.9` için mutluluk yaklaşık 81,59 ve kural maskesi 396 olur.
-- **Kumanda** uzun metni kesmeden uyarır. Üst sınır 200 karakterdir. Söyletme için 248, soru için 250 UTF-8 baytı kullanılabilir.
-- **Ritmi yakala** son dakikadaki dokunuş sayısı 10’a çıktığında da yeni dokunuşları algılar. Hafif hareketten sonra robotu sabit tut ve bir sonraki işareti bekle. [Oyun ve ölçümler](belgeler/DENEY_VE_KARAKTER.md)
-
-| Denemek istediğin özellik | Nasıl denersin? |
-|---|---|
-| OLED jestleri | Canlı yüzler açıkken seri monitörden `/mimik happy` gönder. Kalp gözleri yaklaşık 2,2 saniye görünür. |
-| Kişisel yanıtlar | Profil oluşturduktan sonra “Beni hatırlıyor musun?” veya “Aramız nasıl?” diye sor. |
-| Profil çakışması koruması | Başka bir telefon profili değiştirirse eski formun kaydı reddedilir. Ekranı yeniden açarak güncel bilgileri al. |
-
-[Geçiş ve fiziksel prova kılavuzu](belgeler/ROBOT_DOGRULAMA.md) · [Derleme ve test sonuçları](#doğrulama-ve-testler)
-
-## İçindekiler
-
-- [Neler yapabiliyor?](#neler-yapabiliyor)
-- [Sistem nasıl çalışıyor?](#sistem-nasıl-çalışıyor)
-- [Bulanık mantık nasıl kullanılıyor?](#bulanık-mantık-nasıl-kullanılıyor)
-- [Donanım](#donanım)
-- [Kurulum ve çalıştırma](#kurulum-ve-çalıştırma)
-- [Robotu kullanma](#robotu-kullanma)
-- [Seri komutlar](#seri-komutlar)
-- [Bulanık mantığı sınıfta göster](#bulanık-mantığı-sınıfta-göster)
-- [Klasör yapısı](#klasör-yapısı)
-- [Doğrulama ve testler](#doğrulama-ve-testler)
-- [Sorun giderme](#sorun-giderme)
-- [Güvenlik ve gizlilik](#güvenlik-ve-gizlilik)
-- [Belgeler](#belgeler)
+<p align="center">
+  <sub>Bartın Üniversitesi · BTS421 Robotik Programlama final projesi · MAT403 Bulanık Mantık uygulaması</sub>
+</p>
 
 ---
 
-## Neler yapabiliyor?
+Pıtırcık, ESP32-S3 ile çalışan ve bilerek kutusuz bırakılmış bir masa robotu. Gözlerini, sensörlerini, sesini ve ruh hâlini kendi kartı yönetir. Sorduğun soruyu bilgisayardaki Python köprüsü OpenAI'ye iletir, robot da cevabı hoparlöründen söyler. İnternet kesilirse susmaz, karttaki hazır cümlelerle konuşur.
 
-### 🧠 Duygular ve bulanık mantık
-- **Sevilme, sallanma ve ilgisizlik** girişlerinden her saniye **mutluluk** ve **enerji** hesaplar ([eFLL](https://github.com/alvesoaj/eFLL), Mamdani).
-- Boştayken gözleri bu sonuca göre mutlu, yorgun ya da normal görünür. Çok sevilince gözleri kalp olur.
-- **Buton 2** ile MOD ekranında giriş, çıkış ve çalışan kurallar görünür.
-- Ruh hâli sohbete de yansır: köprü puanları kelimeye çevirip ("mutlusun, biraz yorgunsun") dil modeline verir.
+## Ne yaparsan ne olur?
 
-### 🗣️ Sesli sohbet
-- **Buton 1’e basılı tutup konuş**, bırakınca cevap gelir (0,5–6 sn kayıt, 16 kHz).
-- Köprü sesi yazıya çevirir, cevabı yazar ve seslendirir. Cevap **cümle cümle** gelir: ilk cümle çalarken sonraki hazırlanır.
-- **Konuşma hafızası:** robot açıkken son 10 soru-cevabı hatırlar (`/unut` ile sıfırlanır).
-- **Sohbet modu:** robot cevabını soruyla bitirirse butona basmadan dinler (`/sohbet ac`).
-- Cevap gecikirse araya "Bir saniye, bakıyorum..." gibi doğal dolgu cümleleri girer.
-- **İnternet yoksa susmaz:** flash belleğe gömülü hazır cümlelerle çevrimdışı konuşur.
+| Sen | Pıtırcık |
+|:---|:---|
+| **Buton 1**'e basılı tutup konuşursun | Dinler, düşünür ve cevabı sesli söyler |
+| Dokunma sensörüne dokunursun | Sevinir. Çok seversen gözleri kalp olur, hızlı hızlı dokunursan kıkırdar |
+| Sallarsın | Başı döner, mutluluğu düşer |
+| Eğersin, yan yatırırsın, ters çevirirsin | O yöne bakar, uyur, şaşırır |
+| İki kez alkışlarsın | Merakla dikkat kesilir |
+| Bir dakika ilgilenmezsin | Uykuya dalar |
+| **Buton 2**'ye basarsın | Ruh hâlini ve o an çalışan kuralları ekranına yazar |
+| **Buton 2**'ye çift basarsın | Üç turluk nefes egzersizi yaptırır |
 
-### 🛠️ Asistan araçları (köprüde)
-- Hava durumu (Open-Meteo), zamanlayıcı, **Pomodoro**, hatırlatıcı, **saatli alarm**, yapılacaklar listesi, hesap makinesi, birim çevirme.
-- Vikipedi özeti ve Google Haberler ile güncel konularda kısa bilgi.
-- Sayaçları ve alarmları **robotun kendisi sayar**. Süre dolunca zil çalar ve mesajı söyler.
+Şunları söylemeyi dene: *"Bugün Bartın'da hava nasıl?"*, *"25 dakikalık Pomodoro başlat"*, *"Yarın sabah 8'de beni uyandır"*, *"Taş kâğıt makas oynayalım, ben taş"*, *"Ninni çal"*.
 
-### 🎲 Oyun, müzik ve canlılık
-- Zar, yazı tura, taş kâğıt makas: sonuç köprüde rastgele üretilir, ekranda animasyonla gösterilir.
-- Şarkı ve ninni melodileri çalarken gözler dans eder.
-- **Hareket algısı:** eğince o yöne bakar, yan yatırınca uyur, ters çevirince şaşırır, sert sallanınca başı döner.
-- İki alkışla dikkati çekilir, ani seste irkilir, gece 23:00–07:00 arası ekranı ve sesi kısar.
-- Konuşurken yazı yerine sesle açılıp kapanan bir ağız, cevap sonunda jest yüzleri (göz kırpma, yıldız göz, utanma…).
+Bunlar da var:
 
-### 📱 Telefon uygulaması (Expo / React Native)
-- **Pıtırcık · Sohbet · Asistan · Ayarlar** sekmeleri.
-- **Beyin:** canlı ölçüm, etkin kurallar, üç girişli simülasyon ve beş değişkenin üyelik eğrileri.
-- **Kumanda:** yüz ifadeleri, oyunlar ve melodiler.
-- **Sunum:** köprü ve robot bağlantı göstergeleri, sunum profili ve hızlı kontroller.
-- **Örnek mod:** robot olmadan bütün ekranları ve simülasyonu dener.
-- QR kodla eşleştirme. Telefon robota değil, bilgisayardaki köprüye bağlanır.
+- **Hafızalı sohbet:** Son 10 soru ve cevabı hatırlar. Cevabını soruyla bitirirse butona basmanı beklemeden dinler.
+- **Asistan:** Hava durumu, alarm, zamanlayıcı, Pomodoro, yapılacaklar, hesap, birim ve döviz çevirme, Vikipedi, haberler. Sayaç ve alarmları robot kendi sayar.
+- **Oyun ve müzik:** Zar, yazı tura ve taş kâğıt makas ekranda canlanır. Şarkı çalarken gözleri dans eder.
+- **Gece hâli:** 23.00 ile 07.00 arasında ekranını ve sesini kısar. Alarmlar tam seste kalır.
 
----
+## Parçaları
 
-## Sistem nasıl çalışıyor?
+<p align="center">
+  <img src="belgeler/gorseller/robot/parcalar.webp" width="100%" alt="Pıtırcık'ın parçaları 1'den 10'a kadar numaralı. Numaraların karşılığı aşağıdaki tabloda">
+</p>
 
-Pıtırcık üç parçadan oluşur. Ağır iş ve API anahtarı bilgisayarda kalır. Robot sensörleri, yüzü, bulanık mantığı, ses kaydını ve çalmayı yönetir.
+| # | Parça | GPIO |
+|:---:|:---|:---|
+| 1 | **ESP32-S3 N16R8 kartı.** Beyni: sensörler, gözler, bulanık mantık ve ses burada çalışır | USB ile bilgisayara |
+| 2 | **OLED ekran** (SSD1306, 0,96", 128×64). Gözleri ve bilgi ekranı | SDA&nbsp;41<br>SCL&nbsp;42 |
+| 3 | **Mikrofon** (INMP441). Kulağı: sesi 16 kHz kaydeder | WS&nbsp;4 · SCK&nbsp;5<br>SD&nbsp;6 |
+| 4 | **İki buton.** Buton 1 konuşmak, Buton 2 ruh hâlini görmek için | Buton&nbsp;1:&nbsp;40<br>Buton&nbsp;2:&nbsp;39 |
+| 5 | **Dokunma sensörü** (TTP223B). Okşandığını anlar | 47 |
+| 6 | **İvmeölçer** (MPU6050, GY-521). Denge duyusu: sallanmayı, eğilmeyi, ters dönmeyi ve sıcaklığı ölçer | SDA&nbsp;41<br>SCL&nbsp;42 |
+| 7 | **Amfi** (MAX98357A). Hoparlörü sürer | DIN&nbsp;7 · BCLK&nbsp;15<br>LRC&nbsp;16 |
+| 8 | **Hoparlör** (8 Ω, 3 W). Sesi buradan çıkar | Amfiye |
+| 9 | **USB-C güç girişi.** Amfiye ayrı 5 V verir | Yalnız amfiye |
+| 10 | **Kondansatör** (470 µF). Amfinin ani akım isteğini karşılar | Amfinin 5 V hattı |
+
+> **Güç:** Amfi ayrı bir USB kablosundan beslenir. Böylece hoparlörün çektiği akım kartı yeniden başlatmaz. Önce amfinin, sonra kartın kablosunu tak.
+
+Kart, 830 noktalı iki breadboard'un arasında oturur. Parça listesi ve kablolama planı [`Pitircik.md`](belgeler/referans/Pitircik.md) belgesinde, plandan sonra değişenler [iş dosyasının](belgeler/referans/PITIRCIK_IS_DOSYASI.md) 3. bölümünde.
+
+## Nasıl çalışıyor?
 
 ```mermaid
-flowchart LR
-    subgraph R["ESP32-S3 robot"]
-        S["Dokunma · MPU6050 · Butonlar"] --> F["Bulanık mantık<br/>eFLL, 12 kural"]
-        F --> Y["OLED yüz<br/>RoboEyes"]
-        M["INMP441 mikrofon"] --> W["Wi-Fi istemcisi"]
-        W --> H["MAX98357A amfi<br/>hoparlör"]
-    end
-    subgraph K["Bilgisayar · Python köprüsü"]
-        B["Flask sunucusu<br/>port 5000"] --> A["Asistan araçları<br/>alarm, sayaç, hava..."]
-    end
-    T["Android uygulaması"] <-->|"Durum ve komutlar"| B
-    W <-->|"Wi-Fi 2,4 GHz<br/>ses, durum, nabız"| B
-    B <-->|"Ses→yazı, cevap,<br/>yazı→ses"| O["OpenAI"]
+flowchart TB
+    R["Pıtırcık<br/>gözler, sensörler,<br/>bulanık mantık,<br/>mikrofon, hoparlör"]
+    T["Telefon<br/>Android uygulaması"]
+    K["Köprü<br/>bilgisayarda Python"]
+    O["OpenAI<br/>yazıya çevirme,<br/>cevap, seslendirme"]
+    R <-->|"ses ve ruh hâli<br/>Wi-Fi"| K
+    T <-->|"durum ve komutlar"| K
+    K <--> O
 ```
 
-Bir sesli sorunun yolculuğu:
+- **Pıtırcık** gözlerini, sensörlerini, bulanık mantığını, sayaçlarını ve sesini kendi yönetir. Köprü kapalıyken de tepki vermeyi sürdürür.
+- **Köprü** bilgisayarda çalışır. Sesi OpenAI'ye gönderir, cevabı ve seslendirmesini alır, hava ve haber gibi araçları kullanır. İlk cümle çalarken sonraki cümle hazırlanır.
+- **Telefon** robota değil köprüye bağlanır. Robotu izler, komutlarını köprü üzerinden gönderir.
+
+Kartta FreeRTOS ile üç ana görev paralel çalışır: `uiTask` gözlere, sensörlere ve bulanık mantığa, `netTask` Wi-Fi'a, mikrofona ve hoparlöre, `hmmTask` kısa tepki seslerine bakar. Robotun o an ne yaptığını bir durum makinesi belirler:
 
 ```mermaid
-sequenceDiagram
-    actor K as Kullanıcı
-    participant R as Robot
-    participant B as Köprü
-    participant O as OpenAI
-    K->>R: Buton 1'e basılı tutup konuşur
-    R->>B: 16 kHz ses kaydı
-    B->>O: Ses → yazı
-    B->>O: Yazı + ruh hâli + hafıza → cevap
-    B->>O: İlk cümle → ses
-    B-->>R: İlk cümlenin sesi
-    R->>K: Konuşur (ağız sesle hareket eder)
-    R->>B: Sonraki cümleyi ister
-    Note over R,B: Köprüye ya da internete ulaşılamazsa<br/>robot flash'taki hazır cümleyi söyler
+stateDiagram-v2
+    direction TB
+    state "Boşta" as IDLE
+    state "Dinliyor" as LISTENING
+    state "Düşünüyor" as THINKING
+    state "Konuşuyor" as TALKING
+    state "Mutlu, üzgün, şaşkın" as DUYGU
+    state "Başı dönüyor" as DIZZY
+    state "Uyuyor" as SLEEPY
+    [*] --> IDLE
+    IDLE --> LISTENING: Buton 1
+    LISTENING --> THINKING: bırakınca
+    THINKING --> TALKING: cevap gelince
+    TALKING --> LISTENING: soruyla bitirirse
+    TALKING --> DUYGU: cevabın duygusu
+    IDLE --> DUYGU: dokunma
+    IDLE --> DIZZY: sallama
+    IDLE --> SLEEPY: 60 sn ilgisizlik
+    DUYGU --> IDLE
+    DIZZY --> IDLE
+    SLEEPY --> IDLE
 ```
 
-| Parça | Dosya | Ne yapar? |
-|---|---|---|
-| Robot yazılımı | [`firmware/pitircik_ana/pitircik_ana.ino`](firmware/pitircik_ana/pitircik_ana.ino) | FreeRTOS görevleriyle sensörleri, durum makinesini (IDLE, LISTENING, THINKING, TALKING, HAPPY, DIZZY, SLEEPY…), bulanık mantığı, gözleri, ses kaydını, oynatmayı, sayaçları ve alarmları kartta yönetir. |
-| Köprü | [`kopru/pitircik_kopru.py`](kopru/pitircik_kopru.py) | Bilgisayarda çalışan Flask sunucusu. Ses tanıma, cevap ve seslendirmeyi OpenAI ile yapar. Yavaş çağrıya yedek istek gönderir. Asistan araçlarını ([`asistan_araclari.py`](kopru/asistan_araclari.py)) ve alarmları ([`alarmlar.py`](kopru/alarmlar.py)) çalıştırır. |
-| Telefon API’si | [`kopru/uygulama_api.py`](kopru/uygulama_api.py) | Telefonun durum, sohbet, komut, sayaç, oyun, alarm ve eşleştirme isteklerini karşılar. |
-| Mobil uygulama | [`mobil/`](mobil/README.md) | Expo SDK 58 + React Native. Canlı ölçüm, sohbet, alarmlar, oyunlar ve sunum kontrolleri. |
+Mutlu yüz dokunmada 2, duygu yüzü cevaptan sonra 3, baş dönmesi 2,5 saniye sürer. Uykudan herhangi bir etkileşim uyandırır.
 
----
+## Bulanık mantık
 
-## Bulanık mantık nasıl kullanılıyor?
+Robot her saniye üç şeye bakar: son bir dakikada kaç kez dokunuldu (**sevilme**), ne kadar sallandı (**sallanma**), en son ne zaman ilgi gördü (**ilgisizlik**). [eFLL](https://github.com/alvesoaj/eFLL) kütüphanesiyle Mamdani çıkarımı yapar ve ağırlık merkezi yöntemiyle iki puan bulur: **mutluluk** ve **enerji**.
 
-Robot her saniye üç girişi ölçer, [eFLL](https://github.com/alvesoaj/eFLL) kütüphanesiyle **Mamdani** çıkarımı yapar ve **ağırlık merkezi (centroid)** yöntemiyle iki çıkış hesaplar.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="belgeler/gorseller/mobil-1.4.1/uyelik-koyu.webp">
+  <img align="right" width="340" src="belgeler/gorseller/mobil-1.4.1/uyelik-acik.webp" alt="Üyelik eğrileri. Sevilme 4 iken orta 0,80. Sallanma 0,2 g iken sakin 1,00. İlgisizlik 20 sn iken yeni 0,50 ve biraz 0,20">
+</picture>
 
-### Girişler
+### Bir örnek
 
-| Giriş | Nasıl ölçülür? | Aralık | Kümeler |
-|---|---|---|---|
-| **Sevilme (S)** | Son 60 saniyedeki dokunuş sayısı | 0–10 | az (0, 0, 1, 3) · orta (1, 3.5, 3.5, 6) · çok (4, 7, 10, 10) |
-| **Sallanma (H)** | Son 2 saniyedeki en büyük ivme sapması, \|a\| − 1 g | 0–2 g | sakin (0, 0, 0.2, 0.5) · hafif (0.3, 0.7, 0.7, 1.1) · sert (0.9, 1.3, 2, 2) |
-| **İlgisizlik (I)** | Son etkileşimden bu yana geçen süre | 0–120 sn | yeni (0, 0, 10, 30) · biraz (15, 40, 40, 70) · uzun (50, 80, 120, 120) |
+Bir dakikada 4 kez dokunuldu, neredeyse hiç sallanmadı (0,2 g) ve 20 saniyedir kimse ilgilenmiyor.
 
-### Çıkışlar
+1. **Bulanıklaştırma.** 4 dokunuş 0,80 derecesiyle *orta* sayılır. 20 saniye ise aynı anda hem 0,50 *yeni* hem 0,20 *biraz* olur.
+2. **Kurallar.** Dört kural birden çalışır: R2 ve R7 0,50, R3 ve R8 0,20 gücünde.
+3. **Durulaştırma.** Kuralların çıkışları birleşir, oluşan alanın ağırlık merkezi alınır.
 
-| Çıkış | Aralık | Kümeler |
-|---|---|---|
-| **Mutluluk (M)** | 0–100 | üzgün (0, 0, 20, 40) · normal (30, 50, 50, 70) · mutlu (60, 80, 100, 100) |
-| **Enerji (E)** | 0–100 | yorgun (0, 0, 20, 40) · orta (30, 50, 50, 70) · canlı (60, 80, 100, 100) |
-
-Dört sayılı kümeler yamuk, ortadaki iki sayısı eşit olanlar üçgendir.
-
-### 12 kural
-
-| # | EĞER | O HÂLDE |
-|---|---|---|
-| R1 | S = çok | M = mutlu |
-| R2 | S = orta VE I = yeni | M = mutlu |
-| R3 | S = orta VE (I = biraz VEYA I = uzun) | M = normal |
-| R4 | S = az VE (I = yeni VEYA I = biraz) | M = normal |
-| R5 | S = az VE I = uzun | M = üzgün |
-| R6 | H = sert | M = üzgün |
-| R7 | I = yeni | E = canlı |
-| R8 | I = biraz | E = orta |
-| R9 | I = uzun | E = yorgun |
-| R10 | S = çok | E = canlı |
-| R11 | H = hafif | E = canlı |
-| R12 | H = sert | E = yorgun |
+Sonuç: mutluluk **73,3**, enerji **73,3**. Eğriler telefondaki Beyin ekranından.
 
 ### Sonuç nereye gidiyor?
 
-- **Gözler:** boştayken mutluluk 65’in üstündeyse mutlu, mutluluk ya da enerji 35’in altındaysa yorgun göz görünür.
-- **Kalp gözler:** son dakikada 3 ve daha fazla dokunuş, mutluluk 60 ve üstü.
-- **Sohbet:** köprü puanları kelimeye çevirir; model duyguyu sayıyla değil kelimeyle bilir.
-- **Gösterim:** MOD ekranı, seri porttaki `/durum` ve `/bulanik S H I`, telefondaki **Beyin** ekranı.
+- **Gözlere.** Mutluluk 65'i geçince gözleri güler. Mutluluk ya da enerji 35'in altına inince yorgun bakar.
+- **Sohbete.** Köprü puanları "mutlusun, biraz yorgunsun" gibi kelimelere çevirip dil modeline verir.
+- **Sana.** Çalışan kuralları Buton 2 ile robotun ekranında, `/durum` ile seri monitörde ya da telefondaki Beyin ekranında görürsün.
 
-Telefondaki [hesaplama motoru](mobil/src/bulanik/motor.ts) robottaki eFLL ile aynı kümeleri ve kuralları kullanır. 990 örnekte aynı kurallar çalıştı, en büyük çıktı farkı 0,0001 puanın altında kaldı.
+<br clear="right">
 
----
+### 12 kural
 
-## Donanım
-
-Robot bilerek kutusuz, iki breadboard üzerinde modüler prototip olarak kuruldu.
-
-| Parça | Adet | Görevi |
-|---|---|---|
-| ESP32-S3 N16R8 geliştirme kartı (16 MB flash, 8 MB OPI PSRAM) | 1 | Ana kart |
-| INMP441 I2S MEMS mikrofon | 1 | Sesli soru |
-| MAX98357A I2S amfi | 1 | Hoparlörü sürer |
-| Hoparlör 8 Ω 3 W | 1 | Ses çıkışı |
-| 0,96" SSD1306 I2C OLED (128×64) | 1 | Yüz ve gözler |
-| MPU6050 (GY-521) ivmeölçer | 1 | Sallanma, eğilme, ters çevrilme ve sıcaklık |
-| TTP223B dokunma sensörü | 1 | Sevilme |
-| 6×6 tact buton | 2 | Bas-konuş ve mod |
-| Breadboard 830 nokta | 2 | Kart iki breadboard arasında |
-| USB-C güç soketi, 470 µF ve 100 nF kondansatörler | 1 takım | Amfinin ayrı 5 V beslemesi |
-
-> Amfi ayrı bir USB kablosundan beslenir. Böylece hoparlör akımı kartın hattından geçmez ve Wi-Fi akım tepeleriyle birleşip kartı resetlemez.
+| | Mutluluk | | Enerji |
+|:---:|:---|:---:|:---|
+| **R1** | sevilme çok → *mutlu* | **R7** | ilgisizlik yeni → *canlı* |
+| **R2** | sevilme orta ve ilgisizlik yeni → *mutlu* | **R8** | ilgisizlik biraz → *orta* |
+| **R3** | sevilme orta ve ilgisizlik biraz ya da uzun → *normal* | **R9** | ilgisizlik uzun → *yorgun* |
+| **R4** | sevilme az ve ilgisizlik yeni ya da biraz → *normal* | **R10** | sevilme çok → *canlı* |
+| **R5** | sevilme az ve ilgisizlik uzun → *üzgün* | **R11** | sallanma hafif → *canlı* |
+| **R6** | sallanma sert → *üzgün* | **R12** | sallanma sert → *yorgun* |
 
 <details>
-<summary>Pin haritası</summary>
+<summary><b>Kümelerin sınırları</b></summary>
 
-| İşlev | GPIO |
-|---|---|
-| Mikrofon WS / SCK / SD | 4 / 5 / 6 |
-| Amfi DIN / BCLK / LRC | 7 / 15 / 16 |
-| Buton 2 (mod) | 39 (`INPUT_PULLUP`) |
-| Buton 1 (bas-konuş) | 40 (`INPUT_PULLUP`) |
-| I2C SDA / SCL (OLED + MPU6050) | 41 / 42 |
-| TTP223B sinyal | 47 |
+| Değişken | Nasıl ölçülür? | Kümeler |
+|:---|:---|:---|
+| **Sevilme** (0–10) | Son 60 saniyedeki dokunuş sayısı | az (0, 0, 1, 3) · orta (1, 3.5, 3.5, 6) · çok (4, 7, 10, 10) |
+| **Sallanma** (0–2 g) | Son 2 saniyedeki en büyük ivme sapması, \|a\| − 1 g | sakin (0, 0, 0.2, 0.5) · hafif (0.3, 0.7, 0.7, 1.1) · sert (0.9, 1.3, 2, 2) |
+| **İlgisizlik** (0–120 sn) | Son etkileşimden bu yana geçen süre | yeni (0, 0, 10, 30) · biraz (15, 40, 40, 70) · uzun (50, 80, 120, 120) |
+| **Mutluluk** (0–100) | Hesaplanır | üzgün (0, 0, 20, 40) · normal (30, 50, 50, 70) · mutlu (60, 80, 100, 100) |
+| **Enerji** (0–100) | Hesaplanır | yorgun (0, 0, 20, 40) · orta (30, 50, 50, 70) · canlı (60, 80, 100, 100) |
 
-MPU6050 adresi `0x68`. Ayrıntılı kablolama ve parça notları: [`belgeler/referans/Pitircik.md`](belgeler/referans/Pitircik.md).
+Ortadaki iki sayısı eşit olanlar üçgen, diğerleri yamuk kümedir.
 
 </details>
 
----
+### Kendin dene
 
-## Kurulum ve çalıştırma
+1. Telefonda **Örnek modu dene → Beyin → Simülasyon** yolunu aç ve **Sıfırla**'ya bas. Yukarıdaki örneği görürsün.
+2. Yalnız sevilmeyi 8'e çıkar. Mutluluk **84,4**, enerji **78,2** olur.
+3. Robotta seri monitöre `/bulanik 0 1.8 10` yaz. Sert sallanan robotun mutluluğu **29,2**'ye düşer, enerjisi **50**'de kalır. Çünkü R7 enerjiyi yukarı, R12 aşağı çeker ve ikisi dengelenir.
 
-### Gerekenler
+### Klasik eşikten farkı
 
-- Windows bilgisayar ve **Python 3.11**
-- Ses ve sohbet için bir **OpenAI API anahtarı** (yalnızca ortam değişkeninde)
-- **2,4 GHz** Wi-Fi ya da Windows Mobil Etkin Nokta (ESP32 5 GHz ağları görmez, eduroam’a bağlanamaz)
-- Robota yazılım yüklemek için `arduino-cli`
-- Android telefon (7.0+, ARM64)
+Telefondaki **Deney** ekranı aynı girdileri iki yöntemle hesaplar. Her girişi 100 küçük adımda taradık ve ardışık iki sonuç arasındaki en büyük sıçramaya baktık:
+
+| | Klasik eşik | Bulanık mantık |
+|:---|---:|---:|
+| Mutluluk | 35 puan | **3,41 puan** |
+| Enerji | 70 puan | **3,41 puan** |
+
+Klasik modelde bir eşik geçilince ruh hâli birden değişiyor, bulanık modelde yumuşakça kayıyor. Sonuç seçilen eşiklere ve adım büyüklüğüne bağlı. Yöntem [Deney ve Karakter](belgeler/DENEY_VE_KARAKTER.md) belgesinde.
+
+## Telefon uygulaması
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="belgeler/gorseller/mobil-1.4.1/ana-koyu.webp">
+    <img src="belgeler/gorseller/mobil-1.4.1/ana-acik.webp" width="160" alt="Ana ekran: robotun yüzü, mutluluk, enerji ve sıcaklık">
+  </picture>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="belgeler/gorseller/mobil-1.4.1/beyin-koyu.webp">
+    <img src="belgeler/gorseller/mobil-1.4.1/beyin-acik.webp" width="160" alt="Beyin ekranı: üç kaydırıcı ve çalışan kurallar">
+  </picture>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="belgeler/gorseller/mobil-1.4.1/deney-koyu.webp">
+    <img src="belgeler/gorseller/mobil-1.4.1/deney-acik.webp" width="160" alt="Deney ekranı: 3B kontrol yüzeyi ve klasik modelle karşılaştırma">
+  </picture>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="belgeler/gorseller/mobil-1.4.1/karakter-koyu.webp">
+    <img src="belgeler/gorseller/mobil-1.4.1/karakter-acik.webp" width="160" alt="Karakter ekranı: kalp gözler ve bağ, güven, sevgi puanları">
+  </picture>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="belgeler/gorseller/mobil-1.4.1/asistan-koyu.webp">
+    <img src="belgeler/gorseller/mobil-1.4.1/asistan-acik.webp" width="160" alt="Asistan ekranı: açık sayaçlar ve yeni sayaç kurma">
+  </picture>
+</p>
+
+<p align="center">
+  <sub>Pıtırcık, Beyin, Deney, Karakter ve Asistan ekranları. 1.4.1 sürümünün örnek modu, ölçümler temsilî.</sub>
+</p>
+
+**[Android uygulamasını indir](https://github.com/NyancatGo/Pitircik/raw/refs/heads/main/ciktilar/mobil-1.4.1/Pitircik-1.4.1-arm64.apk)** (1.4.1, 37 MB, Android 7.0 ve üzeri, ARM64)
+
+Robot yanında değilse **Örnek modu dene** ile bütün ekranları gezebilirsin.
+
+- **Beyin** çalışan kuralları canlı gösterir, **Deney** klasik modelle karşılaştırır.
+- **Karakter** robotun hatırlayacağı takma adı, sevdiğin bir şeyi ve aranızdaki bağı tutar.
+- **Kumanda** yüzleri, oyunları ve melodileri, **Sunum** sahnede işe yarayan hızlı düğmeleri açar.
+- **Asistan** sayaç, alarm ve yapılacaklar listesidir, **Sohbet** ile yazılı soru sorarsın.
+
+## Kurulum
+
+**Gerekenler:** Windows bilgisayar, Python 3.11, OpenAI API anahtarı, 2,4 GHz Wi-Fi ya da Windows Mobil Etkin Nokta. Robota yazılım yükleyeceksen `arduino-cli`. ESP32 5 GHz ağları görmez ve eduroam'a bağlanamaz.
 
 ### 1. Köprüyü başlat
 
-Depo kökünde, Windows PowerShell’de:
+Depo klasöründe PowerShell aç:
 
 ```powershell
 py -3.11 -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r kopru\requirements.txt
 ```
 
-API anahtarını **Windows kullanıcı ortam değişkeni** olarak ekle. Anahtarı koda, dosyaya ya da sohbete yazma.
-
-*Başlat → "Hesabınız için ortam değişkenlerini düzenleyin" → Yeni → Ad: `OPENAI_API_KEY`*
-
-Sonra köprüyü aç:
+OpenAI anahtarını Windows ortam değişkeni olarak ekle: *Başlat → "Hesabınız için ortam değişkenlerini düzenleyin" → Yeni*, adı `OPENAI_API_KEY`. Sonra köprüyü aç:
 
 ```powershell
 .\kopru\kopru_baslat.bat
 ```
 
-Pencerede `OPENAI_API_KEY: VAR` ve `KOPRU HAZIR` satırlarını gör. Güvenlik Duvarı sorarsa **özel ağ** için izin ver. Pencere açık kaldıkça köprü çalışır. Anahtar yoksa köprü yine açılır ve robot çevrimdışı cümlelerle konuşur.
+`OPENAI_API_KEY: VAR` ve `KOPRU HAZIR` satırlarını görünce hazır. Güvenlik Duvarı sorarsa özel ağ için izin ver, pencereyi açık bırak.
 
-### 2. Robotu Wi-Fi’a bağla
+> **Dikkat:** Anahtarı koda, dosyaya ya da sohbete yazma. Anahtar yoksa köprü yine açılır, robot hazır cümlelerle konuşur.
 
-1. Bilgisayarda **Mobil etkin nokta**yı aç. Bandı **2,4 GHz** seç ve güç tasarrufunu kapat. Windows etkin noktasında bilgisayarın adresi her zaman `192.168.137.1` olur.
-2. Robot USB’deyken seri monitörü kapat ve [`araclar/wifi_ayarla.bat`](araclar/wifi_ayarla.bat) dosyasını çalıştır. Betik ağ adını ve köprü adresini bulur, şifreyi gizli sorar ve karta gönderir. Şifre dosyaya yazılmaz.
-3. Seri monitörü **115200 baud** ile açıp `/durum` yaz. `surum=2.4`, `WiFi=OK`, `Kopru=OK` ve `openai=var` görmelisin.
+### 2. Robota yazılımı yükle
+
+Kartta zaten 2.4 varsa bu adımı atla. Yüklemeden önce seri monitörü kapat.
+
+```powershell
+$fqbn = 'esp32:esp32:esp32s3:FlashMode=qio,FlashSize=16M,PSRAM=opi,PartitionScheme=app3M_fat9M_16MB,USBMode=hwcdc,CDCOnBoot=cdc'
+arduino-cli board list
+arduino-cli compile --fqbn $fqbn firmware\pitircik_ana
+arduino-cli upload -p COM5 --fqbn $fqbn firmware\pitircik_ana
+```
+
+`COM5` yerine `board list` çıktısındaki portu yaz.
 
 <details>
-<summary>Elle bağlama</summary>
+<summary><b>Arduino ortamını ilk kez kuruyorsan</b></summary>
 
-Seri monitör 115200 baud, satır sonu "Yeni satır":
+```powershell
+$esp = 'https://espressif.github.io/arduino-esp32/package_esp32_index.json'
+arduino-cli core update-index --additional-urls $esp
+arduino-cli core install esp32:esp32@4.0.0 --additional-urls $esp
+arduino-cli lib install --no-deps "ArduinoJson@7.4.3" "eFLL@1.5.1" "Adafruit BusIO@1.17.4" "Adafruit GFX Library@2.0.0" "Adafruit SSD1306@2.5.18" "FluxGarage RoboEyes@1.1.1"
+```
+
+</details>
+
+### 3. Robotu Wi-Fi'a bağla
+
+1. Bilgisayarda **Mobil etkin nokta**yı aç. Bandı **2,4 GHz** seç, güç tasarrufunu kapat.
+2. Robot USB'deyken seri monitörü kapat ve [`araclar/wifi_ayarla.bat`](araclar/wifi_ayarla.bat) dosyasını çalıştır. Ağ adını ve köprü adresini kendisi bulur, şifreyi gizli sorar.
+3. Seri monitörü 115200 baud ile aç ve `/durum` yaz. `surum=2.4`, `WiFi=OK`, `Kopru=OK` ve `openai=var` görmelisin.
+
+<details>
+<summary><b>Elle bağlama</b></summary>
+
+Seri monitörde satır sonunu "Yeni satır" yap:
 
 ```
 /ssid <ağ adı>
@@ -284,27 +290,14 @@ Seri monitör 115200 baud, satır sonu "Yeni satır":
 /durum
 ```
 
-Telefon etkin noktası kullanıyorsan `/kopru` satırına bilgisayarın o ağdaki adresini yaz. Bilgiler kartta saklanır, kaynak kodda yer almaz.
+Windows etkin noktasında bilgisayarın adresi her zaman `192.168.137.1` olur. Telefonun etkin noktasını kullanıyorsan `/kopru` satırına bilgisayarın o ağdaki adresini yaz.
 
 </details>
 
-### 3. Robota yazılım yükle (yeni kart ya da güncelleme)
-
-Arduino ortamı: ESP32 çekirdeği 4.0.0, ArduinoJson 7.4.3, eFLL 1.5.1, Adafruit GFX 2.0.0, Adafruit SSD1306 2.5.18, FluxGarage RoboEyes 1.1.1.
-
-```powershell
-arduino-cli board list
-$fqbn = 'esp32:esp32:esp32s3:FlashMode=qio,FlashSize=16M,PSRAM=opi,PartitionScheme=app3M_fat9M_16MB,USBMode=hwcdc,CDCOnBoot=cdc'
-arduino-cli compile --fqbn $fqbn firmware\pitircik_ana
-arduino-cli upload -p COM5 --fqbn $fqbn firmware\pitircik_ana
-```
-
-`COM5` yerine `board list` çıktısındaki portu yaz. Yüklemeden önce seri monitörü kapat.
-
 <details>
-<summary>İsteğe bağlı: imzalı robot bağlantısı</summary>
+<summary><b>İsteğe bağlı: imzalı robot bağlantısı</b></summary>
 
-[USB eşleştirme aracı](araclar/robot_eslestir.py) robotla köprü arasında ortak bir anahtar kurar. Anahtar ekrana yazılmaz. Bu işlem telefonun QR eşleştirmesinden bağımsızdır.
+[`robot_eslestir.py`](araclar/robot_eslestir.py) robotla köprü arasında ortak bir anahtar kurar. Telefonun QR eşleştirmesinden bağımsızdır.
 
 ```powershell
 .\.venv\Scripts\python.exe -m pip install pyserial
@@ -315,183 +308,67 @@ Ardından köprüyü yeniden başlat.
 
 </details>
 
-### 4. Telefona uygulamayı kur
+### 4. Telefonu bağla
 
-[**Pıtırcık 1.4.1 APK’yı indir**](https://github.com/NyancatGo/Pitircik/raw/refs/heads/main/ciktilar/mobil-1.4.1/Pitircik-1.4.1-arm64.apk) · [SHA-256](https://github.com/NyancatGo/Pitircik/raw/refs/heads/main/ciktilar/mobil-1.4.1/SHA256.txt) · [Paket klasörü](https://github.com/NyancatGo/Pitircik/tree/main/ciktilar/mobil-1.4.1)
+1. Depoya erişimi olan GitHub hesabınla [APK'yı indir](https://github.com/NyancatGo/Pitircik/raw/refs/heads/main/ciktilar/mobil-1.4.1/Pitircik-1.4.1-arm64.apk) ve kur. Dosyanın özeti [`SHA256.txt`](ciktilar/mobil-1.4.1/SHA256.txt) içinde.
+2. Bilgisayarda `http://127.0.0.1:5000/uygulama/eslestir` sayfasını aç.
+3. Telefonda **Pıtırcık'ı eşleştir → QR kodu okut** yolunu izle.
+4. **Sunum** ekranında Köprü ve Robot **Bağlı** olunca **Selam**'a bas.
 
-**Android 7.0 ve üzeri · ARM64 · 35,7 MiB · sürüm kodu 8**
-
-[Bu paketin kaynak kodu](https://github.com/NyancatGo/Pitircik/tree/614f6b9dfd54f1c6463a90d8b4c910587cf24c8e) · [Köprü kodu](kopru/) · [Robot yazılımı](firmware/pitircik_ana/)
-
-SHA-256  `e10cf1ce28d3df025fe885fe41edd5bc04b72b6e32146f91b17e030d82a4b8f7`
-
-Önceki [1.3.0 paketi ve sunum rehberi](ciktilar/mobil-1.3.0) arşivde kalır.
-
-1. Telefonda depoya erişimi olan GitHub hesabınla oturum aç ve APK’yı indir.
-2. APK’yı aç, gerekirse Android’in yükleme iznini onayla. Ders gösterimi için debug imzası kullanılır. Arşivdeki 1.3.0 ile paket adı ve imza sertifikası aynı. Önce mevcut uygulamayı kaldırmadan güncellemeyi dene.
-3. **Örnek modu dene → Keşfet → Beyin → Simülasyon** yolunu izle. Örnek mod robota komut göndermez.
-
-Kurulu APK için Metro ya da Expo Go gerekmez. Geliştirme ve APK derleme: [`mobil/README.md`](mobil/README.md).
-
-### 5. Telefonu eşleştir
-
-1. Bilgisayarda eşleştirme sayfasını aç: `http://127.0.0.1:5000/uygulama/eslestir`
-2. Telefonda **Pıtırcık’ı eşleştir → QR kodu okut**. Kamera izni vermek istemiyorsan **Elle bağlan** seçeneğiyle köprü adresini ve eşleştirme anahtarını gir.
-3. **Sunum** ekranında Köprü ve Robot göstergeleri **Bağlı** olmalı. **Selam** ile sesi dene.
-
-Telefon ve robot, bilgisayarla aynı yerel ağda olmalı. Başka ağdan bağlanmak için Tailscale kurulumu [takım kılavuzunda](belgeler/README_TAKIM.md#telefonu-her-yerden-bağlama-tailscale).
-
----
-
-## Robotu kullanma
-
-| Eylem | Tepki |
-|---|---|
-| **Buton 1** basılı tut, konuş, bırak | Soru köprüye gider, cevap sesli gelir |
-| **Buton 2** bir kez | 4 sn MOD ekranı: mutluluk, enerji, girişler, çalışan kurallar |
-| **Buton 2** çift tık | 3 turluk nefes egzersizi (4 sn al, 4 sn ver) |
-| Dokunma sensörüne dokun | Mutlu yüz; art arda 3 hızlı dokunuşta kıkırdama |
-| Sert salla | Başı döner (DIZZY), mutluluk düşer |
-| Eğ / yan yatır / ters çevir | O yöne bakar / uyur / şaşırır |
-| 60 sn kimse ilgilenmezse | Uykuya geçer; herhangi bir etkileşim uyandırır |
-| İki kez alkışla | Merak yüzüyle dikkat kesilir |
-
-Sesli örnekler: *"Bugün Bartın’da hava nasıl?"*, *"25 dakikalık Pomodoro başlat"*, *"Yarın sabah 8’de beni uyandır"*, *"Taş kâğıt makas oynayalım, ben taş"*, *"Bir ninni çalar mısın?"*
-
----
+Telefon, robot ve bilgisayar aynı yerel ağda olmalı. Başka bir ağdan bağlanmak için [Tailscale kurulumuna](belgeler/README_TAKIM.md#telefonu-her-yerden-bağlama-tailscale) bak. Kamera kullanmak istemezsen **Elle bağlan**'ı seç, eşleştirme anahtarı bilgisayardaki `kayitlar/uygulama_anahtari.txt` dosyasında.
 
 ## Seri komutlar
 
-Seri monitör **115200 baud**, satır sonu "Yeni satır". En sık kullanılanlar:
+Seri monitör 115200 baud, satır sonu "Yeni satır". En çok işe yarayanlar:
 
-| Komut | İş |
-|---|---|
-| `/durum` | Sürüm, yüz, M/E/S/H/I değerleri, kurallar, Wi-Fi, köprü, bellek |
-| `/bulanik S H I` | Bulanık mantığı elle dene, örn. `/bulanik 8 0 5` |
-| `/sor <metin>` | Mikrofonsuz yazılı soru |
-| `/yuz <ad>` | happy, sad, surprised, dizzy, listening, thinking, sleepy, idle |
-| `/mimik <ad>` | Güncel kart boşken kısa jest gösterir. `happy` kalp, `surprised` merak, `sad` çekingenlik, `sleepy` esneme |
-| `/ses <0-100>` | Ses seviyesi (kartta saklanır) |
-| `/uyku <sn>` | Uykuya geçme süresi |
-| `/ssid`, `/sifre`, `/kopru`, `/baglan` | Wi-Fi ve köprü ayarı |
-| `/cevrimdisi`, `/cevrimici` | Çevrimdışı modu zorla / kapat |
-| `/sohbet <ac\|kapa>` | Butonsuz dinleme |
-| `/unut` | Konuşma hafızasını sıfırla |
-| `/sayac` | Açık sayaçları listele (`/sayac iptal` hepsini iptal eder) |
-| `/demo` | Sunum profili: ses 85, uyku 60 sn, hafıza ve sayaçlar sıfırlanır |
-| `/yardim` | Komut listesi |
+| Komut | Ne yapar? |
+|:---|:---|
+| `/durum` | Sürümü, ruh hâlini, çalışan kuralları, Wi-Fi'ı ve köprüyü gösterir |
+| `/sor <metin>` | Mikrofonsuz soru sorar |
+| `/bulanik S H I` | Bulanık mantığı elle dener, örneğin `/bulanik 8 0 5` |
+| `/yuz <ad>` | Yüz gösterir: happy, sad, surprised, dizzy, listening, thinking, sleepy, idle |
+| `/mimik <ad>` | Kısa jest oynatır: happy, surprised, sad, sleepy |
+| `/ses <0-100>` | Sesi ayarlar ve kartta saklar. Önerilen 85 |
+| `/cevrimdisi`, `/cevrimici` | İnternetsiz modu açar ve kapatır |
+| `/demo` | Sunum ayarını yapar: ses 85, uyku 60 sn. **Konuşma hafızasını ve sayaçları siler** |
+| `/yardim` | Bütün komutları listeler |
 
-Tam liste (mikrofon kazancı, sıcaklık kalibrasyonu, gece modu, hareket ve diğerleri): [takım kılavuzu § 5](belgeler/README_TAKIM.md#5-seri-komutlar).
+Tam liste [takım kılavuzunun 5. bölümünde](belgeler/README_TAKIM.md#5-seri-komutlar).
 
----
+## Sorun giderme
 
-## Bulanık mantığı sınıfta göster
+| Belirti | İlk bakılacak yer |
+|:---|:---|
+| Robot Wi-Fi'a bağlanmıyor | Etkin noktanın bandı 2,4 GHz mi, güç tasarrufu kapalı mı? |
+| Hep hazır cümle söylüyor | Köprü penceresi açık mı? `/durum` çıktısında `Kopru=OK` ve `openai=var` olmalı |
+| Köprü açık ama robot bağlanmıyor | `/kopru 192.168.137.1`, ardından `/baglan` |
+| Köprü `403` veriyor | Robotun ağı izinli listede değil: [`kopru/ayarlar.py`](kopru/ayarlar.py) içindeki `IZINLI_AGLAR` |
+| Konuşuyor görünüyor ama ses yok | Amfinin ayrı USB kablosu takılı mı? Ses kısılmış olabilir, `/ses 85` dene |
+| Alarm kurmuyor | "Alarm kur", "beni uyandır" ya da "hatırlat" de. "Uyandırır mısın?" kalıbını henüz tanımıyor |
+| Telefon köprüyü bulamıyor | Aynı ağda mısınız? Güvenlik Duvarı'nda TCP 5000 açık mı? |
+| Telefondaki düğmeler kapalı | Robotun dinlemeyi, düşünmeyi ya da konuşmayı bitirmesini bekle |
+| Profil kaydedilmiyor (409) | Başka bir telefon değiştirmiş. Karakter ekranında **Güncel profili yükle**'ye bas |
 
-1. **Beyin → Ölçümü dondur** ile girişleri, çıkışları ve etkin kuralları aynı ölçümde sabitle.
-2. **Simülasyon → Sıfırla**. Sevilme 4, sallanma 0,20 g ve ilgisizlik 20 sn iken mutluluk ve enerji yaklaşık **73,3** olur.
-3. **Üyelik eğrileri** bölümünde 20 saniyenin hem "yeni" kümesine 0,50 hem de "biraz" kümesine 0,20 derecesiyle ait olduğunu göster.
-4. Sevilmeyi 8’e çıkar. Diğer girişler aynı kaldığında mutluluk **84,4**, enerji **78,2** olur.
-5. Robotta aynısı: seri monitörde `/bulanik 8 0 5` ve `/bulanik 0 1.8 10` ile farklı kuralların çalıştığını göster.
+Fazlası [takım kılavuzunun 8. bölümünde](belgeler/README_TAKIM.md#8-sık-sorunlar).
 
-**Robotta hesaplat** deneme sonucunu seri monitöre gönderir; canlı sensörler ve MOD ekranı değişmez.
+## Testler ve güncel durum
 
-> [!WARNING]
-> **Sunum profilini uygula** ve `/demo` komutu konuşma hafızasını ve sayaçları sıfırlar. Normal gösterim için bu adımı atlayabilirsin.
+Güncel sürümler robot **2.4** ve uygulama **1.4.1**. 23 Aralık 2026'da 741 kontrolün hepsi geçti:
 
----
+| Ne denendi? | Sonuç |
+|:---|:---|
+| Köprü | 561 kontrol, 9 protokol ve 18 karakter testi |
+| Asistan araçları | 57 kontrol |
+| Telefon uygulaması | 57 test, TypeScript ve ESLint temiz |
+| Dayanıklılık aracı, sahte sunucuyla | 28 kontrol |
+| Alkış algılama, yapay sesle | 11 kontrol |
 
-## Deney masası
+Telefondaki bulanık mantık motoru ile karttaki kod 42.099 noktada karşılaştırıldı. Her noktada aynı kurallar çalıştı, en büyük fark 0,00005 puan oldu. Robot yazılımı kartın uygulama alanının %83'ünü kullanıyor.
 
-**Bir sensör değeri eşiği geçtiğinde robotun ruh hâli ne kadar değişiyor?** Deney ekranında klasik eşik modeliyle 12 kurallı bulanık modeli aynı girdilerle çalıştırabilirsin.
-
-1. **Örnek modu dene → Deney** yolunu aç. Sevilme **4**, sallanma **0,20 g**, ilgisizlik **20 sn** olsun.
-2. Klasik mutluluk **50**, bulanık mutluluk **73,35** çıkar. R2 ve R3 birlikte çalışır. Kural yüzdeleri, her kuralın ne kadar etkin olduğunu gösterir.
-3. Sevilmeyi **8** yap. Mutluluk **84,44**, enerji **78,20** olur. 3B yüzeyde sallanma sabitken sevilme ve ilgisizlik değişir. Yükseklik seçtiğin çıkış puanıdır.
-
-### 300 sentetik ölçümde ne gördük?
-
-Her giriş için 100 adımda bir tarama yaptık. Diğer iki girişi sabit tuttuk. Tabloda her çıktı için aynı taramadaki iki ardışık ölçüm arasında gördüğümüz **en büyük değişim** yer alıyor.
-
-| Çıkış | Klasik eşik modeli | Bulanık model |
-|---|---:|---:|
-| Mutluluk | 35 puan | 3,41 puan |
-| Enerji | 70 puan | 3,41 puan |
-
-Bu taramalarda bulanık model daha küçük adımlarla değişti. Sonuçlar seçilen eşiklere ve adım büyüklüğüne bağlı. Gerçek sensörlerle karşılaştırmak için **Yeni kayıt başlat** düğmesine dokun. En fazla 300 nabız kaydedilir. Ekrandan çıkmadan önce CSV’yi paylaş.
-
-[Deney yöntemi ve CSV alanları](belgeler/DENEY_VE_KARAKTER.md) · [Klasik model](mobil/src/bulanik/deney.ts) · [Bulanık model](mobil/src/bulanik/motor.ts)
-
-## Karakter ve hafıza
-
-Kartın 12 kuralı mutluluk ve enerjiyi hesaplar. [Köprüdeki ikinci katman](kopru/karakter.py) bu iki sonucu dokunma, hareket ve profil puanlarıyla birleştirerek merak, stres, yakınlık, etkileşim isteği ve uyku eğilimini hesaplar.
-
-- **Karakter → Profili oluştur** ile bir takma ad ve sevdiğin bir şey gir. Sesli sohbet açıkken “Adım ne?” veya “Neyi severim?” diye sor.
-- **Otomatik yüz tepkileri ve erken uyku yüzü** başlangıçta kapalıdır. Açıp kaydettiğinde robot boşken en sık 90 saniyede bir tepki verir. Güncel kart kalp, merak, çekingenlik ve esneme jestlerini gösterir. Önceki kartlarda temel yüz ifadeleri kullanılır.
-- **“Aramız nasıl?”** ve **“Bana güveniyor musun?”** sorularını dene. Hızlı yanıt yolu açıkken köprü cevapları kaydedilmiş etkileşim puanlarından seçer. Yeni konuşma metinleri profile eklenmez.
-- **Ritmi yakala** oyununda dokunma ve hafif hareketle beş adımı tamamla. Örnek modda aynı oyunu ekrandaki düğmelerle deneyebilirsin.
-- **Deney → Son 24 saat** köprü açıldığından beri veri bulunan saatlerin ortalamasını gösterir. Köprü yeniden başlatılınca bu grafik sıfırlanır.
-
-> [!NOTE]
-> Profil aynı köprüye bağlı herkes için ortaktır. Ad, tercih, sevgi, güven ve sosyallik puanları bilgisayarda `kayitlar/karakter.json` dosyasında tutulur. **Profili sil** seçeneği otomatik tepkileri kapatır ve profil dosyasını kaldırır. Sesli yanıtlar mevcut ses hizmetlerine ve sohbet günlüğüne girebilir. Önceki sohbet kayıtları ayrı tutulur.
-
----
-
-## Klasör yapısı
-
-```
-Pitircik/
-├── firmware/
-│   └── pitircik_ana/        ESP32-S3 yazılımı (.ino + yüz, hareket, ses, alkış başlıkları)
-├── kopru/                   Python köprüsü
-│   ├── pitircik_kopru.py    Ana sunucu: ses, cevap, seslendirme
-│   ├── uygulama_api.py      Telefon API’si ve eşleştirme
-│   ├── asistan_araclari.py  Hava, sayaç, yapılacaklar, hesap, haber araçları
-│   ├── alarmlar.py          Saatli alarmlar (SQLite)
-│   ├── ayarlar.py           Modeller, sınırlar, kişilik talimatı
-│   ├── kopru_baslat.bat     Windows’ta tek tıkla başlatma
-│   └── test_*.py            Köprü testleri
-├── mobil/                   Expo / React Native uygulaması
-│   ├── app/                 Ekranlar (sekmeler, Beyin, Kumanda, Sunum, Teknik, Eşleştir)
-│   ├── src/bulanik/         Telefondaki bulanık mantık motoru ve grafikler
-│   └── __tests__/           Jest testleri
-├── araclar/                 Wi-Fi kurulumu, robot eşleştirme, ses üretimi, dayanıklılık testi
-├── belgeler/                Takım kılavuzu, demo senaryosu, raporlar, ekran görüntüleri
-├── ciktilar/mobil-1.3.0/    Önceki paket ve sunum rehberi
-├── ciktilar/mobil-1.4.1/    Güncel ARM64 APK ve SHA-256
-└── .github/workflows/       APK’yı GitHub Actions’ta derleyen iş akışı
-```
-
----
-
-## Doğrulama ve testler
-
-Bu sürümde köprü için 561 çevrimdışı kontrol ve 18 regresyon testi, mobilde 57 Jest testi geçti. TypeScript ve ESLint hata bildirmedi. Protokol, asistan, dayanıklılık, alkış, mobil web ve eFLL sonuçları önceki doğrulamaya aittir.
-
-| Kontrol | Sonuç |
-|---|---|
-| Köprü · çevrimdışı | 561 kontrol ve 18 regresyon testi geçti. Önceki sürümde 9 protokol testi geçti. |
-| Asistan araçları | 57 kontrol geçti |
-| Dayanıklılık aracı · sahte sunucu | 28 kontrol geçti |
-| Alkış algılama · sentetik ses | 11 kontrol geçti |
-| Mobil · Jest | 57 test geçti, canlı API testi atlandı |
-| Mobil · TypeScript ve ESLint | Temiz |
-| Mobil web · 12 ekran | 320, 390 ve 768 piksel genişliklerinde kontroller geçti. Altı araçtan geri dönüş, QR ekranından elle bağlantıya geçiş ve örnek sohbet denendi. |
-| Telefondaki motor ile eFLL karşılaştırması | 990 örnekte aynı etkin kurallar, en büyük fark 0,0001 puanın altında |
-| Android 1.4.1 | ARM64 APK derlendi. İmza, ZIP hizalaması, arşiv bütünlüğü ve sürüm bilgileri doğrulandı. |
-
-### ESP32-S3 derlemesi ve ek kontroller
-
-Arduino ESP32 4.0.0 ile N16R8 hedefi için derleme başarılı oldu. Uygulama **2.611.864 / 3.145.728 bayt (%83)**, global değişkenler **62.748 / 327.680 bayt (%19)** kullandı. Kart çalışırken en yüksek RAM kullanımı henüz ölçülmedi.
-
-Hareket sayacı bilgisayarda örnek ivme dizileriyle kontrol edildi. İki ayrı hafif hareket iki olay, tek kesintisiz hareket bir olay üretti. Sert sallama sayılmadı.
-
-- **14.091 giriş** bilgisayarda kartın eFLL 1.5.1 koduyla işlendi. Mutluluk ve enerji 0–100 aralığında kaldı, tüm kural maskeleri geçerliydi.
-- **10.000 durum mesajı** geçici profille Flask test istemcisinde işlendi. Profil sürümü korundu ve puanlar sınırları aşmadı.
-
-Bu iki ek kontrol önceki sürümde yapıldı. Fiziksel kartta OLED, ses, Wi-Fi, T8 sesli soru ve T15 dayanıklılık testleri ile gerçek telefonda kurulum henüz doğrulanmadı. [Cihaz provası adımları](belgeler/ROBOT_DOGRULAMA.md)
+> **Henüz eksik:** Bunlar bilgisayarda yapılan testler. 2.4 yazılımının kart üstündeki tam provası, 10 soruluk sesli soru testi, 30 dakikalık dayanıklılık testi ve gerçek telefonda kurulum henüz belgelenmedi. Adımlar [robot doğrulama kılavuzunda](belgeler/ROBOT_DOGRULAMA.md).
 
 <details>
-<summary>Testleri kendin çalıştır</summary>
+<summary><b>Testleri kendin çalıştır</b></summary>
 
 ```powershell
 .\.venv\Scripts\python.exe kopru\test_kopru.py --offline
@@ -509,58 +386,36 @@ npm test
 
 </details>
 
-[GitHub Actions](.github/workflows/apk.yml), ana dalda ve geliştirme dalında mobil değişiklikleri derler. Geliştirme dalında her yeni sürüm numarası için ayrı bir ön sürüm yayımlanır. Aynı numaralı sonraki derlemeler Actions çıktılarında kalır.
-
----
-
-Yeni köprünün istek sınırları, profil uyumluluğu ve cihaz provası için [robot doğrulama kılavuzuna](belgeler/ROBOT_DOGRULAMA.md) bak.
-
-## Sorun giderme
-
-| Belirti | İlk kontrol |
-|---|---|
-| Profil kaydedilemiyor veya silinemiyor (409) | Başka bir cihaz profili değiştirmiş veya silmiş olabilir. Karakter ekranında **Güncel profili yükle** seçeneğini kullan. Kaydedilmemiş düzenlemeler sıfırlanır. |
-| Telefonun sorusu reddediliyor (400) | Soru en fazla 200 karakter ve 250 UTF-8 baytı olabilir. Türkçe harfler birden fazla bayt tutabilir. |
-| Sayaç dosyası hatası (503) | Köprü günlüğünü ve kayıt klasörüne erişimi kontrol et. Günlük kota gerçekten dolduğunda 429 döner. |
-| Robot Wi-Fi’a bağlanmıyor | Etkin nokta **2,4 GHz** mi? "Otomatik" bant 5 GHz’e geçebilir. Güç tasarrufu kapalı mı? |
-| Robot hep çevrimdışı cümle söylüyor | `/durum` → `WiFi=OK`, `Kopru=OK`, `openai=var` olmalı. Köprü penceresi açık mı? |
-| Köprü bağlı, robot çevrimdışı | Kartta `/durum` ile köprü adresini kontrol et (`/kopru 192.168.137.1`, `/baglan`). |
-| Telefon köprüyü göremiyor | Aynı yerel ağ, köprü penceresi ve Güvenlik Duvarı’nda TCP 5000 izni. |
-| Sohbet yanıt vermiyor | Köprüde `OPENAI_API_KEY: VAR` satırı ve bilgisayarın interneti. |
-| Ses yok, robot konuşuyor görünüyor | Amfinin ayrı USB kablosunu kontrol et; önce amfi, sonra kart takılır. |
-| Köprü robota `403` veriyor | Köprü yalnız izinli yerel ağlardan istek kabul eder: `kopru/ayarlar.py` → `IZINLI_AGLAR`. |
-| Kumanda tuşları kapalı | Robotun dinlemeyi, düşünmeyi ya da konuşmayı bitirmesini bekle. |
-| Windows’ta Android derlenmiyor | [NDK sürümü ve uzun dosya yolu çözümü](mobil/README.md). |
-
-Daha fazlası: [takım kılavuzu § 8](belgeler/README_TAKIM.md#8-sık-sorunlar).
-
----
-
 ## Güvenlik ve gizlilik
 
-- OpenAI anahtarı **yalnızca** `OPENAI_API_KEY` ortam değişkenindedir; kodda, günlükte ve seri çıktıda yer almaz.
-- Wi-Fi şifresi yalnızca kartın belleğinde durur, geri yazdırılmaz.
-- Köprü yalnızca izinli yerel ağlardan istek kabul eder. Telefon QR koduyla eşleşir.
-- Bütçe koruması: günde en fazla 300 istek, en fazla 6 sn kayıt. Soru günlüğünde ses saklanmaz.
-- Eşleştirme anahtarları, kişisel kayıtlar (`kayitlar/`), sanal ortamlar ve imza dosyaları depoya girmez.
+- OpenAI anahtarı yalnız bilgisayardaki ortam değişkeninde durur. Kodda, günlükte ve robotta yer almaz.
+- Wi-Fi şifresi yalnız kartta saklanır ve geri yazdırılmaz.
+- Köprü yalnız izinli yerel ağlardan istek kabul eder. Telefon ayrıca eşleştirme anahtarı ister.
+- Sorduğun soru cevap için OpenAI'ye gider. Köprü ses kaydını saklamaz, soru ve cevap metnini yalnız bilgisayardaki `kayitlar/` klasörüne yazar. Bu klasör depoya girmez.
+- Günde 300 istek ve soru başına 6 saniyelik kayıt sınırı bütçeyi korur.
 
----
+## Depoda ne nerede?
 
-## Belgeler
+| Klasör | İçinde |
+|:---|:---|
+| [`firmware/`](firmware/pitircik_ana/) | Robotun yazılımı: ana dosya ile yüz, hareket, ses ve alkış kodları |
+| [`kopru/`](kopru/) | Python köprüsü: sunucu, asistan araçları, alarmlar, telefon API'si ve testleri |
+| [`mobil/`](mobil/) | Expo ve React Native uygulaması, telefondaki bulanık mantık motoru |
+| [`araclar/`](araclar/) | Wi-Fi kurulumu, robot eşleştirme, ses üretimi, dayanıklılık testi |
+| [`ciktilar/`](ciktilar/) | Hazır APK'lar ve özetleri |
+| [`belgeler/`](belgeler/) | Kılavuzlar, raporlar ve görseller |
 
-| Belge | İçerik |
-|---|---|
-| [Robot doğrulama kılavuzu](belgeler/ROBOT_DOGRULAMA.md) | Kart uyumluluğu, profil sürümleri, OLED jestleri ve fiziksel prova |
-| [Deney ve Karakter](belgeler/DENEY_VE_KARAKTER.md) | Deney adımları, sensör kayıtları, profil ve geri dönüş |
-| [Proje incelemesi](belgeler/PROJE_ANALIZI_2026-12-19.md) | Geliştirme öncesi bulgular ve test kapsamı |
-| [Takım kılavuzu](belgeler/README_TAKIM.md) | Kurulum, tüm seri komutlar, kullanım, sık sorunlar, demo günü listesi |
+| Belge | Ne zaman lazım olur? |
+|:---|:---|
+| [Takım kılavuzu](belgeler/README_TAKIM.md) | Kurulum, bütün komutlar, sık sorunlar, demo günü listesi |
 | [Demo senaryosu](belgeler/DEMO_SENARYOSU.md) | 7–8 dakikalık sunum akışı ve konuşmacı cümleleri |
-| [Mobil uygulama](mobil/README.md) | Expo ile geliştirme, APK derleme, yerel kontroller |
-| [Yazılım inceleme raporu](belgeler/PITIRCIK_YAZILIM_INCELEME_RAPORU.md) | Kod incelemesi ve bulgular |
-| [Mobil geliştirme raporu](belgeler/MOBIL_GELISTIRME_RAPORU.md) | Mobil uygulamanın gelişimi |
-| [Donanım ve iş dosyası](belgeler/referans/Pitircik.md) | Parça listesi, pin haritası, kablolama kuralları |
-| [Proje geçmişi](belgeler/CLAUDE_DEVIR_BAGLAMI.md) | Geliştirme süreci ve kararlar |
+| [Donanım planı](belgeler/referans/Pitircik.md) | Parça listesi, kablolama ve sunum için hazır cevaplar |
+| [Robot doğrulama](belgeler/ROBOT_DOGRULAMA.md) | 2.4'e geçiş ve kart üstünde prova |
+| [Deney ve Karakter](belgeler/DENEY_VE_KARAKTER.md) | Deney yöntemi, CSV alanları, profil ve oyun |
+| [Uygulamayı geliştirme](mobil/README.md) | Expo ile çalışma ve APK derleme |
+
+Raporlar ve geçmiş: [proje incelemesi](belgeler/PROJE_ANALIZI_2026-12-19.md) · [yazılım incelemesi](belgeler/PITIRCIK_YAZILIM_INCELEME_RAPORU.md) · [mobil geliştirme](belgeler/MOBIL_GELISTIRME_RAPORU.md) · [geliştirme günlüğü](belgeler/CLAUDE_DEVIR_BAGLAMI.md)
 
 ---
 
-<sub>Pıtırcık · Bartın Üniversitesi · BTS421 Robotik Programlama · 2026</sub>
+<p align="center"><sub>Pıtırcık · Bartın Üniversitesi · 2026</sub></p>
