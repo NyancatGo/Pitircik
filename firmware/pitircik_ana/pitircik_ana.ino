@@ -400,7 +400,7 @@ static volatile int gOfflineIdx = 0;
 
 static volatile PitircikState gState = ST_IDLE;
 static volatile uint32_t gNabizIste = 0;       // UI durum degisince erken nabiz ister (0 = yok)
-static constexpr char YAZILIM_SURUMU[] = "2.4";
+static constexpr char YAZILIM_SURUMU[] = "2.4.1";
 static portMUX_TYPE gOlcumMux = portMUX_INITIALIZER_UNLOCKED;
 static volatile uint32_t gOyunDokun = 0, gOyunHareket = 0;
 static volatile float gLastM = 50.0f, gLastE = 50.0f, gLastS = 0.0f, gLastH = 0.0f, gLastI = 0.0f;
@@ -1406,7 +1406,8 @@ static bool klipBilgi(uint8_t tur, const AdpcmSes **liste, int *adet, DuyguTipi 
 
 static bool klipDurumUygun(bool dolgu) {
   if (dolgu) return gState == ST_THINKING;
-  return gState != ST_LISTENING && gState != ST_THINKING && gState != ST_TALKING;
+  // Buton 1 basiliysa siradaki tepki klibi baslamaz; yoksa kayit klip bitene kadar beklerdi.
+  return !gPttHeld && gState != ST_LISTENING && gState != ST_THINKING && gState != ST_TALKING;
 }
 
 // 256 ornek coz, olcekle, stereo yaz. Cagiran amp kilidini tutar. Dudak = playMonoRam RMS.
@@ -3341,7 +3342,10 @@ static void netTask(void *pv) {
         case CMD_REC:        doRecord(cmd); break;
         case CMD_REC_OTO:    doRecordOto(cmd); break;
         case CMD_ASK_TEXT:   doAskText(cmd); break;
-        case CMD_SFX:        sfxPlay(cmd.arg); break;
+        case CMD_SFX:
+          // Tepki klibi calarken bip bekletilmez: ag gorevi klip boyunca durur, bip de gec calardi.
+          if (ampMusait()) sfxPlay(cmd.arg);
+          break;
         case CMD_ALARM_ZIL:
           if (cmd.reqId != gActiveReqId) break;
           gGeceMuaf = true;                  // alarm gece de tam ses
@@ -3357,6 +3361,7 @@ static void netTask(void *pv) {
                        gState != ST_LISTENING && gState != ST_THINKING && gState != ST_TALKING;
           teslimOnayla(cmd.teslimId, hazir);
           if (!hazir) break;
+          uzakOnayiGonder(cmd.reqId);     // melodi bitene kadar nabiz yok; telefon onayi simdi alsin
           Answer melodi{};
           melodi.real = true;
           melodi.melodi = cmd.arg;
