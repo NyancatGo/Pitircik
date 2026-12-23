@@ -18,11 +18,11 @@ import uygulama_api as U
 
 
 class _ApiHatasi(Exception):
-    """openai.APIStatusError yerine: yalnız durum kodu ve hata türü."""
+    """openai.APIStatusError yerine: yalnız HTTP durumu ve hata kodu."""
 
-    def __init__(self, status_code, tur=""):
-        super().__init__(f"Error code: {status_code} - {tur}")
-        self.status_code = status_code
+    def __init__(self, status_code, code=None):
+        super().__init__(f"Error code: {status_code}")
+        self.status_code, self.code = status_code, code
 
 
 class YeniSurum(unittest.TestCase):

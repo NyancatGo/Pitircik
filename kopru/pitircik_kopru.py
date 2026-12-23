@@ -286,7 +286,7 @@ def _gecici_hata(exc) -> bool:
     """Bağlantı, zaman aşımı, sunucu (5xx) ya da anlık hız sınırı. Biten kredi ve hatalı anahtar geçici değildir."""
     ad, kod = type(exc).__name__, getattr(exc, "status_code", None)
     return ("Timeout" in ad or "Connection" in ad or (isinstance(kod, int) and kod >= 500)
-            or (kod == 429 and "insufficient_quota" not in str(exc)))
+            or (kod == 429 and getattr(exc, "code", None) != "insufficient_quota"))
 
 
 def _siradaki_model(exc, bas: float, etiket: str) -> bool:
