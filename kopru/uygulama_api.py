@@ -6,8 +6,10 @@ Robot bu modüle izinli ağdan nabız atar. Robot anahtarı ayarlandığında na
 Uygulama X-Uygulama-Anahtari başlığıyla konuşur; anahtar kayitlar/uygulama_anahtari.txt'de
 durur ve yalnızca 127.0.0.1'den açılan /uygulama/eslestir sayfasında QR ile gösterilir.
 
-Bu modül OpenAI'ye HİÇ gitmez; /uygulama/sor yalnızca robotun mevcut /sor -> /ask_text
-yolunu tetikleyen bir seri komut kuyruğa ekler. Komut ve eylem kuyrukları kilitlidir.
+OpenAI'ye giden TEK uç /uygulama/duy'dur: telefonda basılı tutarak söylenen sesi yazıya çevirir ve yalnız
+metni döndürür (köprünün kendi stt_cagri işleviyle; günlük kotadan bir istek düşer). Öteki uçlar OpenAI'ye
+gitmez; /uygulama/sor yalnızca robotun mevcut /sor -> /ask_text yolunu tetikleyen bir seri komut kuyruğa ekler.
+Komut ve eylem kuyrukları kilitlidir.
 """
 import hmac
 import io
@@ -52,6 +54,7 @@ ROBOT_ISTEK_TAVAN_SN = 30.0      # firmware'in HTTP bekleme süresini az bir pay
 UYGULAMA_AKTIF_SN = 8.0         # telefon bu sürede köprüye geldiyse robot sık nabız atar (yoksa seyrek)
 SORU_MAX = 200
 SOYLE_MAX = 200                 # seri satır 255 bayt tavanına sığmalı
+SES_EN_AZ_BAYT = 16000          # 0,5 sn: robottaki bas-konuş butonuyla aynı alt sınır
 GECMIS_SAAT = 24                # ruh hâli grafiği: son 24 saat, dakikada bir örnek
 
 _DURUMLAR = ("IDLE", "LISTENING", "THINKING", "TALKING", "HAPPY", "SAD", "SURPRISED", "DIZZY", "SLEEPY")
@@ -72,7 +75,16 @@ _teslim_sonuclari = {}          # kimlik -> (monotonic, sonuç)
 _robot_baslangic = None
 _sohbet_surum = 0
 _uygulama_son = None            # son geçerli anahtarlı uygulama isteği (monotonic)
-_ses_bitis = 0.0                # robotun çaldığı sesin tahmini bitişi (monotonic); yeni nabız ya da istek sıfırlar
+# Robotun ağ görevi ses çalarken nabız atamaz. Konuştuğunu ve hâlâ burada olduğunu, verdiğimiz sesin süresinden
+# biliriz. _ses_sira'dan sonra nabız gelirse gerçek durum yine önceliklidir.
+MELODI_SN = {"neseli": 5.4, "dogum_gunu": 9.9, "kucuk_yildiz": 12.8, "ninni": 13.5}   # firmware MEL_* toplamları
+OYUN_ANIM_SN = 2.2              # firmware OYUN_ANIM_MS: ses inmiş olsa da konuşma animasyondan sonra başlar
+SES_PAY_SN = 3.0                # indirme, dolgu sözü ve ilk nabız payı (yalnız çevrimiçi sayılmak için)
+SES_BEKLEME_SN = 16.0           # cevap verildi, ilk ses parçası üretiliyor: robot hâlâ düşünüyor (PARCA_BEKLEME_SN + pay)
+_ses_sira = -1
+_dusunme_bitis = _konusma_bitis = 0.0
+_melodi_sn = _oyun_sn = 0.0
+_calma_bitis = 0.0
 
 _kopru = None                   # pitircik_kopru modülü (dairesel import olmasın diye kayıt sırasında verilir)
 
@@ -346,29 +358,43 @@ def robot_goruldu():
             _son_gorulme = _simdi()
 
 
+def robot_cevabi(eylemler):
+    """Robota cevap JSON'u verildi: ses parçalarından önce animasyon, sonra melodi var mı?"""
+    global _ses_sira, _dusunme_bitis, _konusma_bitis, _calma_bitis, _melodi_sn, _oyun_sn
+    with _kilit:
+        _ses_sira, _dusunme_bitis = _nabiz_sira, _simdi() + SES_BEKLEME_SN
+        _konusma_bitis = _calma_bitis = 0.0
+        _melodi_sn = sum(MELODI_SN.get(e.get("ad"), 0.0) for e in eylemler or () if e.get("tur") == "melodi")
+        _oyun_sn = OYUN_ANIM_SN if any(e.get("tur") in ("zar", "yazitura", "tkm") for e in eylemler or ()) else 0.0
+
+
+def robot_sesi(ilk, sn):
+    """Robota sn saniyelik ses verildi; parçalar sırayla çalınır."""
+    global _ses_sira, _dusunme_bitis, _konusma_bitis, _calma_bitis
+    with _kilit:
+        if _son_durum is None or request.remote_addr != _robot_adres:
+            return
+        simdi = _simdi()
+        _dusunme_bitis = 0.0
+        _konusma_bitis = (simdi + _oyun_sn if ilk else max(simdi, _konusma_bitis)) + sn
+        _calma_bitis = _konusma_bitis + _melodi_sn
+        _ses_sira = _nabiz_sira
+
+
 @contextmanager
 def robot_istegi():
     """HTTP yanıtı hazırlanırken aynı robota ait çalışmayı mobilde görünür tut."""
-    global _son_gorulme, _ses_bitis
+    global _son_gorulme
     istek = object()
     with _kilit:
         if _son_durum is not None and request.remote_addr == _robot_adres:
             _son_gorulme = _simdi()
-            _ses_bitis = 0.0                          # yeni soru: önceki ses kesildi
             _robot_istekleri[istek] = (_son_gorulme, _nabiz_sira)
     try:
         yield
     finally:
         with _kilit:
             _robot_istekleri.pop(istek, None)
-
-
-def robot_ses_caliyor(sure_sn):
-    """Robot konuşurken ya da melodi çalarken nabız atamaz; telefon onu yine konuşuyor ve çevrimiçi görsün."""
-    global _ses_bitis
-    with _kilit:
-        if _son_durum is not None and request.remote_addr == _robot_adres:
-            _ses_bitis = max(_ses_bitis, _simdi()) + sure_sn
 
 
 def _aktif_robot_istekleri_kilitli(simdi):
@@ -380,20 +406,23 @@ def _robot_durumu_kilitli(istekler):
     # İstekten sonra gelen gerçek robot durumu her zaman önceliklidir.
     if durum is not None and durum != "TALKING" and _nabiz_sira in istekler:
         return "THINKING"
-    if durum is not None and _simdi() < _ses_bitis:
-        return "TALKING"
+    if durum is not None and _ses_sira == _nabiz_sira:
+        if _simdi() < _konusma_bitis:
+            return "TALKING"
+        if _simdi() < _dusunme_bitis and durum != "TALKING":
+            return "THINKING"
     return durum
 
 
-def _cevrimici_kilitli(simdi):
-    # Ses bitince robotun yeniden nabız atması birkaç saniye sürebilir.
-    return _son_durum is not None and (simdi - _son_gorulme < CEVRIMICI_SN or simdi < _ses_bitis + 3.0
-                                       or bool(_aktif_robot_istekleri_kilitli(simdi)))
+def _caliyor_kilitli(simdi):
+    return _ses_sira == _nabiz_sira and simdi < _calma_bitis + SES_PAY_SN
 
 
 def _cevrimici_mi():
     with _kilit:
-        return _cevrimici_kilitli(_simdi())
+        simdi = _simdi()
+        return _son_durum is not None and (simdi - _son_gorulme < CEVRIMICI_SN or _caliyor_kilitli(simdi)
+                                           or bool(_aktif_robot_istekleri_kilitli(simdi)))
 
 
 def _mesgul_kontrol():
@@ -407,7 +436,7 @@ def _mesgul_kontrol():
 
 @bp.route("/robot/nabiz", methods=["POST"])
 def robot_nabiz():
-    global _son_durum, _son_gorulme, _nabiz_sira, _robot_baslangic, _robot_adres, _ses_bitis
+    global _son_durum, _son_gorulme, _nabiz_sira, _robot_baslangic, _robot_adres, _ses_sira, _calma_bitis
     if not request.content_length or request.content_length > 8192:
         return _hata("nabiz boyutu gecersiz", 400)
     ham = request.get_json(silent=True)
@@ -440,15 +469,15 @@ def robot_nabiz():
             while _gecmis and simdi - _gecmis[0][0] > GECMIS_SAAT * 3600:
                 _gecmis.popleft()
         _robot_baslangic = baslangic
-        _ses_bitis = 0.0
         while _teslimler and _teslimler[0][1] != baslangic:
             _, _, paket = _teslimler.popleft()
             _teslim_sonuclari[paket["id"]] = (simdi, "baglanti_degisti")
         if _teslimler and _teslimler[0][2]["id"] == onay and isinstance(uygulandi, bool):
             _, _, paket = _teslimler.popleft()
+            eylem = paket.get("eylem") or {}
+            if uygulandi and eylem.get("tur") == "melodi":     # robot şimdi çalmaya başlıyor
+                _ses_sira, _calma_bitis = _nabiz_sira, simdi + MELODI_SN.get(eylem.get("ad"), 0.0)
             _teslim_sonuclari[onay] = (simdi, "uygulandi" if uygulandi else "reddedildi")
-            if uygulandi and (sure := A.melodi_suresi(paket.get("eylem"))):
-                _ses_bitis = simdi + sure             # onay gelince melodi başlar, bitene kadar nabız gelmez
         _temizle_kilitli(simdi)
         teslim = _teslimler[0][2] if _teslimler else None
         komutlar = [s for _, s in list(_komutlar)[:NABIZ_KOMUT_MAX]]
@@ -530,7 +559,7 @@ def uygulama_durum():
         robot = dict(_son_durum) if _son_durum else None
         istekler = _aktif_robot_istekleri_kilitli(simdi)
         gecen = round(simdi - _son_gorulme, 1) if robot else None
-        cevrimici = _cevrimici_kilitli(simdi)
+        cevrimici = robot is not None and _cevrimici_mi()
         if robot:
             robot["durum"] = _robot_durumu_kilitli(istekler)
         surum = _sohbet_surum
@@ -623,6 +652,37 @@ def uygulama_sor():
     # Seri satır, sonlandırıcı hariç 255 bayt; Türkçe harf ortasında kesme.
     satir = "/sor " + metin
     return _kuyruga_al("komut", satir)
+
+
+@bp.route("/uygulama/duy", methods=["POST"])
+def uygulama_duy():
+    """Telefonun mikrofonu: 16 kHz, 16 bit, tek kanal ham ses -> {"metin": ...}. Konuşma yoksa metin boştur.
+
+    Robota bir şey göndermez. Telefon metni kendi denetiminden geçirip /uygulama/sor ile sorar."""
+    if not request.content_length:
+        return _hata("Ses gelmedi.")
+    if request.content_length > ayarlar.MAX_ASK_BYTES:
+        return _hata("Kayıt en fazla 6 saniye olabilir.", 413)
+    pcm = request.get_data(cache=False)
+    pcm = pcm[: len(pcm) // 2 * 2]
+    if len(pcm) < SES_EN_AZ_BAYT:
+        return _hata("Kayıt çok kısa.")
+    hata = _mesgul_kontrol()        # robot soruyu zaten alamayacaksa kota harcama
+    if hata:
+        return hata
+    kota = _kopru._on_kontrol()
+    if kota:
+        # 503 telefonda "robot çevrimdışı" demektir; burada eksik olan robot değil, köprünün OpenAI'si ya da kotası.
+        return _hata("Günlük soru sınırı doldu.", 429) if kota[1] == 429 \
+            else _hata("Köprü şu an sesi yazıya çeviremiyor.", 502)
+    t0 = time.monotonic()
+    try:
+        duyulan, _ = _kopru.stt_cagri(_kopru._client, pcm)
+    except Exception as ex:  # noqa: BLE001
+        _kopru.log(f"  [HATA] /uygulama/duy: {type(ex).__name__}: {_kopru.guvenli_metin(ex)}")
+        return _hata("Ses yazıya çevrilemedi. Tekrar dene.", 502)
+    _kopru.log(f"  [TELEFON] {len(pcm) / 32000:.1f} sn ses yaziya cevrildi ({time.monotonic() - t0:.1f} sn)")
+    return jsonify({"metin": "" if _kopru._bos_duyulan(duyulan) else metin_temizle(duyulan)})
 
 
 @bp.route("/uygulama/soyle", methods=["POST"])

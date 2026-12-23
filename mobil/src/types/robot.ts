@@ -165,11 +165,20 @@ export type YuzStili =
   | 'thinking'
   | 'talking'
   | 'happy'
+  | 'love'
   | 'sad'
   | 'surprised'
   | 'dizzy'
   | 'sleepy'
   | 'offline';
+
+const DUYGULAR: Record<string, string> = {
+  mutlu: 'Mutlu', uzgun: 'Üzgün', saskin: 'Şaşkın', notr: 'Sakin',
+};
+
+export function duyguYazisi(duygu: string): string {
+  return DUYGULAR[duygu] ?? '';
+}
 
 export function durumYazisi(robot: Robot): string {
   if (!robot.cevrimici) return "Pıtırcık'a ulaşamıyorum.";
@@ -187,7 +196,7 @@ export function durumYazisi(robot: Robot): string {
     case 'SURPRISED':
       return 'Pıtırcık şaşırdı!';
     case 'DIZZY':
-      return 'Pıtırcığın başı döndü!';
+      return 'Pıtırcık’ın başı döndü!';
     case 'SLEEPY':
       return 'Pıtırcık uyukluyor…';
     default:

@@ -1,15 +1,18 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
+import { useReducedMotion } from 'react-native-reanimated';
 import Slider from '@react-native-community/slider';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { soruOlc } from '@/src/api/soru';
 import { useRobotKomut } from '@/src/bilesen/useRobotKomut';
 import { YUZ_W, YUZ_H } from '@/src/components/yuzModel';
+import OyunSahnesi, { type OynananOyun } from '@/src/components/OyunSahnesi';
 import RobotYuzu from '@/src/components/RobotYuzu';
 import { GeriTusu, Kart, Tus } from '@/src/components/Ortak';
 import { useTema } from '@/src/tema/useTema';
 import type { RobotDurumu } from '@/src/types/robot';
+import { ornekOyun, oyunAyristir, type OyunTuru } from '@/src/veri/oyun';
 
 const YUZLER = [
   { ad: 'Boşta', deger: 'IDLE' },
@@ -56,16 +59,39 @@ export default function KumandaEkrani() {
     </Text>
   );
   const [ses, setSes] = useState<number | null>(null);
-  const [oyunNotu, setOyunNotu] = useState<string | null>(null);
+  const [oyun, setOyun] = useState<OynananOyun | null>(null);
+  const liste = useRef<React.ComponentRef<typeof ScrollView>>(null);
+  const azalt = useReducedMotion();
+  // Oyun sahnesi son kartın altında açılır; tuşa basan görsün diye oraya kayar.
+  useEffect(() => {
+    if (!oyun) return;
+    const zaman = setTimeout(() => liste.current?.scrollToEnd({ animated: !azalt }), 60);
+    return () => clearTimeout(zaman);
+  }, [oyun, azalt]);
+  const oyunNo = useRef(0);
   const sesDeger = ses ?? robot?.ses ?? 85;
   const kilitli = komut.calisiyor || (!komut.ornekMod && !komut.olcum.canli);
   const cakismaz = kilitli || komut.mesgul;
   const melodiKilit = cakismaz || robot?.uzak_melodi === false || (!komut.ornekMod && !komut.api);
   const onizlenen = komut.mesgul ? null : onizleme;
 
+  function oyna(tur: OyunTuru, tamam: string) {
+    if (komut.ornekMod) setOyun({ ...ornekOyun(tur), no: ++oyunNo.current, ornek: true });
+    void komut.calistir(async () => {
+      try {
+        const { sonuc } = await komut.api!.oyun({ tur, adet: tur === 'zar' ? 2 : undefined, oyuncu: tur === 'tkm' ? 'tas' : undefined });
+        const oynanan = oyunAyristir(tur, sonuc);
+        if (oynanan) setOyun({ ...oynanan, no: ++oyunNo.current, ornek: false });
+      } catch (e) {
+        setOyun(null);                     // başarısız oyunun yerinde öncekinin sonucu durmasın
+        throw e;
+      }
+    }, tamam);
+  }
+
   return (
     <View style={{ flex: 1, backgroundColor: tema.zemin }}>
-      <ScrollView contentContainerStyle={[styles.icerik, { paddingTop: insets.top + 12, paddingBottom: insets.bottom + 28 }]} keyboardShouldPersistTaps="handled">
+      <ScrollView ref={liste} contentContainerStyle={[styles.icerik, { paddingTop: insets.top + 12, paddingBottom: insets.bottom + 28 }]} keyboardShouldPersistTaps="handled">
         <GeriTusu tema={tema} />
         <Text accessibilityRole="header" style={[styles.baslik, { color: tema.metin }]}>Kumanda</Text>
         <Text style={[styles.alt, { color: tema.ikincilMetin }]}>
@@ -75,7 +101,7 @@ export default function KumandaEkrani() {
         <View style={[styles.sahne, { backgroundColor: tema.yuzZemin }]}>
           <View style={{ height: YUZ_H * scale, justifyContent: 'center' }}>
             <View style={{ transform: [{ scale }] }}>
-              <RobotYuzu durum={onizlenen?.deger ?? robot?.durum} cevrimici={Boolean(onizlenen || komut.ornekMod || komut.olcum.canli)} koyu mutluluk={robot?.m} enerji={robot?.e} />
+              <RobotYuzu durum={onizlenen?.deger ?? robot?.durum} cevrimici={Boolean(onizlenen || komut.ornekMod || komut.olcum.canli)} koyu mutluluk={robot?.m} enerji={robot?.e} sevilme={onizlenen ? 0 : robot?.s} />
             </View>
           </View>
           {onizlenen ? <Text style={{ color: tema.goz, lineHeight: 19 }}>Önizleme · {onizlenen.ad}</Text> : <View style={{ height: 19 }} />}
@@ -157,25 +183,10 @@ export default function KumandaEkrani() {
               </Pressable>
             ))}
           </View>
-          <Tus ad="İki zar at" tema={tema} ikincil disabled={cakismaz || (!komut.api && !komut.ornekMod)} onPress={() => {
-            void komut.calistir(async () => {
-              const { sonuc } = await komut.api!.oyun({ tur: 'zar', adet: 2 });
-              if (Array.isArray(sonuc?.sonuclar)) setOyunNotu('Zarlar: ' + sonuc.sonuclar.join(' ve '));
-            }, 'Zarlar atıldı.');
-          }} />
-          <Tus ad="Yazı-tura" tema={tema} ikincil disabled={cakismaz || (!komut.api && !komut.ornekMod)} onPress={() => {
-            void komut.calistir(async () => {
-              const { sonuc } = await komut.api!.oyun({ tur: 'yazitura' });
-              setOyunNotu(sonuc?.sonuc === 'tura' ? 'Tura geldi.' : 'Yazı geldi.');
-            }, 'Yazı-tura bitti.');
-          }} />
-          <Tus ad="Taşla oyna" tema={tema} ikincil disabled={cakismaz || (!komut.api && !komut.ornekMod)} onPress={() => {
-            void komut.calistir(async () => {
-              const { sonuc } = await komut.api!.oyun({ tur: 'tkm', oyuncu: 'tas' });
-              setOyunNotu(sonuc?.sonuc === 'kazandin' ? 'Kazandın.' : sonuc?.sonuc === 'kaybettin' ? 'Pıtırcık kazandı.' : 'Berabere.');
-            }, 'Oyun bitti.');
-          }} />
-          {oyunNotu ? <Text style={{ color: tema.metin, fontWeight: '700' }}>{oyunNotu}</Text> : null}
+          <Tus ad="İki zar at" tema={tema} ikincil disabled={cakismaz || (!komut.api && !komut.ornekMod)} onPress={() => oyna('zar', 'Zarlar atıldı.')} />
+          <Tus ad="Yazı-tura" tema={tema} ikincil disabled={cakismaz || (!komut.api && !komut.ornekMod)} onPress={() => oyna('yazitura', 'Para atıldı.')} />
+          <Tus ad="Taşla oyna" tema={tema} ikincil disabled={cakismaz || (!komut.api && !komut.ornekMod)} onPress={() => oyna('tkm', 'Oyun oynandı.')} />
+          {oyun && oyun.ornek === komut.ornekMod ? <OyunSahnesi oyun={oyun} tema={tema} /> : null}
         </Kart>
       </ScrollView>
       {komut.komutHatasi || komut.mesaj ? (

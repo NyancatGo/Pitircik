@@ -8,7 +8,7 @@ ARM64 ve Android 7.0 veya üzeri gerekir. APK’yı yükledikten sonra **Örnek 
 
 Kumandadaki iki alan da 200 karakterle sınırlıdır. Türkçe harfler ve emojiler birden çok UTF-8 baytı kullanabilir. **Bunu söylet** 248, **Bunu sor** 250 bayta kadar kabul eder. Sınırı geçersen metni kısaltana kadar gönderim düğmesi kapanır.
 
-**Ritmi yakala** için robot 2.4 ve güncel köprüyü birlikte kullan. Her işarette bir hareket yap ve sonraki işareti bekle. Önceki kartlarda uygulama eski sensör değerleriyle çalışmaya devam eder.
+**Ritmi yakala** için robot 2.5 ve güncel köprüyü birlikte kullan. Her işarette bir hareket yap ve sonraki işareti bekle. Önceki kartlarda uygulama eski sensör değerleriyle çalışmaya devam eder.
 
 ## Expo Go ile geliştirme
 
@@ -39,7 +39,7 @@ Android kurulum paketi için JDK ve Android SDK gerekir. Expo Prebuild ile Andro
 
 ### APK derleme
 
-1.4.1 sürümü Android sürüm kodu 8 ile gelir. Gezinme animasyonları cihazın hareket azaltma ayarını izler. Profil çakışması uyarısında **Güncel profili yükle** işlemi kaydedilmemiş değişiklikleri sıfırlar. Silme koruması için köprüyü de güncelle.
+1.5.0 sürümü Android sürüm kodu 10 ile gelir. Sohbette yazı kutusunun yanında mikrofon var: basılı tut, konuş, bırak. Ses köprüde yazıya çevrilir, soru kendiliğinden gider, cevabı robot söyler. Bunun için köprü de bu sürümden olmalı. Robotun yüzü, ana sahne, sohbet balonları ve oyunlar canlandırıldı; hepsi cihazın hareket azaltma ayarını izler. Telefonda **Animasyonları kaldır** açıksa uygulama hareketsiz görünür. Profil çakışması uyarısında **Güncel profili yükle** işlemi kaydedilmemiş değişiklikleri sıfırlar. Silme koruması için köprüyü de güncelle.
 
 ```powershell
 cd mobil
@@ -52,7 +52,7 @@ cd android
 - `prebuild`'i `--clean` olmadan çalıştırın. `--clean`, `android/app/debug.keystore` dosyasını silip yenisini üretir; yeni imzalı APK telefondaki eski uygulamanın üstüne kurulmaz.
 - Çıktı: `android/app/build/outputs/apk/release/app-release.apk`. Yalnız ARM64 için derlenir.
 - Release derlemesinde R8 küçültmesi ve kullanılmayan kaynakları atma açıktır (`app.config.js`). Yeni APK açılışta çökerse `$env:PITIRCIK_KUCULT="0"` ile prebuild ve derlemeyi tekrarlayın.
-- Ayarlar ekranının altında sürüm, versionCode ve Git bilgisi varsa kısa commit görünür (ör. `1.4.1 (8) · abc1234`). Sonda `+` varsa APK, commit edilmemiş değişikliklerle derlenmiştir.
+- Ayarlar ekranının altında sürüm, versionCode ve Git bilgisi varsa kısa commit görünür (ör. `1.5.0 (10) · abc1234`). Sonda `+` varsa APK, commit edilmemiş değişikliklerle derlenmiştir.
 
 Yeni firmware, telefon komutlarını uyguladıktan sonra köprüye onay bildirir. Telefon bekleme, robot reddi ve onay alınamaması durumlarını gösterir. Eski firmware ile ayarların doğrulaması robottan gelen sonraki durum paketiyle yapılır.
 
