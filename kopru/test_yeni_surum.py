@@ -8,11 +8,21 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
+import numpy as np
+
 import alarmlar as A
 import ayarlar
 import pitircik_kopru as K
 import robot_kimlik as R
 import uygulama_api as U
+
+
+class _ApiHatasi(Exception):
+    """openai.APIStatusError yerine: yalnız durum kodu ve hata türü."""
+
+    def __init__(self, status_code, tur=""):
+        super().__init__(f"Error code: {status_code} - {tur}")
+        self.status_code = status_code
 
 
 class YeniSurum(unittest.TestCase):
@@ -253,6 +263,114 @@ class YeniSurum(unittest.TestCase):
         self.assertEqual(d["llm_kullanimi"]["girdi"], 61500)
         self.assertIsNotNone(d["llm_kullanimi"]["tahmini_usd"])
         self.assertNotIn("gizli ornek", json.dumps(d))
+
+    def _soru_sor(self, llm, stt=None):
+        """Robotun parçalı yolundan bir soru. (HTTP kodu, gövde, denenen modeller) döner; ses sahte."""
+        modeller = []
+
+        def dene(kaynak, model):
+            modeller.append(model)
+            sonuc = kaynak(model)
+            if isinstance(sonuc, Exception):
+                raise sonuc
+            return sonuc
+
+        def sohbet(**kw):
+            mesaj = SimpleNamespace(content=dene(llm, kw["model"]), tool_calls=None)
+            return SimpleNamespace(usage=None, choices=[SimpleNamespace(message=mesaj)])
+
+        ses = SimpleNamespace(content=b"\x10\x20" * 24000)
+        istemci = SimpleNamespace(
+            chat=SimpleNamespace(completions=SimpleNamespace(create=sohbet)),
+            audio=SimpleNamespace(
+                speech=SimpleNamespace(create=lambda **_kw: ses),
+                transcriptions=SimpleNamespace(create=lambda **kw: SimpleNamespace(text=dene(stt, kw["model"])))))
+        ton = (np.sin(np.arange(16000) / 5) * 9000).astype("<i2").tobytes()
+        with patch.object(K, "_client", istemci), patch.object(K, "log"), patch.object(K.time, "sleep"), \
+                patch.object(ayarlar, "SAYAC_DOSYASI", self.klasor / "sayac.json"):
+            istek = {"data": ton} if stt else {"json": {"soru": "Bana kendini anlat"}}
+            r = self.c.post("/ask" if stt else "/ask_text", headers={"X-Parcali": "1"}, **istek)
+            govde = r.get_json()
+            if r.status_code == 200:
+                self.c.get(f"/audio/{govde['id']}")          # arka plandaki ses üretimi bitsin
+        return r.status_code, govde, modeller
+
+    def test_gecici_openai_hatasinda_siradaki_model(self):
+        tam = json.dumps({"duygu": "mutlu", "jest": "yok", "cevap": "Buradayım!", "ekran": "", "devam_dinle": False})
+        ana, yedek = ayarlar.LLM_MODELLER
+        for hata in (_ApiHatasi(500), _ApiHatasi(503), _ApiHatasi(429, "rate_limit_exceeded"), ConnectionError()):
+            with self.subTest(hata=repr(hata)):
+                kod, govde, modeller = self._soru_sor(lambda m, h=hata: h if m == ana else tam)
+                self.assertEqual((kod, govde.get("cevap"), modeller), (200, "Buradayım!", [ana, yedek]))
+        # Biten kredi ve hatalı anahtar ikinci modelde de aynı hatayı verir: beklemeden çevrimdışı cümleye geç.
+        for hata in (_ApiHatasi(429, "insufficient_quota"), _ApiHatasi(401)):
+            with self.subTest(hata=repr(hata)):
+                kod, _, modeller = self._soru_sor(lambda _m, h=hata: h)
+                self.assertEqual((kod, modeller), (503, [ana]))
+        with patch.object(ayarlar, "GECICI_YEDEK_SN", 0):        # robotun bekleme süresi dolmak üzere
+            self.assertEqual(self._soru_sor(lambda _m: _ApiHatasi(500))[2], [ana])
+
+    def test_gecici_stt_hatasinda_siradaki_model(self):
+        tam = json.dumps({"duygu": "notr", "jest": "yok", "cevap": "Duydum!", "ekran": "", "devam_dinle": False})
+        ana, yedek = ayarlar.STT_MODELLER
+        kod, govde, modeller = self._soru_sor(lambda _m: tam, lambda m: _ApiHatasi(502) if m == ana else "Merhaba")
+        self.assertEqual((kod, govde.get("cevap"), modeller[:2]), (200, "Duydum!", [ana, yedek]))
+
+    def test_uzunluk_sinirinda_kesilen_cevap_okunur(self):
+        bas = '{"duygu": "mutlu", "jest": "merak", "cevap": "'
+        for ham, cevap in (
+            (bas + "Doğru bildin! Skorun iki. Sıradaki soru: Ohm yas", "Doğru bildin! Skorun iki."),
+            (bas + 'Doğru bildin! Skorun iki.", "ekran": "Dogru! Sk', "Doğru bildin! Skorun iki."),
+        ):
+            with self.subTest(ham=ham[-20:]):
+                kod, govde, modeller = self._soru_sor(lambda _m, h=ham: h)
+                self.assertEqual((kod, govde["cevap"], govde["duygu"], govde["devam_dinle"], len(modeller)),
+                                 (200, cevap, "mutlu", False, 1))
+                self.assertTrue(govde["ekran"])
+        # Hiç tam cümle yoksa eski yol: öteki biçim ve öteki model denenir.
+        self.assertGreater(len(self._soru_sor(lambda _m: bas + "Doğru bil")[2]), 1)
+
+    def test_telefon_ses_calarken_konusuyor_gorur(self):
+        an = [1000.0]
+        self.enterContext(patch.object(U, "_simdi", lambda: an[0]))
+        self.enterContext(patch.object(U, "_teslimler", type(U._teslimler)()))    # başka testin bekleyen komutu
+        ham = dict(self.ham, uzak_melodi=True)
+
+        def durum():
+            d = self.c.get("/uygulama/durum", headers=self.headers).get_json()["robot"]
+            return d["durum"], d["cevrimici"]
+
+        def parcalar(melodi_sn):
+            kayit = K.SesParcalari(2)
+            kayit.parcalar, kayit.bitti, kayit.melodi_sn = [bytes(32000 * 8)] * 2, True, melodi_sn   # 8 sn + 8 sn
+            kimlik = K.cache_ekle(kayit)
+            for p in range(2):                               # robot ikinci parçayı ilki çalarken indirir
+                self.assertEqual(self.c.get(f"/audio/{kimlik}?p={p}").status_code, 200)
+
+        nabiz = lambda **ek: self.c.post("/robot/nabiz", json=dict(ham, **ek)).get_json()  # noqa: E731
+        nabiz()
+        self.assertEqual(durum(), ("IDLE", True))
+        parcalar(0)
+        an[0] += 15
+        self.assertEqual(durum(), ("TALKING", True))         # nabız 12 sn'dir yok ama robot konuşuyor
+        an[0] += 2
+        self.assertEqual(durum(), ("IDLE", True))            # ses bitti, ilk nabız bekleniyor
+        an[0] += 5
+        self.assertEqual(durum()[1], False)                  # nabız gelmedi: gerçekten koptu
+        nabiz()
+        parcalar(14)
+        an[0] += 28
+        self.assertEqual(durum(), ("TALKING", True))         # cevaptan sonra 14 sn ninni
+        nabiz()
+        self.assertEqual(durum(), ("IDLE", True))            # gerçek durum her zaman önceliklidir
+        # Telefondan çalınan melodi: onay gelince çalmaya başlar
+        r = self.c.post("/uygulama/melodi", headers=self.headers, json={"ad": "ninni"})
+        self.assertEqual(r.status_code, 200)
+        nabiz(teslim_onay=nabiz()["teslim"]["id"], teslim_uygulandi=True)
+        an[0] += 13
+        self.assertEqual(durum(), ("TALKING", True))
+        nabiz()
+        self.assertEqual(durum(), ("IDLE", True))
 
 
 if __name__ == "__main__":

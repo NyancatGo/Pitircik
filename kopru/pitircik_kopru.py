@@ -283,8 +283,19 @@ def cumlelere_bol(metin: str, ilk_min: int = 12) -> list:
 
 
 def _gecici_hata(exc) -> bool:
-    ad = type(exc).__name__
-    return "Timeout" in ad or "Connection" in ad
+    """Bağlantı, zaman aşımı, sunucu (5xx) ya da anlık hız sınırı. Biten kredi ve hatalı anahtar geçici değildir."""
+    ad, kod = type(exc).__name__, getattr(exc, "status_code", None)
+    return ("Timeout" in ad or "Connection" in ad or (isinstance(kod, int) and kod >= 500)
+            or (kod == 429 and "insufficient_quota" not in str(exc)))
+
+
+def _siradaki_model(exc, bas: float, etiket: str) -> bool:
+    """Geçici hatada, robotun bekleme süresi dolmadan sıradaki model denensin mi?"""
+    if not _gecici_hata(exc) or time.monotonic() - bas >= ayarlar.GECICI_YEDEK_SN:
+        return False
+    log(f"  [{etiket}] gecici hata ({type(exc).__name__}) -> siradaki model")
+    time.sleep(0.3)
+    return True
 
 
 def _ton_ipucu(duygu, jest) -> str:
@@ -678,6 +689,7 @@ def stt_cagri(client, pcm: bytes):
             return "", None
         pcm = bytes(islenmis)
     son_hata = None
+    bas = time.monotonic()
     for model in list(_stt_modeller):
         ipucu_gonder = _stt_ipucu_onbellek.get(model, True)
         for _deneme in range(2):
@@ -702,6 +714,8 @@ def stt_cagri(client, pcm: bytes):
                     ipucu_gonder = False
                     log(f"  [STT] {model} ipucu kabul etmedi -> ipucusuz")
                     continue
+                if _siradaki_model(e, bas, "STT"):
+                    break
                 raise
     raise son_hata if son_hata else RuntimeError("STT modeli yok")
 
@@ -1329,6 +1343,25 @@ def _llm_json_oku(mesaj):
     return veri
 
 
+def _yarim_cevap(mesaj):
+    """Uzunluk sınırında kesilen JSON'dan tamamlanmış cümleleri kurtarır. Tam cümle yoksa None."""
+    ham = getattr(mesaj, "content", None)
+    if not isinstance(ham, str):
+        return None
+    alanlar, tam = {}, False
+    for ad in ("duygu", "jest", "cevap"):
+        yer = _AKIS_ANAHTAR[ad].search(ham)
+        if not yer:
+            return None
+        alanlar[ad], tam = _json_dize_parcasi(ham[yer.end():])
+    if not tam:                                   # son cümle yarım kaldı
+        alanlar["cevap"] = " ".join(_CUMLE_SONU.split(alanlar["cevap"].strip())[:-1])
+    if not alanlar["cevap"].strip():
+        return None
+    log("  [LLM] cevap uzunluk sinirinda kesildi -> tamamlanan cumleler kullaniliyor")
+    return {**alanlar, "ekran": "", "devam_dinle": False}
+
+
 _SAYAC_EKRAN_NESNE = r"(?:sayaci|zamanlayiciyi|geri sayimi)"
 _SAYAC_EKRAN_GOSTER = re.compile(
     _SAYAC_EKRAN_NESNE + r"(?: ekranda)?(?: (?P<sayi>-?[0-9]{1,6}|[a-z]+(?: [a-z]+)?) (?P<birim>saniye|dakika|saat)"
@@ -1672,6 +1705,9 @@ def llm_cagri(client, soru: str, m: int, e: int, sicaklik, gecmis=None,
             except Exception as ex:  # noqa: BLE001
                 son_hata = ex
                 if not arac_calisti:
+                    if _siradaki_model(ex, butce_bas, "LLM"):
+                        sonraki = True
+                        break
                     raise
                 if gonder and not _arac_butcesi_doldu(butce_bas):
                     zorla_aracsiz = True
@@ -1742,7 +1778,7 @@ def llm_cagri(client, soru: str, m: int, e: int, sicaklik, gecmis=None,
                 arac_calisti = True
                 tur += 1
                 continue
-            veri = _llm_json_oku(mesaj)
+            veri = _llm_json_oku(mesaj) or _yarim_cevap(mesaj)
             if veri is None:
                 if not sema_denendi and sec.get("rf") == "schema":
                     sec["rf"] = "json_object"
@@ -1853,6 +1889,7 @@ class SesParcalari:
         self.toplam = toplam            # yedek ses kalan cümleleri tek parçada birleştirebilir
         self.bitti = False
         self.eksik = False
+        self.melodi_sn = 0              # son parçadan sonra robotun çalacağı melodi
         self.kosul = threading.Condition()
 
     def ekle(self, pcm: bytes):
@@ -2161,6 +2198,7 @@ def _ses_cevabi(duyulan, cevap, duygu, ekran, stt_s, llm_s, stt_model, llm_model
         # Yalnızca parçalı yol: kısa ilk cümle ("Merhaba!") tek başına kalsın. Eski yol varsayılan 12'yi kullanır.
         cumleler = cumlelere_bol(cevap, ilk_min=ayarlar.ILK_PARCA_MIN_KR) or [cevap]
         kayit = SesParcalari(len(cumleler))
+        kayit.melodi_sn = sum(map(asistan_araclari.melodi_suresi, eylemler))
         kimlik = cache_ekle(kayit)
         threading.Thread(target=_parcali_ses_uret, args=(kayit, cumleler, b), daemon=True).start()
         govde.update({"id": kimlik, "pcm_bytes": -1})
@@ -2228,6 +2266,10 @@ def isle(duyulan: str, stt_s: float, stt_model, m, e, sic, t0: float, parcali: b
         ekran = ekran_temizle(str(veri.get("ekran", "")) or cevap) or ekran_temizle(cevap)
         if ham_cevap:
             hafiza_ekle(oturum, duyulan, cevap, duygu, ekran, jest, devam_dinle)
+            try:
+                karakter.sohbet_oldu()
+            except (OSError, ValueError):
+                pass                              # profil arızası cevabı engellemez
         kutlama = bool(arac_iz.get("kutlama")) if isinstance(arac_iz, dict) else False
         tokenler = arac_iz.get("tokenler") if isinstance(arac_iz, dict) else None
     return _ses_cevabi(duyulan, cevap, duygu, ekran, stt_s, llm_s, stt_model, llm_model,
@@ -2537,6 +2579,7 @@ def audio(kimlik):
     if not devam:
         with _audio_lock:
             _cache_cikar_kilitli(kimlik)
+    uygulama_api.robot_ses_caliyor(len(pcm) / (2 * ayarlar.SAMPLE_RATE_ESP) + (0 if devam else kayit.melodi_sn))
     resp = _pcm_cevabi(pcm)
     resp.headers["X-Devam"] = "1" if devam else "0"
     return resp
@@ -2585,8 +2628,9 @@ def baslat():
     anahtar = os.environ.get("OPENAI_API_KEY", "").strip()
     if anahtar:
         try:
-            from openai import OpenAI
-            _client = OpenAI(api_key=anahtar, timeout=25.0, max_retries=0)
+            from openai import OpenAI, Timeout
+            _client = OpenAI(api_key=anahtar, max_retries=0,
+                             timeout=Timeout(ayarlar.OPENAI_CEVAP_SN, connect=ayarlar.OPENAI_BAGLANTI_SN))
             log("OPENAI_API_KEY bulundu (deger yazdirilmaz)")
             modelleri_dogrula()
             if ayarlar.ISINMA_ACIK:
