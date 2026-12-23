@@ -353,17 +353,19 @@ Fazlası [takım kılavuzunun 8. bölümünde](belgeler/README_TAKIM.md#8-sık-s
 
 ## Testler ve güncel durum
 
-Güncel sürümler robot **2.5.1** ve uygulama **1.5.0**. 23 Aralık 2026'da 749 kontrolün hepsi geçti:
+Güncel sürümler robot **2.5.1** ve uygulama **1.5.0**. 23 Aralık 2026'da 909 kontrolün hepsi geçti:
 
 | Ne denendi? | Sonuç |
 |:---|:---|
-| Köprü | 561 kontrol, 17 protokol, alarm ve hata testi, 18 karakter testi |
+| Köprü | 561 kontrol, 29 protokol, alarm ve hata testi, 18 karakter testi |
 | Asistan araçları | 57 kontrol |
-| Telefon uygulaması | 57 test, TypeScript ve ESLint temiz |
+| Telefon uygulaması | 116 test, TypeScript ve ESLint temiz |
+| Robot yazılımı, bilgisayardaki sanal kartta | 57 kontrol |
+| Köprü protokolü, sanal robotla | 13 test |
 | Dayanıklılık aracı, sahte sunucuyla | 28 kontrol |
-| Alkış algılama, yapay sesle | 11 kontrol |
+| Alkış, butonsuz dinleme ve duruş algılama | 30 kontrol |
 
-Kart yazılımı ayrıca bilgisayarda bir ESP32-S3 taklitçisinde açılıp gerçek köprüye bağlandı. [Demo senaryosunun](belgeler/DEMO_SENARYOSU.md) 12 adımı, köprünün ve ağın kopması, elektriğin kesilmesi ve art arda 65 soru denendi. Çökme ve bellek sızıntısı görülmedi. OpenAI, ses ve mikrofon bu denemede yapaydı.
+Kart yazılımı ayrıca bilgisayarda bir ESP32-S3 taklitçisinde açılıp gerçek köprüye bağlandı. [Demo senaryosunun](belgeler/DEMO_SENARYOSU.md) 12 adımı, köprünün ve ağın kopması, elektriğin kesilmesi, telefon mikrofonu ve art arda 41 soru denendi. Çökme ve bellek sızıntısı görülmedi. OpenAI, ses ve mikrofon bu denemede yapaydı.
 
 Telefondaki bulanık mantık motoru ile karttaki kod 42.099 noktada karşılaştırıldı. Her noktada aynı kurallar çalıştı, en büyük fark 0,00005 puan oldu. Robot yazılımı kartın uygulama alanının %83'ünü kullanıyor.
 
@@ -378,6 +380,8 @@ Telefondaki bulanık mantık motoru ile karttaki kod 42.099 noktada karşılaşt
 .\.venv\Scripts\python.exe kopru\test_karakter.py
 .\.venv\Scripts\python.exe kopru\test_zeka.py
 .\.venv\Scripts\python.exe araclar\test_dayaniklilik.py
+.\.venv\Scripts\python.exe araclar\test_sanal_robot.py
+.\.venv\Scripts\python.exe araclar\test_sanal_kart.py
 Set-Location mobil
 npm ci
 npm run typecheck
@@ -385,6 +389,8 @@ npm run lint
 $env:PITIRCIK_CANLI_TEST = '0'
 npm test
 ```
+
+`test_sanal_kart.py` robotun gerçek yazılımını bilgisayarda derler. `arduino-cli` kitaplıkları ve bir C++ derleyicisi (g++, clang++ ya da `pip install ziglang`) ister, yoksa bunu söyleyip atlar.
 
 </details>
 
