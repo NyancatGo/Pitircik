@@ -344,7 +344,6 @@ Tam liste [takım kılavuzunun 5. bölümünde](belgeler/README_TAKIM.md#5-seri-
 | Köprü açık ama robot bağlanmıyor | `/kopru 192.168.137.1`, ardından `/baglan` |
 | Köprü `403` veriyor | Robotun ağı izinli listede değil: [`kopru/ayarlar.py`](kopru/ayarlar.py) içindeki `IZINLI_AGLAR` |
 | Konuşuyor görünüyor ama ses yok | Amfinin ayrı USB kablosu takılı mı? Ses kısılmış olabilir, `/ses 85` dene |
-| Alarm kurmuyor | "Alarm kur", "beni uyandır" ya da "hatırlat" de. "Uyandırır mısın?" kalıbını henüz tanımıyor |
 | Telefon köprüyü bulamıyor | Aynı ağda mısınız? Güvenlik Duvarı'nda TCP 5000 açık mı? |
 | Telefondaki düğmeler kapalı | Robotun dinlemeyi, düşünmeyi ya da konuşmayı bitirmesini bekle |
 | Profil kaydedilmiyor (409) | Başka bir telefon değiştirmiş. Karakter ekranında **Güncel profili yükle**'ye bas |
@@ -353,11 +352,11 @@ Fazlası [takım kılavuzunun 8. bölümünde](belgeler/README_TAKIM.md#8-sık-s
 
 ## Testler ve güncel durum
 
-Güncel sürümler robot **2.4** ve uygulama **1.4.1**. 23 Aralık 2026'da 741 kontrolün hepsi geçti:
+Güncel sürümler robot **2.4** ve uygulama **1.4.1**. 23 Aralık 2026'da 745 kontrolün hepsi geçti:
 
 | Ne denendi? | Sonuç |
 |:---|:---|
-| Köprü | 561 kontrol, 9 protokol ve 18 karakter testi |
+| Köprü | 561 kontrol, 13 protokol ve alarm testi, 18 karakter testi |
 | Asistan araçları | 57 kontrol |
 | Telefon uygulaması | 57 test, TypeScript ve ESLint temiz |
 | Dayanıklılık aracı, sahte sunucuyla | 28 kontrol |
