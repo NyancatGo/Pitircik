@@ -3357,6 +3357,7 @@ static void netTask(void *pv) {
                        gState != ST_LISTENING && gState != ST_THINKING && gState != ST_TALKING;
           teslimOnayla(cmd.teslimId, hazir);
           if (!hazir) break;
+          uzakOnayiGonder(cmd.reqId);     // melodi bitene kadar nabiz yok; telefon onayi simdi alsin
           Answer melodi{};
           melodi.real = true;
           melodi.melodi = cmd.arg;
