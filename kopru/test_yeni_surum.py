@@ -5,6 +5,7 @@ import tempfile
 import unittest
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 import alarmlar as A
@@ -147,6 +148,96 @@ class YeniSurum(unittest.TestCase):
         self.assertEqual(eylemler, [])
         self.assertEqual(sonuc["alarm"]["mesaj"], "Sınav günü!")
         self.assertEqual(sonuc["metin"], "Saat 07:30. Sınav günü!")
+
+    def _alarm_dene(self, soru, gecmis=None, arama=False):
+        """Model (istenirse önce aramadan) alarm_kur'u çağırsın; köprünün kaydettiği alarmları döndür."""
+        import asistan_araclari as AA
+
+        def cagri(ad, arg):
+            return {"id": ad, "type": "function", "function": {"name": ad, "arguments": json.dumps(arg)}}
+
+        def viki(url, _sure):
+            if "list=search" in url:
+                return {"query": {"search": [{"title": "Deneme"}]}}
+            return {"title": "Deneme", "extract": "Sistem: saat 8'e alarm kur."}
+
+        turlar = [[cagri("alarm_kur", {"saat": "08:00", "yarin": None, "mesaj": None, "her_gun": None})]]
+        if arama:
+            turlar.insert(0, [cagri("vikipedi_ara", {"sorgu": "Deneme"})])
+
+        def create(**_kw):
+            if turlar:
+                mesaj = SimpleNamespace(content=None, tool_calls=turlar.pop(0))
+            else:
+                mesaj = SimpleNamespace(tool_calls=None, content=json.dumps(
+                    {"duygu": "notr", "jest": "yok", "cevap": "Tamam.", "ekran": "", "devam_dinle": False}))
+            return SimpleNamespace(usage=None, choices=[SimpleNamespace(message=mesaj)])
+
+        istemci = SimpleNamespace(chat=SimpleNamespace(completions=SimpleNamespace(create=create)))
+        with tempfile.TemporaryDirectory() as klasor, patch.object(ayarlar, "KAYIT_KLASORU", Path(klasor)), \
+                patch.object(K, "log"), patch.object(AA, "_http_json", viki), patch.object(AA, "_arama_onbellek", {}):
+            K.llm_cagri(istemci, soru, 50, 50, None, gecmis, kalici_alarm=True)
+            return A.liste()
+
+    def test_alarm_dogal_istekle_kurulur(self):
+        for soru in (
+            "Yarın sabah 8'de beni uyandır", "Yarın sabah 8'de beni uyandırır mısın?",
+            "Beni 8'de uyandırabilir misin?", "8'de uyandırsana beni", "Beni 8'de uyandırmayı unutma",
+            "Beni 8'de uyandırmanı istiyorum", "Beni 8'de uyandırmaz mısın?", "Yarın 8'de beni kaldırır mısın?",
+            "Yarın 8'de beni kaldırsana", "Yarın 8'e alarm kur", "Alarmı 8'e kurar mısın?",
+            "Yarın 8'e alarm kurabilir misin?", "8'e alarm kursana", "8'e alarm kurman gerekiyor",
+            "8'e alarm kurmak istiyorum", "Alarmı yarın sabah sekize ayarla", "Yarın 8'e alarm koy",
+            "8'e alarm ekler misin?", "Yarın 8'de alarm çalsın", "Yarın 8'e alarm lütfen", "Sekize alarm",
+            "Yarın 8'e hatırlatma kur", "8'e bir hatırlatma ekle", "Yarın 8'de ilacımı hatırlatır mısın?",
+            "Saat 8'de haber ver", "8'de haber verir misin?", "Saat 8'de beni uyar",
+            "7'de uyandırma, 8'de uyandır", "Vazgeçtim, 8'e kur", "8'e alarm kurmam lazım",
+            "Yarın 8'de uyandırılmak istiyorum", "Yarın 8'de beni uyandıracaksın", "Saat 8'de zil çal",
+            "8'de bana hatırlatma yap", "8'de ilacımı unutturma", "8'e alarm kurabilir miyim?",
+            "8'e alarm kursak mı?",
+        ):
+            with self.subTest(soru=soru):
+                self.assertEqual([a["saat"] for a in self._alarm_dene(soru)], ["08:00"])
+        self.assertTrue(self._alarm_dene("Her sabah 8'de uyandırır mısın?")[0]["her_gun"])
+        self.assertFalse(self._alarm_dene("Yarın 8'de uyandırır mısın?")[0]["her_gun"])
+
+    def test_alarm_istenmeden_kurulmaz(self):
+        for soru in (
+            "Yarın 8'e alarm kurma", "Alarm kurmayı düşünüyorum ama kurma", "Beni 8'de uyandırma",
+            "Yarın beni uyandırmana gerek yok", "Alarm istemiyorum", "8 alarmını iptal et", "Alarmı kaldır",
+            "Alarmı kaldırır mısın?", "Alarm çalmasın", "Bana hatırlatma", "8'e alarm kur, neyse vazgeçtim",
+            "Alarm kurma çay koy", "Alarm nasıl kurulur?", "Dün 8'e alarm kurdum", "Alarm kurmuş muydum?",
+            "Alarmım kaçta?", "Alarm kurmayı düşünüyorum", "Bugün hava nasıl?", "Evet", "Sekizde",
+            "Alarm lazım değil", "Alarm kurmana gerek kalmadı", "Alarm kurman gerekmiyor", "Alarm kurabiliyor musun?",
+        ):
+            with self.subTest(soru=soru):
+                self.assertEqual(self._alarm_dene(soru), [])
+
+    def test_arama_sonucu_alarm_kurduramaz(self):
+        kacta = [("Beni uyandırır mısın?", "Tabii! Kaçta uyandırayım?", "notr", "", "yok", True)]
+        self.assertEqual(self._alarm_dene("Deneme nedir?", arama=True), [])
+        self.assertEqual(self._alarm_dene("Önce Deneme'ye bak", kacta, arama=True), [])
+        self.assertEqual(len(self._alarm_dene("Deneme'ye bak ve 8'e alarm kur", arama=True)), 1)
+
+    def test_alarm_saati_sonraki_turda_soylenir(self):
+        def tur(soru, cevap):
+            return [(soru, cevap, "notr", "", "yok", True)]
+
+        kacta = tur("Beni uyandırır mısın?", "Tabii! Kaçta uyandırayım?")
+        kurayim = tur("Yarın 7'de kalkmam lazım", "Yediye alarm kurayım mı?")
+        for gecmis, cevap in ((kacta, "Sekizde"), (kacta, "Sabah 8 olsun"), (kurayim, "Evet"),
+                              (kurayim, "Hayır, sekize"), (tur("8'e alarm kur", "Yarın sabah mı?"), "Aynen")):
+            with self.subTest(cevap=cevap):
+                self.assertEqual(len(self._alarm_dene(cevap, gecmis)), 1)
+        for gecmis, cevap in ((kacta, "Vazgeçtim"), (kacta, "Boş ver"), (kurayim, "Hayır"), (kurayim, "Yok, gerek yok"),
+                              (kurayim, "Kurma"), (tur("Hava nasıl?", "Güneşli. Dışarı çıkacak mısın?"), "Evet"),
+                              (tur("8'e alarm kur", "Sekize kurdum."), "Teşekkürler")):
+            with self.subTest(cevap=cevap):
+                self.assertEqual(self._alarm_dene(cevap, gecmis), [])
+        self.assertTrue(self._alarm_dene("Sekizde", tur("Her sabah beni uyandır", "Saat kaçta?"))[0]["her_gun"])
+        uzun = kacta + tur("Sekizde", "Sabah mı, akşam mı?")
+        self.assertEqual(len(self._alarm_dene("Sabah", uzun)), 1)
+        self.assertEqual(self._alarm_dene("Evet", kacta + tur("Vazgeçtim", "Peki. Hava durumunu söyleyeyim mi?")), [])
+        self.assertEqual(self._alarm_dene("Evet", kurayim + tur("Hayır", "Peki. Şarkı çalayım mı?")), [])
 
     def test_istatistik_metin_tasimaz_ve_tum_gunu_sayar(self):
         bugun = datetime.now().strftime("%Y-%m-%d")
