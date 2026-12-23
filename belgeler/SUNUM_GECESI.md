@@ -1,4 +1,4 @@
-# Sunum gecesi: 2.4'ü karta yükleme ve prova
+# Sunum gecesi: 2.4.1'i karta yükleme ve prova
 
 Bilgisayardaki ajana "`belgeler/SUNUM_GECESI.md` dosyasını uygula" demen yeterli. Fiziksel adımları (kablo, buton, ses) sen yaparsın.
 
@@ -47,7 +47,7 @@ Sonra `.\kopru\kopru_baslat.bat` ile köprüyü aç, seri monitörde (115200) `/
 
 | Beklenen | Değilse |
 |:---|:---|
-| `surum=2.4` | Yükleme olmamış, port doğru mu? |
+| `surum=2.4.1` | Yükleme olmamış, port doğru mu? |
 | `WiFi=OK`, `Kopru=OK`, `openai=var` | `araclar\wifi_ayarla.bat` |
 | `OLED=ok MPU=ok Mik=ok Amfi=ok` | İlgili parçanın kablosu |
 | `ses=85` | `/ses 85` |

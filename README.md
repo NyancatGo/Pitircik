@@ -248,7 +248,7 @@ OpenAI anahtarını Windows ortam değişkeni olarak ekle: *Başlat → "Hesabı
 
 ### 2. Robota yazılımı yükle
 
-Kartta zaten 2.4 varsa bu adımı atla. Yüklemeden önce seri monitörü kapat.
+Kartta zaten 2.4.1 varsa bu adımı atla. Yüklemeden önce seri monitörü kapat.
 
 ```powershell
 $fqbn = 'esp32:esp32:esp32s3:FlashMode=qio,FlashSize=16M,PSRAM=opi,PartitionScheme=app3M_fat9M_16MB,USBMode=hwcdc,CDCOnBoot=cdc'
@@ -275,7 +275,7 @@ arduino-cli lib install --no-deps "ArduinoJson@7.4.3" "eFLL@1.5.1" "Adafruit Bus
 
 1. Bilgisayarda **Mobil etkin nokta**yı aç. Bandı **2,4 GHz** seç, güç tasarrufunu kapat.
 2. Robot USB'deyken seri monitörü kapat ve [`araclar/wifi_ayarla.bat`](araclar/wifi_ayarla.bat) dosyasını çalıştır. Ağ adını ve köprü adresini kendisi bulur, şifreyi gizli sorar.
-3. Seri monitörü 115200 baud ile aç ve `/durum` yaz. `surum=2.4`, `WiFi=OK`, `Kopru=OK` ve `openai=var` görmelisin.
+3. Seri monitörü 115200 baud ile aç ve `/durum` yaz. `surum=2.4.1`, `WiFi=OK`, `Kopru=OK` ve `openai=var` görmelisin.
 
 <details>
 <summary><b>Elle bağlama</b></summary>
@@ -352,7 +352,7 @@ Fazlası [takım kılavuzunun 8. bölümünde](belgeler/README_TAKIM.md#8-sık-s
 
 ## Testler ve güncel durum
 
-Güncel sürümler robot **2.4** ve uygulama **1.4.1**. 23 Aralık 2026'da 749 kontrolün hepsi geçti:
+Güncel sürümler robot **2.4.1** ve uygulama **1.4.1**. 23 Aralık 2026'da 749 kontrolün hepsi geçti:
 
 | Ne denendi? | Sonuç |
 |:---|:---|
@@ -366,7 +366,7 @@ Kart yazılımı ayrıca bilgisayarda bir ESP32-S3 taklitçisinde açılıp ger�
 
 Telefondaki bulanık mantık motoru ile karttaki kod 42.099 noktada karşılaştırıldı. Her noktada aynı kurallar çalıştı, en büyük fark 0,00005 puan oldu. Robot yazılımı kartın uygulama alanının %83'ünü kullanıyor.
 
-> **Henüz eksik:** Bunlar bilgisayarda yapılan testler. 2.4 yazılımının kart üstündeki tam provası, 10 soruluk sesli soru testi, 30 dakikalık dayanıklılık testi ve gerçek telefonda kurulum henüz belgelenmedi. Yükleme ve prova adımları [sunum gecesi planında](belgeler/SUNUM_GECESI.md).
+> **Henüz eksik:** Bunlar bilgisayarda yapılan testler. 2.4.1 yazılımının kart üstündeki tam provası, 10 soruluk sesli soru testi, 30 dakikalık dayanıklılık testi ve gerçek telefonda kurulum henüz belgelenmedi. Yükleme ve prova adımları [sunum gecesi planında](belgeler/SUNUM_GECESI.md).
 
 <details>
 <summary><b>Testleri kendin çalıştır</b></summary>
@@ -409,10 +409,10 @@ npm test
 | Belge | Ne zaman lazım olur? |
 |:---|:---|
 | [Takım kılavuzu](belgeler/README_TAKIM.md) | Kurulum, bütün komutlar, sık sorunlar, demo günü listesi |
-| [Sunum gecesi](belgeler/SUNUM_GECESI.md) | 2.4'ü karta yükleme, yedek alma, 10 dakikalık prova |
+| [Sunum gecesi](belgeler/SUNUM_GECESI.md) | 2.4.1'i karta yükleme, yedek alma, 10 dakikalık prova |
 | [Demo senaryosu](belgeler/DEMO_SENARYOSU.md) | 7–8 dakikalık sunum akışı ve konuşmacı cümleleri |
 | [Donanım planı](belgeler/referans/Pitircik.md) | Parça listesi, kablolama ve sunum için hazır cevaplar |
-| [Robot doğrulama](belgeler/ROBOT_DOGRULAMA.md) | 2.4'e geçiş ve kart üstünde prova |
+| [Robot doğrulama](belgeler/ROBOT_DOGRULAMA.md) | 2.4'e geçiş ve doğrulama sonuçları |
 | [Deney ve Karakter](belgeler/DENEY_VE_KARAKTER.md) | Deney yöntemi, CSV alanları, profil ve oyun |
 | [Uygulamayı geliştirme](mobil/README.md) | Expo ile çalışma ve APK derleme |
 

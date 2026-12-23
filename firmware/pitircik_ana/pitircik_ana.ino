@@ -400,7 +400,7 @@ static volatile int gOfflineIdx = 0;
 
 static volatile PitircikState gState = ST_IDLE;
 static volatile uint32_t gNabizIste = 0;       // UI durum degisince erken nabiz ister (0 = yok)
-static constexpr char YAZILIM_SURUMU[] = "2.4";
+static constexpr char YAZILIM_SURUMU[] = "2.4.1";
 static portMUX_TYPE gOlcumMux = portMUX_INITIALIZER_UNLOCKED;
 static volatile uint32_t gOyunDokun = 0, gOyunHareket = 0;
 static volatile float gLastM = 50.0f, gLastE = 50.0f, gLastS = 0.0f, gLastH = 0.0f, gLastI = 0.0f;
