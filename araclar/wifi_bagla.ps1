@@ -46,6 +46,7 @@ Write-Host '==================================================' -ForegroundColor
 Write-Host '  PITIRCIK OTOMATIK WI-FI BAGLAYICI' -ForegroundColor Cyan
 Write-Host '==================================================' -ForegroundColor Cyan
 if ($hotspotMode)  { Write-Host 'Mod             : Windows Mobil Etkin Nokta (direkt laptop baglantisi)' -ForegroundColor Green }
+else { Write-Host 'UYARI: Mobil Etkin Nokta kapali. Kopru okul/yurt Wi-Fi agindaki robotu kabul etmez; once etkin noktayi ac.' -ForegroundColor Yellow }
 if ($detectedSsid) { Write-Host "Algilanan Wi-Fi : $detectedSsid" }
 if ($wifiIp)       { Write-Host "Laptop Kopru IP : $wifiIp" }
 Write-Host ''

@@ -79,6 +79,7 @@ try {
     Drain 10000
     Send '/yuz idle' 800
     Send '/uyku 60' 800
+    Send '/ses 85' 800          # sunum sesi; test sirasinda 40'a kisilmisti
     Send '/durum' 1500
     [System.IO.File]::WriteAllText($logYol, $out.ToString())
   }
