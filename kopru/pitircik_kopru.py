@@ -1359,6 +1359,73 @@ def _komut_sayisi(sure):
     return _BIRLER.get(ilk, _ONLAR.get(ilk))
 
 
+# --- Alarm isteği: alarmı kullanıcının kendi sözü istemeli, model onu arama sonucundan çıkaramaz ---
+_KISI = r"s[iu]n(?:[iu]z)?"
+_MISIN = rf" m[iu](?:{_KISI}|y[iu][mz])"
+_LAZIM = r"(?:lazim|gerek(?:iyor|li|ecek)?)\b(?! (?:degil|yok|kalmadi|m[iu]\b))"
+_ISTEK_EKI = "(?:" + "|".join((
+    "",                                                           # kur
+    rf"(?:[aeiu]?r|y?[ae]bilir|y?[ae]c[ae]k|m[ae]z){_MISIN}",     # kurar mısın, kurabilir misin, kurmaz mısın
+    r"(?:[aeiu]?r|y?[ae]bilir)?s[ae](?:n(?:[iu]z)?[ae]?|k)",      # kursana, kursan, kursak
+    rf"y?[iu]ver(?:ir{_MISIN}|sene)?",                            # kuruver
+    r"y?[iu]n(?:[iu]z)?", r"y?[ae]l[iu]m", r"(?:ul)?s[iu]n",      # kurun, kuralım, kurulsun
+    rf"m[ae]l[iu]{_KISI}", rf"y?[ae]c[ae]k{_KISI}",               # kurmalısın, kuracaksın
+    rf"m[ae](?:k|m(?:[iu]z)?|n(?:[iu]z)?)(?: \w+)? {_LAZIM}",     # kurman lazım
+    r"(?:[iu]l)?m[ae](?:k|n(?:[iu]z)?[iu])(?: \w+)? (?:istiyorum|isterim|rica)",   # kurmanı istiyorum
+    r"m[ae]y[iu] unutma",                                         # kurmayı unutma
+)) + r")\b"
+_RET_EKI = (r"(?:m[ae](?:s[iu]n|s[ae]n(?:[iu]z)?|y[iu]n(?:[iu]z)?|y[ae]l[iu]m|y[ae]c[ae]\w*|d[iu]\w*|z\w*|m)?"
+            r"|m[iu]yor\w*)\b")                                   # kurma, kurmasın, kurmayacaksın, kurmuyorum
+_ALARM_ADI = r"\b(?:alarm|hatirlatma|hatirlatici|zil)"
+_ALARM_SOZ = re.compile("|".join((
+    rf"\b(?P<istek>(?:kur|uyandir|kaldir|hatirlat|uyar|caldir|seslen|haber ver){_ISTEK_EKI}|calsin\b|unutturma\b)",
+    # Alarmdan söz ediliyorsa istek sayılır: "alarm koy", "alarm istiyorum", "sekize alarm"
+    rf"(?P<alarmli>\b(?:ayarla|koy|ekle|olustur|yap|ac|cal){_ISTEK_EKI}"
+    rf"|{_ALARM_ADI}(?: \w+)? (?:istiyorum\b|isterim\b|olsun\b|{_LAZIM})|\balarm(?: lutfen)?$)",
+    # "Bana hatırlatma" rettir, "hatırlatma kur" istektir. "Alarmı kaldır" alarmı silmektir.
+    r"(?P<ret>\bhatirlat(?!ma (?:\w+ )?(?:kur|ekle|koy|ayarla|olustur|yap|istiyorum|isterim|lazim))" + _RET_EKI
+    + rf"|\b(?:kur|uyandir|kaldir|uyar|caldir|cal|seslen|haber ver|ayarla|koy|ekle|olustur|yap){_RET_EKI}"
+    + rf"|{_ALARM_ADI}\w*i (?:\w+ )?kaldir"
+    + r"|\b(?:istem[ei]|gerekm|vaz ?gec|bos ?ver|olmasin\b|(?:gerek|lazim) (?:yok|degil|kalmadi)))",
+)))
+_ALARM_SORUSU = re.compile(r"\b(?:alarm|uyandir|kaldir|hatirlat|kurayim|kuralim)")
+_SAAT_SOZU = re.compile(rf"\d|\b(?:{'|'.join([*_BIRLER, *_ONLAR])}|bucuk)(?:[dt][ae]|y?[aeiu])?\b")
+
+
+def _alarm_sozu(metin):
+    """True: alarm istiyor, False: istemiyor, None: ikisi de değil.
+    Son söz geçerlidir: "yedide uyandırma, sekizde uyandır" istektir, "kur, neyse vazgeçtim" değildir."""
+    if "iptal" in metin:
+        return False
+    karar = None
+    for soz in _ALARM_SOZ.finditer(metin):
+        if soz.lastgroup == "ret":
+            karar = False
+        elif soz.lastgroup == "istek" or (karar is not False and re.search(_ALARM_ADI, metin)):
+            karar = True
+    if karar is None and re.match(r"(?:hayir|yok|olmaz|kalsin)\b", metin) and not _SAAT_SOZU.search(metin):
+        return False                                              # "Hayır." rettir, "Hayır, sekize." değildir
+    return karar
+
+
+def _alarm_istegi(soru, gecmis=None) -> str:
+    """Alarmı isteyen söz, istenmediyse boş metin. Robot soru sorduysa istek önceki turlardan gelebilir:
+    "Beni uyandırır mısın?" / "Kaçta uyandırayım?" / "Yedide." """
+    metin = _komut_metni(soru)
+    karar = _alarm_sozu(metin)
+    if karar is not None:
+        return metin if karar else ""
+    for tur in reversed(list(gecmis or ())[-3:]):
+        onceki, sorular = _komut_metni(tur[0]), re.findall(r"[^.!?]*\?", str(tur[1] or ""))
+        karar = _alarm_sozu(onceki)
+        if karar is False or not sorular:
+            return ""
+        metin = f"{onceki} {metin}"
+        if karar or any(_ALARM_SORUSU.search(_komut_metni(s)) for s in sorular):
+            return metin
+    return ""
+
+
 def _sayac_ekran_istegi(soru):
     """Yalnız başlı başına bir ekran komutu eşleşirse araca girdi hazırla."""
     metin = _komut_metni(soru)
@@ -1570,7 +1637,6 @@ def llm_cagri(client, soru: str, m: int, e: int, sicaklik, gecmis=None,
     if arac_kullan and tavan > 0 and ayarlar.HIZLI_YOL:
         on_mesajlar = _hava_on_mesajlar(soru, {"sayaclar": sayaclar or []}, arac_iz)
     butce_bas = time.monotonic()
-    alarm_istegi = _komut_metni(soru) if kalici_alarm else ""
     alarm_isleme_alindi = False
 
     def _yedek(model, eylemler):
@@ -1637,10 +1703,13 @@ def llm_cagri(client, soru: str, m: int, e: int, sicaklik, gecmis=None,
                     ad = cagri["function"]["name"]
                     arg = cagri["function"]["arguments"]
                     if ad == "alarm_kur" and kalici_alarm:
-                        kur = re.search(r"\b(?:kur(?:ar misin|ulsun)?|uyandir|kaldir|hatirlat|calsin)\b", alarm_istegi)
-                        olumsuz = re.search(r"\b(?:kurma|kurmayi|calmasin|hatirlatma|uyandirma|kaldirma|iptal)\b", alarm_istegi)
-                        if not kur or olumsuz or alarm_isleme_alindi:
-                            sonuc, yeni = {"hata": "Açıkça istenen bir alarmı bu turda bir kez kaydedebilirim."}, []
+                        # Arama yapıldıysa yalnız bu turdaki söz sayılır; eski istek, sonuçtaki bir talimata izin olamaz.
+                        alarm_istegi = _alarm_istegi(soru, None if arama_verisi else gecmis)
+                        if alarm_isleme_alindi:
+                            sonuc, yeni = {"hata": "Bir turda yalnız bir alarm kurulabilir."}, []
+                        elif not alarm_istegi:
+                            sonuc, yeni = {"hata": "Alarm kurulmadı, kullanıcı açıkça istemedi. "
+                                                   "Emin değilsen \"Alarm kurayım mı?\" diye sor."}, []
                         else:
                             try:
                                 arg_alarm = json.loads(arg)

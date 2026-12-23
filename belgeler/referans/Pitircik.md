@@ -695,10 +695,12 @@ Yükleme başlamazsa: BOOT düğmesini basılı tut, RST'ye bas-bırak, BOOT'u b
 
 ## 17. Sunum için hazır cevaplar
 
+> 23 Aralık 2026'da robot 2.4 yazılımına göre güncellendi. Belgenin geri kalanı 23 Kasım planıdır; sonradan değişenler [`PITIRCIK_IS_DOSYASI.md`](PITIRCIK_IS_DOSYASI.md) Bölüm 3'te.
+
 1. **Neden breadboard?** Modüler prototip: ses yolları ve sensörler görünür, her parça ayrı test edilebilir.
-2. **Bulanık mantık nasıl çalışıyor?** Mamdani min-max + centroid (eFLL). `isFiredRule()` ile hangi kuralın ateşlendiğini canlı gösteriyoruz.
-3. **Yapay zekâ çalışmazsa?** ElevenLabs → Edge-TTS → flash'taki sabit cümleler → çevrimdışı mod.
-4. **Kodu siz mi yazdınız?** Evet. Pin düzenini açık kaynak xiaozhi breadboard kartından aldık; onda amfi susturma yok, biz GPIO 17 ile amfiyi kayıt sırasında kapatıyoruz ve üstüne bulanık mantık ruh hâli katmanını ekledik.
+2. **Bulanık mantık nasıl çalışıyor?** Mamdani min-max + centroid (eFLL): 3 girdi, 2 çıktı, 12 kural. Hangi kuralların ateşlendiğini `isFiredRule()` ile okuyoruz; Buton 2'nin MOD ekranında ve telefondaki Beyin ekranında görünüyor.
+3. **Yapay zekâ çalışmazsa?** Yalnız ses üretimi bozulursa köprü önce Windows'un Türkçe sesine, sonra Edge-TTS'e geçiyor. İnternete, köprüye ya da OpenAI'ye ulaşılamazsa robot karttaki hazır cümlelerle cevap veriyor. Gözler, dokunma, sallanma ve bulanık mantık kartta çalıştığı için internetsiz de sürüyor.
+4. **Kodu siz mi yazdınız?** Büyük bölümünü yapay zekâ kodlama asistanlarıyla yazdık: Antigravity, Claude, Codex ve Grok. Donanımı biz kurduk, ne istediğimizi biz belirledik, robottaki denemeleri biz yaptık. Pin düzenini açık kaynak xiaozhi breadboard kartından aldık, yazılımını kullanmadık.
 5. **Neden iki I2S nesnesi?** Mikrofon 32-bit okuyor, amfi 16-bit yazıyor. Arduino'nun `I2SClass` sınıfı tek nesnede iki yönü aynı ayarla açtığı için ayrı nesneler kullandık; ESP32-S3'te iki yönün saatleri bağımsızdır.
 6. **Neden amfi ayrı kablodan besleniyor?** Hoparlör akımı kartın USB hattından geçmesin, Wi-Fi'nin akım tepeleriyle üst üste binip kartı resetlemesin diye.
 
