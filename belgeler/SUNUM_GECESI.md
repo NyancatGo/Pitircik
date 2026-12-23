@@ -11,9 +11,12 @@ Bilgisayardaki ajana "`belgeler/SUNUM_GECESI.md` dosyasını uygula" demen yeter
 - Bilgisayara interneti mümkünse kabloyla ya da telefondan USB ile ver. Etkin nokta ile internet aynı Wi-Fi kartını paylaşınca robotun bağlantısı takılabiliyor.
 
 ```powershell
+git status
 git switch main
 git pull
 ```
+
+`git status` kaydedilmemiş değişiklik gösteriyorsa silme, önce ne olduğuna bak.
 
 ## 2. Karttaki çalışan yazılımı yedekle
 
@@ -50,7 +53,12 @@ Sonra `.\kopru\kopru_baslat.bat` ile köprüyü aç, seri monitörde (115200) `/
 | `ses=85` | `/ses 85` |
 | Yığın: UI 2000'den, Ağ 4000'den fazla | 2. adımdaki yedeğe dön, çıktıyı sakla |
 
-"kopru kimligi dogrulanamadi" yazıyorsa robotla bilgisayarın imza anahtarı ayrı: `python araclar\robot_eslestir.py --port COM5`, sonra köprüyü yeniden aç.
+Soru sorunca "kopru kimligi dogrulanamadi" yazıyorsa robotla bilgisayarın imza anahtarı farklıdır. Seri monitörü kapat, eşleştir, köprüyü yeniden aç:
+
+```powershell
+.\.venv\Scripts\python.exe -m pip install pyserial
+.\.venv\Scripts\python.exe araclar\robot_eslestir.py --port COM5
+```
 
 ## 4. Prova (10 dakika)
 
