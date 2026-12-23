@@ -51,7 +51,7 @@ Sonra `.\kopru\kopru_baslat.bat` ile köprüyü aç, seri monitörde (115200) `/
 | `WiFi=OK`, `Kopru=OK`, `openai=var` | `araclar\wifi_ayarla.bat` |
 | `OLED=ok MPU=ok Mik=ok Amfi=ok` | İlgili parçanın kablosu |
 | `ses=85` | `/ses 85` |
-| Yığın: UI 2000'den, Ağ 4000'den fazla | 2. adımdaki yedeğe dön, çıktıyı sakla |
+| `Yigin`: UI 4000, Ag 10000'den fazla. `Heap bos` 150000'den fazla | 2. adımdaki yedeğe dön, çıktıyı sakla |
 
 Soru sorunca "kopru kimligi dogrulanamadi" yazıyorsa robotla bilgisayarın imza anahtarı farklıdır. Seri monitörü kapat, eşleştir, köprüyü yeniden aç:
 
@@ -70,6 +70,7 @@ Aşağıdakiler taklit kartta geçti. Gerçek kartta denenmesi gereken, bilgisay
 | Uzun bir cevabın ortasında Buton 1'e bas | Hemen susar, yeniden dinler |
 | "Kaç kuralın var, nasıl çalışıyor?" | 12 kural, Mamdani, ağırlık merkezi |
 | Dokun, salla, ters çevir, yan yatır | Mutlu olur, başı döner, şaşırır, uyur |
+| Telefonda **Beyin** açıkken art arda 5 kez dokun, hemen Buton 1'e bas | Sevilme 1-2 saniyede artar, kıkırdama kesilir, robot hemen dinler |
 | Telefonda **Sunum → Neşeli melodi** | Onay hemen gelir, telefonda "Pıtırcık meşgul" yazar |
 | Telefonda 2 dakika sonrasına alarm kur | Çalar, Buton 1 susturur, mesajı söyler |
 | "Beni yarın 8'de uyandırır mısın?" | Kurduğunu söyler. **Sonra telefondan sil** |
@@ -77,11 +78,11 @@ Aşağıdakiler taklit kartta geçti. Gerçek kartta denenmesi gereken, bilgisay
 
 Saat 23.00'ten sonra ses yarıya iner ve ekran kısılır. Bu gece modudur, arıza değildir. Prova için `/gece kapa`, bitince `/gece ac`.
 
-Hepsi tamamsa **bir daha kod değiştirme.** README'deki "tam prova henüz belgelenmedi" notu güncellenebilir.
+Hepsi tamamsa provanın 2 dakikalık videosunu telefona çek, sınıfta bir aksilik olursa onu gösterirsin. **Bundan sonra kod değiştirme.** README'deki "tam prova henüz belgelenmedi" notu güncellenebilir.
 
 ## 5. Sunumdan önce
 
-1. Bilgisayar şarjda, uyku kapalı. Etkin nokta, internet ve köprü açık.
+1. Bilgisayar şarjda, uyku kapalı. Etkin nokta, internet ve köprü açık. OpenAI hesabında kredi olduğuna bak: telefondaki "Hazır" yalnız anahtarın bulunduğunu gösterir.
 2. Önce amfi, sonra kart. Robot masada dik dursun, açılışta yukarı yönünü öğrenir.
 3. Telefonda **Sunum** ekranında Köprü, Robot ve OpenAI yeşil. **Profili uygula** sesi 85 yapar, hafızayı temizler.
 4. Bir deneme sorusu sor, sesin sınıfa yettiğini duy.

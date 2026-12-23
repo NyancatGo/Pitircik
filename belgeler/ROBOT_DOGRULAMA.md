@@ -31,7 +31,8 @@ Köprü ortak bir profil tutar. Kaydetme ve silme işlemlerinde sürüm denetimi
 - Köprü konuşma ortasında kapatıldı, ağ kesildi, elektrik kesilip verildi. Robot hazır cümleye geçti ve kendiliğinden geri bağlandı.
 - Telefon komutları, alarm, sayaç, melodi, sohbet modu ve imza anahtarı denendi.
 - Art arda 65 soru ve 16 söz kesmede boş bellek hiç azalmadı, çökme olmadı.
-- Boş yığın en az UI 4684, Ağ 12452, Hmm 3324 bayt. Gerçek kartta Wi-Fi sürücüsü bellek kullandığı için boş bellek daha düşük çıkar.
+- Okşama tepkisi çalarken iki kusur bulundu ve düzeltildi. Sırada ikinci bir klip varken Buton 1 dinlemeye 1,90 saniyede geçiyordu, şimdi 0,20. Telefon 6,5 saniye güncellenmiyordu, şimdi en çok 1,2.
+- Boş yığın en az UI 4684, Ağ 12452, Hmm 3324 bayt. 8 Aralık'ta gerçek kartta ölçülenlerle uyumlu (UI 4,7, Ağ 12,0–12,7, Hmm 3,3 KB). Wi-Fi sürücüsü olmadığı için boş bellek gerçekten biraz yüksek çıkar (216 KB, kartta 192–201 KB).
 
 Bu deneme gerçek sesi, mikrofonu, Wi-Fi çekimini ve amfi beslemesini ölçmez. Onlar için [sunum gecesi planındaki](SUNUM_GECESI.md) prova gerekir.
 
