@@ -1,4 +1,6 @@
-﻿param([string]$Port = 'COM5')
+﻿param([string]$Port = 'COM5', [switch]$YalnizAdres)
+# Robotu laptopun agina baglar: laptopun Mobil Etkin Noktasi ya da laptopun da bagli oldugu telefon hotspot'u.
+# -YalnizAdres: Wi-Fi ayni, yalniz laptopun adresi degisti. Soru sormaz.
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 
@@ -46,12 +48,17 @@ Write-Host '==================================================' -ForegroundColor
 Write-Host '  PITIRCIK OTOMATIK WI-FI BAGLAYICI' -ForegroundColor Cyan
 Write-Host '==================================================' -ForegroundColor Cyan
 if ($hotspotMode)  { Write-Host 'Mod             : Windows Mobil Etkin Nokta (direkt laptop baglantisi)' -ForegroundColor Green }
-else { Write-Host 'UYARI: Mobil Etkin Nokta kapali. Kopru okul/yurt Wi-Fi agindaki robotu kabul etmez; once etkin noktayi ac.' -ForegroundColor Yellow }
+else {
+  Write-Host 'Mod             : laptopun bagli oldugu Wi-Fi (telefonunun hotspot''u olmali)' -ForegroundColor Green
+  Write-Host 'Okul ya da yurt agini secme: orada cihazlar birbirini gormez.' -ForegroundColor Yellow
+}
 if ($detectedSsid) { Write-Host "Algilanan Wi-Fi : $detectedSsid" }
 if ($wifiIp)       { Write-Host "Laptop Kopru IP : $wifiIp" }
 Write-Host ''
 
-if ($detectedSsid) {
+if ($YalnizAdres) {
+  $ssid = $detectedSsid
+} elseif ($detectedSsid) {
   $ssidInput = Read-Host "Wi-Fi adi [Enter = $detectedSsid]"
   $ssid = if ([string]::IsNullOrWhiteSpace($ssidInput)) { $detectedSsid } else { $ssidInput.Trim() }
 } else {
@@ -64,81 +71,91 @@ if ([string]::IsNullOrWhiteSpace($ssid)) {
 }
 
 # Sifre yazilirken yildizla gizlenir; duz metne yalnizca karta gonderilecegi an cevrilir.
-$guvenli = Read-Host 'Wi-Fi sifresi (yildizla gizlenir, kaydedilmez)' -AsSecureString
-$bstr = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($guvenli)
-try { $pass = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($bstr) }
-finally { [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($bstr) }
-$guvenli = $null
+$pass = ''
+if (-not $YalnizAdres) {
+  Write-Host 'Robot bu aga daha once baglandiysa sifreyi bos birakip Enter''a bas: yalniz laptopun adresi guncellenir.'
+  $guvenli = Read-Host 'Wi-Fi sifresi (yildizla gizlenir, kaydedilmez)' -AsSecureString
+  $bstr = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($guvenli)
+  try { $pass = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($bstr) }
+  finally { [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($bstr) }
+  $guvenli = $null
+}
 
 if (-not $wifiIp) {
   $wifiIp = (Read-Host 'Laptop IP adresi bulunamadi, elle girin').Trim()
 }
 
+# Kopru yalniz tanidigi aglari kabul eder: robotun bu agini ona bildir.
+$agDosyasi = Join-Path $PSScriptRoot '..\kayitlar\robot_agi.txt'
+if ($hotspotMode) {
+  Remove-Item $agDosyasi -ErrorAction SilentlyContinue
+} elseif ($ipObj) {
+  $null = New-Item -ItemType Directory -Force (Split-Path $agDosyasi)
+  [System.IO.File]::WriteAllText($agDosyasi, "$wifiIp/$($ipObj.PrefixLength)")
+}
+
 Write-Host ''
-Write-Host "ESP32 ($Port) uzerinden baglaniyor, lutfen bekle (10-20 sn)..." -ForegroundColor Yellow
+Write-Host "ESP32 ($Port) uzerinden baglaniyor, lutfen bekle (20-40 sn)..." -ForegroundColor Yellow
 
 $sp = New-Object System.IO.Ports.SerialPort $Port, 115200, 'None', 8, 'One'
 $sp.NewLine = "`n"
 $sp.ReadTimeout = 200
 $sp.WriteTimeout = 1500
 $sp.Handshake = [System.IO.Ports.Handshake]::None
-$sp.DtrEnable = $false
-$sp.RtsEnable = $false
+$sp.DtrEnable = $true
+$sp.RtsEnable = $true
 $sp.Encoding = [System.Text.Encoding]::UTF8
 
 $log = ''
-try {
-  $sp.Open()
-  Start-Sleep -Milliseconds 300
-  $null = $sp.ReadExisting()
+$isaret = 0          # son komuttan sonra gelen yazinin basi
 
-  # Temiz sira: once ssid/kopru/cevrimici, en son /sifre (tek WiFi.begin + otomatik /ping)
-  $sp.Write("/ssid $ssid`n");   Start-Sleep -Milliseconds 220
-  $sp.Write("/kopru $wifiIp`n"); Start-Sleep -Milliseconds 220
-  $sp.Write("/cevrimici`n");     Start-Sleep -Milliseconds 220
-  $sp.Write("/sifre $pass`n")
-  $pass = $null
-
-  $deadline = (Get-Date).AddSeconds(20)
-  $pingSeenAt = $null
-  $wifiSeenAt = $null
-  $baglanSent = $false
-
-  while ((Get-Date) -lt $deadline) {
+function Oku([double]$sn, [string]$kalip) {
+  $son = (Get-Date).AddSeconds($sn)
+  while ((Get-Date) -lt $son) {
     try {
       $chunk = $sp.ReadExisting()
-      if ($chunk) {
-        $log += $chunk
-        Write-Host -NoNewline $chunk
-        if (-not $wifiSeenAt -and $log -match '\[Ag\] Wi-Fi baglandi') {
-          $wifiSeenAt = Get-Date
-        }
-        if (-not $pingSeenAt -and ($log -match '\[Kopru\] /ping' -or $log -match 'kopru=ok')) {
-          $pingSeenAt = (Get-Date).AddMilliseconds(1500)
-        }
-      }
+      if ($chunk) { $script:log += $chunk; Write-Host -NoNewline $chunk }
     } catch {}
-    if ($wifiSeenAt -and -not $baglanSent -and -not $pingSeenAt -and ((Get-Date) - $wifiSeenAt).TotalSeconds -ge 4) {
-      $sp.Write("/baglan`n")
-      $baglanSent = $true
-    }
-    if ($pingSeenAt -and (Get-Date) -ge $pingSeenAt) { break }
-    Start-Sleep -Milliseconds 80
-  }
-
-  $sp.Write("/durum`n")
-  $dEnd = (Get-Date).AddMilliseconds(1500)
-  while ((Get-Date) -lt $dEnd) {
-    try {
-      $chunk = $sp.ReadExisting()
-      if ($chunk) { $log += $chunk; Write-Host -NoNewline $chunk }
-    } catch {}
+    if ($kalip -and $script:log.Substring($script:isaret) -match $kalip) { return $true }
     Start-Sleep -Milliseconds 60
   }
+  return $false
+}
+function Gonder([string]$komut, [string]$cevap) {
+  foreach ($deneme in 1..3) {
+    $script:isaret = $script:log.Length
+    $sp.Write("$komut`n")
+    if (Oku 2.5 $cevap) { return }
+  }
+  throw "robot cevap vermedi (beklenen: $cevap)"
+}
+
+try {
+  $sp.Open()
+  # Port acilinca kart yeniden baslar; acilis bitmeden yazilan komut kaybolur.
+  if (Oku 3 'ESP-ROM|aciliyor') { $null = Oku 35 'Pitircik hazir' }
+  $null = Oku 0.4 ''
+
+  Gonder "/kopru $wifiIp" 'Kopru adresi'
+  $sp.Write("/cevrimici`n")
+  $null = Oku 0.4 ''
+  if ($pass) {
+    Gonder "/ssid $ssid" 'SSID kaydedildi'
+    Gonder "/sifre $pass" 'Sifre kaydedildi'
+    $pass = $null
+    $null = Oku 40 'Wi-Fi baglandi[\s\S]*/ping -> HTTP -?\d+.*\n'
+  } else {
+    Gonder '/baglan' 'Baglaniliyor'
+    $null = Oku 25 '/ping -> HTTP -?\d+.*\n'
+  }
+  $log = $log.Substring($isaret)
+  $isaret = 0
+  $sp.Write("/durum`n")
+  $null = Oku 1.5 'Yigin min bos.*\n'
 } catch {
   $pass = $null
   Write-Host "`nHATA ($Port): $($_.Exception.Message)" -ForegroundColor Red
-  Write-Host 'COM portuna yazma zaman asimina ugramis olabilir; robot USB kablosunu cikarip 2 sn sonra takin.' -ForegroundColor Yellow
+  Write-Host 'Seri monitor aciksa kapat. Olmazsa robotun USB kablosunu cikarip 2 sn sonra tak.' -ForegroundColor Yellow
   exit 1
 } finally {
   $pass = $null
@@ -147,11 +164,16 @@ try {
 }
 
 Write-Host ''
-if ($log -match 'kopru=ok|Kopru=OK' -and $log -match 'openai=var') {
+if ($log -match '/ping -> HTTP 200' -and $log -match 'openai=var') {
   Write-Host '==================================================' -ForegroundColor Green
   Write-Host "  TAMAM! PITIRCIK AI'YA BAGLANDI!" -ForegroundColor Green
   Write-Host "  Buton 1'e basili tutup konusabilirsin." -ForegroundColor Green
   Write-Host '==================================================' -ForegroundColor Green
+} elseif ($log -match 'HTTP 403') {
+  Write-Host '==================================================' -ForegroundColor Yellow
+  Write-Host '  Kopru bu agi kabul etmedi.' -ForegroundColor Yellow
+  Write-Host '  Kopru penceresini kapat, kopru_baslat.bat ile yeniden ac, tekrar dene.' -ForegroundColor Yellow
+  Write-Host '==================================================' -ForegroundColor Yellow
 } elseif ($log -match 'Wi-Fi baglandi' -or $log -match 'WiFi=OK') {
   Write-Host '==================================================' -ForegroundColor Yellow
   Write-Host '  Wi-Fi baglandi ama kopruye ulasilamadi (kopru=yok).' -ForegroundColor Yellow

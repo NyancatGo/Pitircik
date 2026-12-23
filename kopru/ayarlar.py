@@ -9,6 +9,8 @@ HOST = "0.0.0.0"
 PORT = 5000
 # Köprüyü kullanabilen ağlar. Dışı 403. Env PITIRCIK_IZINLI_AGLAR (virgülle CIDR) listeyi ezer.
 # 192.168.137.0/24 Windows mobil erişim noktası, 172.20.10.0/28 iPhone, 192.168.43.0/24 Android.
+# Yeni Android hotspot'u adresini rastgele seçer: wifi_ayarla.bat robotu bağladığı ağı kayitlar/robot_agi.txt
+# dosyasına yazar, köprü o ağı da kabul eder.
 IZINLI_AGLAR = ["127.0.0.0/8", "192.168.137.0/24", "172.20.10.0/28", "192.168.43.0/24"]
 # Telefonun her yerden (mobil veri, başka Wi-Fi) bağlanması için Tailscale ağı. Bu ağlardan YALNIZ telefon
 # uygulamasının anahtarlı uçları (/uygulama/...) ve /ping açıktır; robot, soru ve ses uçları (OpenAI kredisi

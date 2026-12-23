@@ -155,7 +155,8 @@ ARAC_SEMALARI = [
           {"dakika": _sayi("Süre, dakika. 0'dan büyük, üst sınır ayardaki en uzun süre."),
            "etiket": _yazi("Ne için kurulduğu (çay, ders gibi). Kısa, Türkçe harflerle (ç, ğ, ı, ö, ş, ü) yaz.")}),
     _sema("pomodoro_baslat",
-          "Yalnızca açık başlatma isteğinde yeni Pomodoro açar. Kalan süre için robot durumunu kullan.",
+          "Yalnızca kullanıcı Pomodoro ya da çalışma turu başlatmanı açıkça isterse çağır. Kararsız ya da yorgun "
+          "kullanıcıya kendiliğinden başlatma, önce sor. Kalan süre için robot durumunu kullan.",
           {"calisma_dk": _sayi_veya_yok("Çalışma dakikası. Null ise varsayılan."),
            "mola_dk": _sayi_veya_yok("Mola dakikası. Null ise varsayılan."),
            "tur_sayisi": _tam_veya_yok("Tur sayısı (1-12). Null ise varsayılan.")}),

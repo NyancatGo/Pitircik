@@ -476,6 +476,83 @@ class SonKontrol(unittest.TestCase):
                 self.assertEqual(sonuc["oyuncu"], "tas")
 
 
+class RobotunAgi(unittest.TestCase):
+    """23 Aralık, gerçek robot: telefonun hotspot'u 10.203.174.x verdi; köprü o ağdaki robotu 403 ile geri çeviriyordu."""
+
+    def test_wifi_aracinin_yazdigi_ag_kabul_edilir(self):
+        with tempfile.TemporaryDirectory() as klasor, patch.object(ayarlar, "KAYIT_KLASORU", Path(klasor)), \
+                patch.object(K, "log", lambda _m: None), patch.dict(os.environ):
+            os.environ.pop("PITIRCIK_IZINLI_AGLAR", None)
+            dosya = Path(klasor) / "robot_agi.txt"
+
+            def kod(ip):
+                return K.app.test_client().get("/ping", environ_base={"REMOTE_ADDR": ip}).status_code
+            self.assertEqual((kod("10.203.174.130"), kod("192.168.137.71")), (403, 200))
+            dosya.write_text("10.203.174.228/24\n", encoding="utf-8-sig")
+            self.assertEqual((kod("10.203.174.130"), kod("192.168.137.71"), kod("10.203.175.130")), (200, 200, 403))
+            for bozuk in ("", "cop", "8.8.8.0/24", "10.0.0.0/8", "0.0.0.0/0"):      # geniş ya da dış ağ açılmaz
+                with self.subTest(bozuk):
+                    dosya.write_text(bozuk, encoding="utf-8")
+                    self.assertEqual(kod("10.203.174.130"), 403)
+            dosya.write_text("10.203.174.228/24", encoding="utf-8")
+            os.environ["PITIRCIK_IZINLI_AGLAR"] = "127.0.0.0/8"                     # elle verilen liste hepsini ezer
+            self.assertEqual(kod("10.203.174.130"), 403)
+
+
+class IstenmeyenAraclar(unittest.TestCase):
+    """23 Aralık, gerçek robot: "Bugün ne yapsam bilemedim" deyince model kendiliğinden (iki kez) Pomodoro başlattı.
+    20 Aralık: "Kendini tanıt bize" deyince doğum günü melodisi çaldı."""
+    ONERI = [("Yarın sınavım var.", "İstersen 25 dakikalık bir Pomodoro ile başlayalım mı?", "notr", "", "yok", True)]
+    SARKI = [("Doğum günü melodisi falan söyle.", "Doğum günü melodisi geliyor!", "mutlu", "", "yok", False)]
+    POMODORO = ("pomodoro_baslat", '{"calisma_dk": null, "mola_dk": null, "tur_sayisi": null}')
+    MELODI = ("sarki_soyle", '{"ad": "dogum_gunu"}')
+
+    def _cagir(self, arac, soru, gecmis=None):
+        """Model aynı aracı art arda iki kez çağırır, sonra cevap verir. (eylem türleri, modele dönen sonuçlar)"""
+        gelen = []
+
+        def create(**kw):
+            gelen.append(list(kw["messages"]))
+            if len(gelen) == 1:
+                mesaj = SimpleNamespace(content=None, tool_calls=[
+                    SimpleNamespace(id=f"a{i}", type="function", function=SimpleNamespace(name=arac[0], arguments=arac[1])) for i in (1, 2)])
+            else:
+                mesaj = SimpleNamespace(content=json.dumps({"duygu": "notr", "jest": "yok", "cevap": "Tamam.", "ekran": "",
+                                                            "devam_dinle": False}), tool_calls=None)
+            return SimpleNamespace(choices=[SimpleNamespace(message=mesaj)], usage=None)
+        istemci = SimpleNamespace(chat=SimpleNamespace(completions=SimpleNamespace(create=create)))
+        with patch.object(K, "log"):
+            _, _, eylemler, _ = K.llm_cagri(istemci, soru, 50, 50, None, gecmis)
+        return [e["tur"] for e in eylemler], [json.loads(m["content"]) for m in gelen[-1] if m["role"] == "tool"]
+
+    def test_istenmeden_baslamaz(self):
+        for arac, soru, gecmis in (
+                (self.POMODORO, "Bugün ne yapsam bilemedim.", None),
+                (self.POMODORO, "Biraz yorgunum.", None),
+                (self.POMODORO, "Yarın sınavım var, çok stresliyim.", None),
+                (self.POMODORO, "Hayır, şimdi değil.", self.ONERI),
+                (self.POMODORO, "Peki az önce ne sordum?", self.ONERI),
+                (self.MELODI, "Kendini tanıt bize.", self.SARKI),
+                (self.MELODI, "Kendini tanıtır mısın?", None)):
+            with self.subTest(soru):
+                eylemler, sonuclar = self._cagir(arac, soru, gecmis)
+                self.assertEqual(eylemler, [])
+                self.assertTrue(all("istemedi" in s["hata"] for s in sonuclar))
+
+    def test_istenince_bir_kez_baslar(self):
+        for arac, soru, gecmis in (
+                (self.POMODORO, "Bana bir Pomodoro ayarla da çalışayım.", None),
+                (self.POMODORO, "Yirmi beş dakika ders çalışacağım.", None),
+                (self.POMODORO, "Olur, başlayalım.", self.ONERI),
+                (self.MELODI, "Bize neşeli bir şarkı çalabilir misin acaba?", None),
+                (self.MELODI, "Bugün benim doğum günüm!", None),
+                (self.MELODI, "Yine söyler misin?", self.SARKI)):
+            with self.subTest(soru):
+                eylemler, sonuclar = self._cagir(arac, soru, gecmis)
+                self.assertEqual(eylemler, ["pomodoro" if arac is self.POMODORO else "melodi"])
+                self.assertTrue(all(s.get("tamam") for s in sonuclar))
+
+
 class TelefonMikrofonu(unittest.TestCase):
     """/uygulama/duy: telefondan gelen ses -> yalnız metin."""
     PCM = b"\x10\x20" * 24000              # 1,5 sn

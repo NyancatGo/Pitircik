@@ -1469,6 +1469,36 @@ def _alarm_istegi(soru, gecmis=None) -> str:
     return ""
 
 
+# --- Pomodoro ve melodi: model bunları kullanıcı istemeden de çağırabiliyor ("Bugün ne yapsam bilemedim" -> Pomodoro,
+# "Kendini tanıt bize" -> doğum günü melodisi). İstek kullanıcının sözünde ya da robotun önerisine verdiği cevapta olmalı.
+_RET_SOZU = re.compile(r"\b(?:hayir|yok|istem[ei]|gerekm|bos ?ver|vaz ?gec|olmaz|kalsin|simdi degil|sonra)")
+_CALISMA_SOZU = re.compile(r"\b(?:calis|odak|ders|etut|sayac)")
+_BASLAT_SOZU = re.compile(r"\b(?:basla|kur|ac|say|tut)|\bdakika")
+_SARKI_SOZU = re.compile(r"\b(?:sarki|melodi|muzi[kg]|dans|ninni|turku|ezgi|cal(?:ar|sana|abilir|sin)?\b|dogum gun|iyi ki dogdu)")
+_DEVAM_SOZU = re.compile(r"\b(?:evet|olur|tamam|hadi|haydi|tabii?|lutfen|yine|tekrar|bir daha|bir tane|baska|devam|basla\w*|soyle\w*)\b")
+_ISTENMEDI = {
+    "pomodoro_baslat": ("Pomodoro başlatılmadı, kullanıcı istemedi. Başlatmış gibi konuşma. "
+                        "Uygunsa \"İstersen bir Pomodoro başlatayım mı?\" diye sor."),
+    "sarki_soyle": "Melodi çalınmadı, kullanıcı şarkı istemedi. Şarkıdan söz etmeden sorusuna cevap ver.",
+}
+
+
+def _istendi_mi(ad, soru, gecmis=None) -> bool:
+    """Kullanıcı bu Pomodoro'yu ya da melodiyi kendisi mi istedi?"""
+    metin = _komut_metni(soru)
+    if _RET_SOZU.search(metin):
+        return False
+    if ad == "pomodoro_baslat":
+        if "pomodoro" in metin or (_CALISMA_SOZU.search(metin) and _BASLAT_SOZU.search(metin)):
+            return True
+    elif _SARKI_SOZU.search(metin):
+        return True
+    if not gecmis or not _DEVAM_SOZU.search(metin):
+        return False
+    onceki = f"{_komut_metni(gecmis[-1][0])} {_komut_metni(str(gecmis[-1][1] or ''))}"
+    return "pomodoro" in onceki if ad == "pomodoro_baslat" else bool(_SARKI_SOZU.search(onceki))
+
+
 def _sayac_ekran_istegi(soru):
     """Yalnız başlı başına bir ekran komutu eşleşirse araca girdi hazırla."""
     metin = _komut_metni(soru)
@@ -1696,6 +1726,7 @@ def llm_cagri(client, soru: str, m: int, e: int, sicaklik, gecmis=None,
         on_mesajlar = _hava_on_mesajlar(soru, {"sayaclar": sayaclar or []}, arac_iz)
     butce_bas = time.monotonic()
     alarm_isleme_alindi = False
+    tek_sefer = set()                             # bu turda bir kez yapılan araçlar
 
     def _yedek(model, eylemler):
         log("  [LLM] arac turu cevapsiz -> kisa yedek")
@@ -1784,12 +1815,19 @@ def llm_cagri(client, soru: str, m: int, e: int, sicaklik, gecmis=None,
                     elif ad == "tas_kagit_makas" and not _tkm_secim_var(soru):
                         sonuc, yeni = {"hata": _TKM_SECIM_YOK}, []
                         log("  [ARAC] tas_kagit_makas (secim soylenmedi, oynatilmadi)")
+                    elif ad in _ISTENMEDI and not _istendi_mi(ad, soru, None if arama_verisi else gecmis):
+                        sonuc, yeni = {"hata": _ISTENMEDI[ad]}, []
+                        log(f"  [ARAC] {ad} (istenmedi, yapilmadi)")
+                    elif ad in _ISTENMEDI and ad in tek_sefer:
+                        sonuc, yeni = {"tamam": True, "not": "Bu turda zaten yapıldı."}, []
                     elif arama_verisi and ad in _YAN_ETKI_KELIME and not _soru_yan_etki(soru, ad):
                         sonuc, yeni = {"hata": _YAN_ETKI_RED}, []
                         log(f"  [ARAC] {ad}(arama sonrasi reddedildi)")
                     else:
                         t_arac = time.time()
                         sonuc, yeni = asistan_araclari.arac_calistir(ad, arg, baglam)
+                        if yeni:
+                            tek_sefer.add(ad)
                         _arac_iz_isle(arac_iz, ad, sonuc)
                         log(f"  [ARAC] {ad}({_arac_ozet(ad, arg)}) {time.time() - t_arac:.1f} sn")
                     if ad in _ARAMA_ARAC and isinstance(sonuc, dict) and "hata" not in sonuc:
@@ -2511,9 +2549,20 @@ def _ag_listesi(env_adi, varsayilan):
     return aglar
 
 
+def _robot_agi():
+    """wifi_ayarla.bat'ın robotu bağladığı ağ (telefonun hotspot'u). Yalnız dar bir özel ağ kabul edilir."""
+    try:
+        yazi = (ayarlar.KAYIT_KLASORU / "robot_agi.txt").read_text(encoding="utf-8-sig")
+        ag = ipaddress.ip_network(yazi.strip(), strict=False)
+    except (OSError, ValueError):
+        return []
+    return [ag] if ag.is_private and ag.prefixlen >= 22 else []
+
+
 def _izinli_aglar():
-    """Env doluysa o liste, değilse ayarlar.IZINLI_AGLAR. Bozuk CIDR yok sayılır."""
-    return _ag_listesi("PITIRCIK_IZINLI_AGLAR", ayarlar.IZINLI_AGLAR)
+    """Env doluysa yalnız o liste; değilse ayarlar.IZINLI_AGLAR ve robotun bağlandığı ağ. Bozuk CIDR yok sayılır."""
+    aglar = _ag_listesi("PITIRCIK_IZINLI_AGLAR", ayarlar.IZINLI_AGLAR)
+    return aglar if os.environ.get("PITIRCIK_IZINLI_AGLAR", "").strip() else aglar + _robot_agi()
 
 
 def _uzak_aglar():
