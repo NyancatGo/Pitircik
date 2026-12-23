@@ -1,6 +1,6 @@
 # Deney ve Karakter · Robot 2.5 ile kullanım
 
-[Android 1.4.1 paketini](../mobil/README.md) kurun ve aynı daldaki köprüyü yeniden başlatın. Ölçümler telefona kesirli saniye ve g değerleriyle iletilir. Eski kartla temel özellikler çalışır. Oyundaki bağımsız olay sayaçları için robot yazılımını 2.5’e güncelleyin.
+[Android uygulamasını](https://github.com/NyancatGo/Pitircik/releases/tag/apk-son) kurun ve aynı daldaki köprüyü yeniden başlatın. Ölçümler telefona kesirli saniye ve g değerleriyle iletilir. Eski kartla temel özellikler çalışır. Oyundaki bağımsız olay sayaçları için robot yazılımını 2.5’e güncelleyin.
 
 ## İki dakikalık gösterim
 

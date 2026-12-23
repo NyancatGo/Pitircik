@@ -35,6 +35,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import ayarlar  # noqa: E402
 import karakter
 import asistan_araclari  # noqa: E402
+import dogru_saat  # noqa: E402
 import robot_kimlik  # noqa: E402
 import uygulama_api  # noqa: E402
 from tts_realtime import realtime_pcm_24k  # noqa: E402
@@ -1471,7 +1472,7 @@ def _alarm_istegi(soru, gecmis=None) -> str:
 
 # --- Pomodoro ve melodi: model bunları kullanıcı istemeden de çağırabiliyor ("Bugün ne yapsam bilemedim" -> Pomodoro,
 # "Kendini tanıt bize" -> doğum günü melodisi). İstek kullanıcının sözünde ya da robotun önerisine verdiği cevapta olmalı.
-_ISTEMEZ_SOZU = re.compile(r"\b(?:istem(?:iyor|em|ed)|gerek (?:yok|degil)|bos ?ver|vaz ?gec|(?:cal|soyle|baslat|kur|ac)ma\b)")
+_ISTEMEZ_SOZU = re.compile(r"\b(?:istem(?:iyor|em|ed)|gerek (?:yok|degil)|bos ?ver|vaz ?gec|(?:cal|soyle|baslat|kur|ac)m[ae]\b)")
 _RET_CEVABI = re.compile(r"\b(?:hayir|yok|olmaz|kalsin|simdi degil|sonra)\b")     # yalnız robotun önerisine cevapta rettir
 _CALISMA_SOZU = re.compile(r"\b(?:calis|odak|ders|etut|sayac)")
 _BASLAT_SOZU = re.compile(r"\b(?:basla|kur|ac|say|tut)|\bdakika")
@@ -1580,7 +1581,7 @@ def _dogrudan_arac(soru, baglam):
     if yanit:
         return _dogrudan_sonuc(yanit, "mutlu")
     if metin in _SAAT_ISTEKLERI:
-        return _dogrudan_sonuc(f"Saat {datetime.now():%H:%M}.")
+        return _dogrudan_sonuc(f"Saat {dogru_saat.simdi():%H:%M}.")
     etiket = ""
     if metin in _MELODI_ISTEKLERI:
         ad, arg = "sarki_soyle", {"ad": _MELODI_ISTEKLERI[metin]}
@@ -1885,7 +1886,7 @@ def gunluk_sinir() -> int:
 
 def sayac_kontrol_ve_artir() -> bool | None:
     """True izin, False dolu kota, None sayaç dosyası hatası."""
-    bugun = datetime.now().strftime("%Y-%m-%d")
+    bugun = dogru_saat.simdi().strftime("%Y-%m-%d")
     with _sayac_lock:
         yol = ayarlar.SAYAC_DOSYASI
         sayi = 0
@@ -1923,7 +1924,7 @@ def sayac_kontrol_ve_artir() -> bool | None:
 
 def gunluk_sohbet_oku() -> int:
     """Bugünkü sohbet sayısı. Sayaç dosyasını salt okur; artırmaz. Eski gün ya da bozuk dosya → 0."""
-    bugun = datetime.now().strftime("%Y-%m-%d")
+    bugun = dogru_saat.simdi().strftime("%Y-%m-%d")
     with _sayac_lock:
         try:
             with open(ayarlar.SAYAC_DOSYASI, "r", encoding="utf-8") as f:
@@ -1938,7 +1939,7 @@ def gunluk_sohbet_oku() -> int:
 def jsonl_yaz(kayit: dict):
     try:
         os.makedirs(str(ayarlar.KAYIT_KLASORU), exist_ok=True)
-        yol = os.path.join(str(ayarlar.KAYIT_KLASORU), f"sorular_{datetime.now():%Y-%m-%d}.jsonl")
+        yol = os.path.join(str(ayarlar.KAYIT_KLASORU), f"sorular_{dogru_saat.simdi():%Y-%m-%d}.jsonl")
         with _log_lock:
             with open(yol, "a", encoding="utf-8") as f:
                 f.write(json.dumps(kayit, ensure_ascii=False) + "\n")
@@ -2187,10 +2188,10 @@ def _kayit(b: dict, tts_s: float, tts_kaynak: str, ilk_ses=None):
     tok_ek = ""
     if isinstance(tok, dict) and (tok.get("girdi", 0) > 0 or tok.get("cikti", 0) > 0):
         tok_ek = f" | tok {tok['girdi']}({tok['onbellek']} onb %{tok['onbellek_yuzde']:.0f})/{tok['cikti']}"
-    log(f"[{datetime.now():%H:%M:%S}] STT {b['stt_s']:.1f} sn | LLM {b['llm_s']:.1f} sn | TTS {tts_s:.1f} sn | "
+    log(f"[{dogru_saat.simdi():%H:%M:%S}] STT {b['stt_s']:.1f} sn | LLM {b['llm_s']:.1f} sn | TTS {tts_s:.1f} sn | "
         f"{ilk}toplam {toplam:.1f} sn | hafiza {hafiza_tur} | \"{b['duyulan']}\" -> {b['duygu']}{tok_ek}")
     kayit = {
-        "zaman": datetime.now().isoformat(timespec="seconds"),
+        "zaman": dogru_saat.simdi().isoformat(timespec="seconds"),
         "duyulan": b["duyulan"], "cevap": b["cevap"], "duygu": b["duygu"], "ekran": b["ekran"],
         "jest": b.get("jest", "yok"), "devam_dinle": b.get("devam_dinle") is True,
         "hafiza_tur": hafiza_tur,
@@ -2314,7 +2315,7 @@ def isle(duyulan: str, stt_s: float, stt_model, m, e, sic, t0: float, parcali: b
         t = time.time()
         veri, llm_model, eylemler, arac_iz = llm_cagri(
             _client, duyulan, m, e, sic, gecmis, sevilme, sallanma, ilgisizlik, sayaclar=sayaclar,
-            gunluk_sohbet=gunluk_sohbet_oku(), gun_dilimi=ayarlar.gun_dilimi_yazi(datetime.now().hour),
+            gunluk_sohbet=gunluk_sohbet_oku(), gun_dilimi=ayarlar.gun_dilimi_yazi(dogru_saat.simdi().hour),
             sayac_ekrani_destekli=sayac_ekrani_destekli, kalici_alarm=kalici_alarm,
             ilk_cumle_cb=on_ses.baslat if on_ses is not None else None)
         llm_s = time.time() - t
@@ -2368,13 +2369,13 @@ def _e413(_e):
 
 @app.route("/ping", methods=["GET"])
 def ping():
-    simdi = datetime.now().astimezone()
+    simdi = dogru_saat.simdi().astimezone()
     fark = simdi.utcoffset()
     cevap = {
         "ok": True,
         "openai": _client is not None,
         "surum": ayarlar.SURUM,
-        "zaman": int(time.time()),
+        "zaman": int(dogru_saat.epoch()),
         "utc_fark_sn": int(fark.total_seconds()) if fark is not None else 0,
     }
     try:
@@ -2462,7 +2463,7 @@ def _gun_dilimi(saat: int) -> str:
 
 
 def _selam_istegi() -> str:
-    simdi = datetime.now()
+    simdi = dogru_saat.simdi()
     return (f"[Sistem: robot az önce açıldı. Saat {simdi:%H:%M}, günün dilimi: {_gun_dilimi(simdi.hour)}. "
             "Bu dilime ve ruh hâline uygun, en fazla 1 kısa cümlelik bir selam ver.]")
 _DUYGULAR = ("mutlu", "uzgun", "saskin", "notr")
@@ -2740,9 +2741,22 @@ def kopru_acik_mi(port=None):
         return False
 
 
+def uyanik_tut():
+    """Köprü açıkken laptop boşta diye uyumasın, ekranı kararmasın. Pilde 3 dakikada uyuyordu: köprü durur, robot kopar.
+    Köprü kapanınca laptopun kendi ayarı geri gelir."""
+    if os.name == "nt":
+        import ctypes
+        ctypes.windll.kernel32.SetThreadExecutionState(0x80000003)   # sürekli | sistem | ekran
+
+
 if __name__ == "__main__":
     if kopru_acik_mi():
         sys.exit(f"HATA: {ayarlar.PORT} portunda zaten bir kopru acik. Once o pencereyi kapat, sonra yeniden baslat.")
+    uyanik_tut()
+    fark = dogru_saat.esitle()
+    if fark:
+        log(f"UYARI: Bilgisayarin saati {abs(fark) / 3600:.1f} saat {'geri' if fark < 0 else 'ileri'}. Kopru internet saatini "
+            f"kullaniyor ({dogru_saat.simdi():%H:%M}). Duzeltmek icin: Ayarlar > Saat ve dil > Tarih ve saat > Simdi esitle")
     baslat()
     if kopru_acik_mi():                 # iki pencere aynı anda açıldıysa hazırlık sürerken öteki portu almış olabilir
         sys.exit(f"HATA: {ayarlar.PORT} portunu baska bir kopru aldi. Bu pencere kapaniyor.")

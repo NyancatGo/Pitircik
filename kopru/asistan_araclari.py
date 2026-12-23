@@ -17,7 +17,7 @@ import threading
 import time
 import unicodedata
 import xml.etree.ElementTree as ET
-from datetime import date, datetime, timedelta, timezone
+from datetime import datetime, timedelta, timezone
 from email.utils import parsedate_to_datetime
 from pathlib import Path
 from urllib.parse import quote, urlencode
@@ -25,6 +25,7 @@ from urllib.request import Request, urlopen
 
 import ayarlar
 import alarmlar
+import dogru_saat
 
 _GEO_URL = "https://geocoding-api.open-meteo.com/v1/search"
 _TAHMIN_URL = "https://api.open-meteo.com/v1/forecast"
@@ -763,7 +764,7 @@ def _yapilacak_ekle(arg, _baglam):
         maddeler = _yapilacak_oku()
         if len(maddeler) >= int(ayarlar.YAPILACAK_MAX):
             return _hata(f"Liste dolu (en fazla {int(ayarlar.YAPILACAK_MAX)}).")
-        maddeler.append({"id": secrets.token_hex(16), "metin": madde, "tarih": datetime.now().strftime("%Y-%m-%d")})
+        maddeler.append({"id": secrets.token_hex(16), "metin": madde, "tarih": dogru_saat.simdi().strftime("%Y-%m-%d")})
         _yapilacak_yaz(maddeler)
         return {"tamam": True, "metin": madde, "sayi": len(maddeler)}, []
 
@@ -1161,7 +1162,7 @@ def _tarih_tr(tarih):
 
 def _tarih_ayristir(deger):
     if deger is None:
-        tarih = date.today()
+        tarih = dogru_saat.simdi().date()
     else:
         if not isinstance(deger, str):
             raise ValueError("Tarih YYYY-MM-DD biçiminde olmalı.")
@@ -1247,7 +1248,7 @@ def _doviz_kuru(arg, _baglam):
         if kaynak == hedef:
             return {
                 "kaynak": kaynak, "hedef": hedef, "miktar": miktar, "kur": 1.0,
-                "sonuc": round(miktar, 2), "tarih": date.today().isoformat(), "not": _DOVIZ_NOT,
+                "sonuc": round(miktar, 2), "tarih": dogru_saat.simdi().date().isoformat(), "not": _DOVIZ_NOT,
             }, []
         anahtar = f"doviz:{kaynak}:{hedef}"
         kayit = _arama_oku(anahtar, ayarlar.DOVIZ_ONBELLEK_SN)
@@ -1311,7 +1312,7 @@ def _dunya_saati(arg, _baglam):
             except Exception:  # noqa: BLE001
                 return _hata("Saat bilgisi alınamadı.")
         ofset = float(kayit["ofset"])
-        uzak_zaman = datetime.now(timezone.utc).replace(tzinfo=None) + timedelta(seconds=ofset)
+        uzak_zaman = dogru_saat.simdi(timezone.utc).replace(tzinfo=None) + timedelta(seconds=ofset)
         fark = round((ofset - _yerel_ofset_sn()) / 1800.0) / 2.0
         return {
             "sehir": str(kayit["sehir"]), "ulke": str(kayit["ulke"]),
@@ -1345,7 +1346,7 @@ def _alarm_kur(arg, baglam, simdi=None):
         return _hata("Robot günlük alarmı desteklemiyor.")
     if _sayac_dolu(baglam):
         return _hata(f"En fazla {int(ayarlar.SAYAC_MAX)} sayaç aynı anda çalışabilir.")
-    simdi = simdi or datetime.now()
+    simdi = simdi or dogru_saat.simdi()
     try:
         hedef = alarmlar.hedef_saat(arg.get("saat"), arg.get("yarin"), simdi)
     except ValueError as ex:
@@ -1374,7 +1375,7 @@ def _sarki_soyle(arg, _baglam):
 
 
 def _gunun_ozeti(_arg, baglam):
-    simdi = datetime.now()
+    simdi = dogru_saat.simdi()
     sonuc = {
         "tarih": _tarih_tr(simdi.date()), "saat": simdi.strftime("%H:%M"),
         "hava": {"hata": "Hava durumu alınamadı."},

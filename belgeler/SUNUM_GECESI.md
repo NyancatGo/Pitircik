@@ -95,7 +95,7 @@ Hepsi tamamsa provanın 2 dakikalık videosunu telefona çek, sınıfta bir aksi
 
 ## 6. Sunumdan önce
 
-1. Bilgisayar ve telefon şarjda, bilgisayarın uykusu kapalı. Telefonun hotspot'u ve köprü açık, Mobil etkin nokta kapalı, indirme yok. OpenAI hesabında kredi olduğuna bak: telefondaki "Hazır" yalnız anahtarın bulunduğunu gösterir.
+1. Bilgisayar ve telefon şarjda. **Bilgisayarın saati telefonunkiyle aynı mı bak**, değilse Ayarlar → Saat ve dil → Tarih ve saat → **Şimdi eşitle**. Köprü açıkken bilgisayar uyumaz, kapağını kapatma. Telefonun hotspot'u ve köprü açık, Mobil etkin nokta kapalı, indirme yok. OpenAI hesabında kredi olduğuna bak: telefondaki "Hazır" yalnız anahtarın bulunduğunu gösterir.
 2. Önce amfi, sonra kart. Robot masada dik dursun, açılışta yukarı yönünü öğrenir. Bir kez dokun: günün sözü sahneye kalmasın.
 3. Telefonda **Sunum** ekranında Köprü, Robot ve OpenAI yeşil. **Profili uygula** sesi 85 yapar, hafızayı temizler.
 4. Bir deneme sorusu sor, sesin sınıfa yettiğini duy.

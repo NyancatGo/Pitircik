@@ -4,7 +4,9 @@ title Pitircik Ses Ornekleri
 powershell -NoProfile -Command ^
   "foreach ($s in @('nova','shimmer','sage')) { " ^
   "  Write-Host ('>>> Caliniyor: ' + $s.ToUpper()) -ForegroundColor Cyan; " ^
-  "  $p = New-Object System.Media.SoundPlayer ('C:\Users\baran\Pitircik\kayitlar\ses_ornek_' + $s + '.wav'); " ^
+  "  $yol = '%~dp0..\kayitlar\ses_ornek_' + $s + '.wav'; " ^
+  "  if (-not (Test-Path $yol)) { Write-Host '    dosya yok'; continue }; " ^
+  "  $p = New-Object System.Media.SoundPlayer ($yol); " ^
   "  $p.PlaySync(); " ^
   "  Start-Sleep -Milliseconds 600 " ^
   "}"

@@ -2,16 +2,21 @@
 import json
 import os
 import tempfile
+import threading
+import time
 import unittest
 from datetime import datetime, timedelta, timezone
+from email.utils import format_datetime
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
+from urllib.error import HTTPError, URLError
 
 import numpy as np
 
 import alarmlar as A
 import ayarlar
+import dogru_saat
 import pitircik_kopru as K
 import robot_kimlik as R
 import uygulama_api as U
@@ -286,13 +291,17 @@ class YeniSurum(unittest.TestCase):
                 speech=SimpleNamespace(create=lambda **_kw: ses),
                 transcriptions=SimpleNamespace(create=lambda **kw: SimpleNamespace(text=dene(stt, kw["model"])))))
         ton = (np.sin(np.arange(16000) / 5) * 9000).astype("<i2").tobytes()
+        yazildi = threading.Event()
         with patch.object(K, "_client", istemci), patch.object(K, "log"), patch.object(K.time, "sleep"), \
+                patch.object(K, "jsonl_yaz", lambda _k: yazildi.set()), \
                 patch.object(ayarlar, "SAYAC_DOSYASI", self.klasor / "sayac.json"):
             istek = {"data": ton} if stt else {"json": {"soru": "Bana kendini anlat"}}
             r = self.c.post("/ask" if stt else "/ask_text", headers={"X-Parcali": "1"}, **istek)
             govde = r.get_json()
             if r.status_code == 200:
-                self.c.get(f"/audio/{govde['id']}")          # arka plandaki ses üretimi bitsin
+                self.c.get(f"/audio/{govde['id']}")
+                # Arka plandaki iş bitmeden çıkılırsa sahte satır gerçek kayitlar/ günlüğüne düşüyordu.
+                self.assertTrue(yazildi.wait(5))
         return r.status_code, govde, modeller
 
     def test_gecici_openai_hatasinda_siradaki_model(self):
@@ -512,6 +521,64 @@ class RobotunAgi(unittest.TestCase):
             self.assertNotIn("10.203.174.228:5000", sayfa)
 
 
+class LaptopSaati(unittest.TestCase):
+    """24 Aralık gecesi laptop açılınca saati 8 saat geride kaldı. Robot saati köprüden öğrenir: gündüz gece moduna
+    girip sesini yarıya indirirdi."""
+
+    def setUp(self):
+        self.addCleanup(setattr, dogru_saat, "_kok", None)
+
+    def _esitle(self, fark_sn):
+        """Laptop, gerçek saatten fark_sn kadar sapmış gibi (eksi: geride)."""
+        gercek = datetime.fromtimestamp(time.time() - fark_sn, timezone.utc)
+        yanit = HTTPError("https://ornek", 401, "", {"Date": format_datetime(gercek, usegmt=True)}, None)
+        with patch.object(dogru_saat, "urlopen", side_effect=yanit) as istek:
+            sonuc = dogru_saat.esitle()
+        self.assertFalse(istek.call_args[0][0].has_header("Authorization"))     # anahtar gönderilmez
+        return sonuc
+
+    def test_geri_kalan_saatte_her_yer_dogru_saati_kullanir(self):
+        for fark in (-8 * 3600, 5 * 3600):
+            with self.subTest(fark):
+                self.assertAlmostEqual(self._esitle(fark), fark, delta=3)
+                gercek = time.time() - fark
+                self.assertAlmostEqual(K.app.test_client().get("/ping").get_json()["zaman"], gercek, delta=3)
+                saatler = [f"{datetime.fromtimestamp(gercek + d):%H:%M}" for d in (-3, 0, 3)]
+                self.assertIn(K._dogrudan_arac("Saat kaç?", {})[0]["cevap"], [f"Saat {s}." for s in saatler])
+                self.assertTrue(any(s in K._selam_istegi() for s in saatler))
+                self.assertTrue(any(f"saat {s}" in ayarlar.sistem_talimati_olustur(50, 50) for s in saatler))
+                with tempfile.TemporaryDirectory() as klasor, patch.object(ayarlar, "KAYIT_KLASORU", Path(klasor)):
+                    hedef = datetime.fromtimestamp(gercek + 600, timezone(timedelta(hours=3)))
+                    alarm = A.kur(f"{hedef:%H:%M}")
+                    self.assertAlmostEqual(alarm["hedef"], gercek + 600, delta=65)
+                    K.jsonl_yaz({"deneme": 1})
+                    self.assertTrue((Path(klasor) / f"sorular_{datetime.fromtimestamp(gercek):%Y-%m-%d}.jsonl").is_file())
+
+    def test_laptop_saati_sonradan_duzelirse_kayma_olmaz(self):
+        self._esitle(-8 * 3600)
+        once = dogru_saat.epoch()
+        with patch.object(dogru_saat.time, "time", return_value=time.time() + 8 * 3600):     # Windows saati düzeltti
+            self.assertAlmostEqual(dogru_saat.epoch(), once, delta=1)
+
+    def test_dogru_saatte_ve_internetsiz_hicbir_sey_degismez(self):
+        self.assertEqual(self._esitle(-30), 0)
+        for hata in (URLError("yok"), TimeoutError(), HTTPError("https://ornek", 502, "", {}, None)):
+            with self.subTest(repr(hata)), patch.object(dogru_saat, "urlopen", side_effect=hata):
+                self.assertEqual(dogru_saat.esitle(), 0)
+                self.assertIsNone(dogru_saat._kok)
+                self.assertAlmostEqual(dogru_saat.epoch(), time.time(), delta=1)
+
+    @unittest.skipUnless(os.name == "nt", "Windows'a özgü")
+    def test_kopru_acikken_laptop_uyumaz(self):
+        import ctypes
+        durum = ctypes.windll.kernel32.SetThreadExecutionState
+        durum.restype = ctypes.c_uint
+        self.addCleanup(durum, 0x80000000)
+        durum(0x80000000)
+        K.uyanik_tut()
+        self.assertEqual(durum(0x80000000) & 0x3, 0x3)          # önceki istek: sistem ve ekran açık kalsın
+
+
 class IstenmeyenAraclar(unittest.TestCase):
     """23 Aralık, gerçek robot: "Bugün ne yapsam bilemedim" deyince model kendiliğinden (iki kez) Pomodoro başlattı.
     20 Aralık: "Kendini tanıt bize" deyince doğum günü melodisi çaldı."""
@@ -547,6 +614,7 @@ class IstenmeyenAraclar(unittest.TestCase):
                 (self.POMODORO, "Olur ama sonra.", self.ONERI),
                 (self.POMODORO, "Pomodoro istemiyorum.", None),
                 (self.MELODI, "Şarkı çalma artık.", self.SARKI),
+                (self.MELODI, "Şarkı söyleme lütfen.", None),
                 (self.MELODI, "Pıtırcık, bize bir ses ver.", None),
                 (self.POMODORO, "Peki az önce ne sordum?", self.ONERI),
                 (self.MELODI, "Kendini tanıt bize.", self.SARKI),

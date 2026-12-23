@@ -45,6 +45,8 @@ Bulunan ve düzeltilen: model kullanıcı istemeden Pomodoro ya da melodi başla
 
 Bakılmadı: Buton 2'nin tek ve çift basışı, gerçek el çırpmasının algılanma oranı, T15'in 30 dakikalık resmî koşusu.
 
+**24 Aralık, robotsuz son kontrol.** Laptop kapanıp açılınca saati 8 saat geride kalmıştı: robot gündüz gece moduna girip sesini yarıya indirecekti. Köprü artık saati açılışta internetten denetliyor (8 saat geri laptopta sapma 1 sn). Laptop pildeyken 3 dakikada uyuyordu, köprü açıkken uyumuyor. `wifi_ayarla.bat` laptop Wi-Fi'da değilken robota Tailscale adresini yazıyordu, artık uyarıp duruyor.
+
 ## 23 Aralık 2026 taklit kart doğrulaması
 
 2.5.1 yazılımı ESP32-S3 taklitçisinde (Espressif QEMU 9.2.2) açıldı ve gerçek köprüye bağlandı. Ekran, sensör, buton, mikrofon, hoparlör ve Wi-Fi çağrıları sanal karşılıklarına yönlendirildi, robotun geri kalan kodu aynı kaldı. OpenAI yapaydı.

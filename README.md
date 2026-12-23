@@ -344,6 +344,7 @@ Tam liste [takım kılavuzunun 5. bölümünde](belgeler/README_TAKIM.md#5-seri-
 | Robot ara ara kopuyor | Telefonun hotspot'u ile bilgisayarın Mobil etkin noktası aynı anda açık mı? Birini kapat |
 | Hep hazır cümle söylüyor | Köprü penceresi açık mı? `/durum` çıktısında `Kopru=OK` ve `openai=var` olmalı |
 | Köprü açık ama robot bağlanmıyor ya da `403` alıyor | [`araclar/wifi_ayarla.bat`](araclar/wifi_ayarla.bat), iki kez Enter |
+| Gündüz ekranı kısık, sesi yarı, saati yanlış | Kendini gece sanıyor. Bilgisayarın saatini düzelt: Ayarlar → Saat ve dil → Tarih ve saat → **Şimdi eşitle**, sonra köprüyü yeniden aç |
 | Konuşuyor görünüyor ama ses yok | Amfinin ayrı USB kablosu takılı mı? Ses kısılmış olabilir, `/ses 85` dene |
 | Telefon köprüyü bulamıyor | Aynı ağda mısınız? Güvenlik Duvarı'nda TCP 5000 açık mı? |
 | Telefondaki düğmeler kapalı | Robotun dinlemeyi, düşünmeyi ya da konuşmayı bitirmesini bekle |
@@ -353,11 +354,11 @@ Fazlası [takım kılavuzunun 8. bölümünde](belgeler/README_TAKIM.md#8-sık-s
 
 ## Testler ve güncel durum
 
-Güncel sürümler robot **2.5.1** ve uygulama **1.5.0**. 23 Aralık 2026'da 909 kontrolün hepsi geçti:
+Güncel sürümler robot **2.5.1** ve uygulama **1.5.0**. 24 Aralık 2026'da 917 kontrolün hepsi geçti:
 
 | Ne denendi? | Sonuç |
 |:---|:---|
-| Köprü | 561 kontrol, 29 protokol, alarm ve hata testi, 18 karakter testi |
+| Köprü | 561 kontrol, 37 protokol, alarm ve hata testi, 18 karakter testi |
 | Asistan araçları | 57 kontrol |
 | Telefon uygulaması | 116 test, TypeScript ve ESLint temiz |
 | Robot yazılımı, bilgisayardaki sanal kartta | 57 kontrol |
@@ -369,7 +370,9 @@ Kart yazılımı ayrıca bilgisayarda bir ESP32-S3 taklitçisinde açılıp ger�
 
 Telefondaki bulanık mantık motoru ile karttaki kod 42.099 noktada karşılaştırıldı. Her noktada aynı kurallar çalıştı, en büyük fark 0,00005 puan oldu. Robot yazılımı kartın uygulama alanının %83'ünü kullanıyor.
 
-> **Henüz eksik:** Bunlar bilgisayarda yapılan testler. 2.5.1 yazılımının kart üstündeki tam provası, 10 soruluk sesli soru testi, 30 dakikalık dayanıklılık testi ve gerçek telefonda kurulum henüz belgelenmedi. Yükleme ve prova adımları [sunum gecesi planında](belgeler/SUNUM_GECESI.md).
+23 Aralık'ta 2.5.1 gerçek robota, 1.5.0 gerçek telefona yüklendi: 31 dakikada 22 cevap, hiç çevrimdışı cümle ve yeniden başlama yok. Ölçümler [doğrulama kılavuzunda](belgeler/ROBOT_DOGRULAMA.md#23-aralık-2026-gerçek-robot).
+
+> **Henüz eksik:** Demonun baştan sona tek seferde provası, Buton 2'nin tek ve çift basışı, gerçek el çırpmasının algılanma oranı ve 30 dakikalık dayanıklılık testi. Prova adımları [sunum gecesi planında](belgeler/SUNUM_GECESI.md).
 
 <details>
 <summary><b>Testleri kendin çalıştır</b></summary>

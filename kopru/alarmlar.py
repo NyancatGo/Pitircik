@@ -3,10 +3,11 @@
 import re
 import sqlite3
 from contextlib import closing, contextmanager
-from datetime import datetime, timedelta, timezone
+from datetime import timedelta, timezone
 from pathlib import Path
 
 import ayarlar
+import dogru_saat
 
 
 GECIKME_SN = 300
@@ -95,7 +96,7 @@ def kur(saat, yarin=None, her_gun=False, simdi=None, mesaj=None):
     if type(her_gun) is not bool:
         raise ValueError("Tekrar bilgisi geçersiz.")
     mesaj = _mesaj_temizle(mesaj)
-    simdi = datetime.now(_TURKIYE) if simdi is None else simdi.astimezone(_TURKIYE)
+    simdi = dogru_saat.simdi(_TURKIYE) if simdi is None else simdi.astimezone(_TURKIYE)
     hedef = hedef_saat(saat, yarin, simdi)
     sonuc = int(hedef.timestamp())
     ssdd = hedef.strftime("%H:%M")
@@ -141,7 +142,7 @@ def liste(simdi=None):
     if not _yol().is_file():
         return []
     if simdi is None:
-        simdi = int(datetime.now(timezone.utc).timestamp())
+        simdi = int(dogru_saat.epoch())
     with _veritabani() as db:
         _gecenleri_kapat(db, simdi)
         return [_gorunum(row) for row in db.execute("""

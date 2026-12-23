@@ -3,6 +3,8 @@
 import os
 from pathlib import Path
 
+import dogru_saat
+
 SURUM = "1.0.0"
 
 HOST = "0.0.0.0"
@@ -331,8 +333,7 @@ SISTEM_TALIMATI_SABIT = (
 def sistem_talimati_olustur(m: int, e: int, sicaklik=None, simdi=None, sevilme=None, sallanma=None,
                             ilgisizlik=None, sayaclar=None, gunluk_sohbet=None, gun_dilimi=None) -> str:
     """LLM sistem talimatı: değişmeyen önek başta (önbellek dostu), dinamik bağlam sonda."""
-    from datetime import datetime
-    simdi = simdi or datetime.now()
+    simdi = simdi or dogru_saat.simdi()
     metin = (
         SISTEM_TALIMATI_SABIT
         + "\n"

@@ -26,12 +26,20 @@ try {
   }
 } catch {}
 
-# 2) Mobil Etkin Nokta kapaliysa normal Wi-Fi arayuzunu sec
+# 2) Mobil Etkin Nokta kapaliysa normal Wi-Fi arayuzunu sec. Yalniz gercek kartlar: robota Tailscale ya da
+#    VPN adresi yazilirsa kopruyu bir daha bulamaz.
 if (-not $hotspotMode) {
-  $ipObj = $allIps |
+  $kartlar = @(Get-NetAdapter -Physical -ErrorAction SilentlyContinue | Where-Object { $_.Status -eq 'Up' } |
+    ForEach-Object { $_.ifIndex })
+  $ipObj = $allIps | Where-Object { $kartlar -contains $_.InterfaceIndex } |
     Sort-Object @{ Expression = { if ($_.InterfaceAlias -like '*Wi-Fi*') { 0 } else { 1 } } } |
     Select-Object -First 1
-  if ($ipObj) { $wifiIp = $ipObj.IPAddress }
+  if (-not $ipObj) {
+    Write-Host 'HATA: Laptop Wi-Fi''a bagli degil. Robotta hicbir sey degismedi.' -ForegroundColor Red
+    Write-Host 'Telefonunun hotspot''unu ac, laptopu ona bagla, sonra bu dosyayi yeniden calistir.' -ForegroundColor Yellow
+    exit 1
+  }
+  $wifiIp = $ipObj.IPAddress
 
   try {
     $wlan = netsh wlan show interfaces 2>$null
@@ -53,7 +61,7 @@ else {
   Write-Host 'Okul ya da yurt agini secme: orada cihazlar birbirini gormez.' -ForegroundColor Yellow
 }
 if ($detectedSsid) { Write-Host "Algilanan Wi-Fi : $detectedSsid" }
-if ($wifiIp)       { Write-Host "Laptop Kopru IP : $wifiIp" }
+Write-Host "Laptop Kopru IP : $wifiIp"
 Write-Host ''
 
 if ($YalnizAdres) {
@@ -81,15 +89,11 @@ if (-not $YalnizAdres) {
   $guvenli = $null
 }
 
-if (-not $wifiIp) {
-  $wifiIp = (Read-Host 'Laptop IP adresi bulunamadi, elle girin').Trim()
-}
-
 # Kopru yalniz tanidigi aglari kabul eder: robotun bu agini ona bildir.
 $agDosyasi = Join-Path $PSScriptRoot '..\kayitlar\robot_agi.txt'
 if ($hotspotMode) {
   Remove-Item $agDosyasi -ErrorAction SilentlyContinue
-} elseif ($ipObj) {
+} else {
   $null = New-Item -ItemType Directory -Force (Split-Path $agDosyasi)
   [System.IO.File]::WriteAllText($agDosyasi, "$wifiIp/$($ipObj.PrefixLength)")
 }

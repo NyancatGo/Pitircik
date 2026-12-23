@@ -25,7 +25,7 @@ import threading
 import time
 from collections import deque
 from contextlib import contextmanager
-from datetime import datetime, timedelta
+from datetime import timedelta
 from pathlib import Path
 from statistics import median
 from urllib.parse import quote
@@ -35,6 +35,7 @@ from flask import Blueprint, Response, jsonify, request
 import ayarlar
 import asistan_araclari as A
 import alarmlar
+import dogru_saat
 import robot_kimlik
 import karakter
 
@@ -502,7 +503,7 @@ def robot_nabiz():
         cevap["teslim"] = teslim
     if d.get("kalici_alarm"):
         try:
-            cevap["alarm"] = alarmlar.nabiz(int(time.time()), *(
+            cevap["alarm"] = alarmlar.nabiz(int(dogru_saat.epoch()), *(
                 _teslim_kimligi(ham.get(alan)) or "" for alan in ("alarm_kurulu", "alarm_caldi", "alarm_denendi")
             ))
         except (OSError, sqlite3.Error):
@@ -577,7 +578,7 @@ def uygulama_durum():
 
 
 def _sohbet_dosyalari():
-    bugun = datetime.now().date()
+    bugun = dogru_saat.simdi().date()
     return [Path(ayarlar.KAYIT_KLASORU) / f"sorular_{(bugun - timedelta(days=1)):%Y-%m-%d}.jsonl",
             Path(ayarlar.KAYIT_KLASORU) / f"sorular_{bugun:%Y-%m-%d}.jsonl"]
 
@@ -891,7 +892,7 @@ def yapilacaklar_sil():
 def uygulama_istatistik():
     duygular = {}
     ilk_ses, toplam = [], []
-    bugun = datetime.now().strftime("%Y-%m-%d")
+    bugun = dogru_saat.simdi().strftime("%Y-%m-%d")
     tokenler = dict.fromkeys(("girdi", "onbellek", "cikti", "cagri"), 0)
     fiyat_usd = 0.0
     fiyatlanan = olculen = tur_sayisi = 0
