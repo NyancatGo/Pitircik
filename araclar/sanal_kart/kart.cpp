@@ -373,14 +373,34 @@ static std::atomic<int> gAgGecikme{0};            // her istege ek gecikme (ms)
 static std::atomic<bool> gAgKara{false};          // paketler kaybolur: baglanti reddedilmez, zaman asar
 static std::atomic<double> gWifiHazir{-1};        // bu andan sonra bagli (-1: begin cagrilmadi)
 static const double WIFI_BAGLANMA_MS = 1500;
+struct Erisim { std::string ad, sifre, ip; bool kopru; };   // kopru: bu agdan kopruye ulasilir mi
+static std::mutex gErisimMx;
+static std::vector<Erisim> gErisim;               // bos: her ad ve sifre baglanir
+static std::string gAd, gSifre, gIp = "127.0.0.1";
+static std::atomic<bool> gKopruGorunur{true};
+static void wifiDene() {
+  std::lock_guard<std::mutex> k(gErisimMx);
+  gWifiHazir = 1e15;                               // yanlis ad ya da sifre: hic baglanmaz
+  for (auto &e : gErisim) {
+    if (e.ad != gAd || e.sifre != gSifre) continue;
+    gIp = e.ip;
+    gKopruGorunur = e.kopru;
+    gWifiHazir = sanalMs() + WIFI_BAGLANMA_MS;
+  }
+  if (gErisim.empty()) gWifiHazir = sanalMs() + WIFI_BAGLANMA_MS;
+}
 wl_status_t WiFiClass::status() {
   if (gWifiHazir < 0) return WL_DISCONNECTED;
   if (!gAgVar) return WL_CONNECTION_LOST;
   return sanalMs() >= gWifiHazir ? WL_CONNECTED : WL_DISCONNECTED;
 }
-void WiFiClass::begin(const char *, const char *) { gWifiHazir = sanalMs() + WIFI_BAGLANMA_MS; }
+void WiFiClass::begin(const char *ad, const char *sifre) {
+  { std::lock_guard<std::mutex> k(gErisimMx); gAd = ad; gSifre = sifre ? sifre : ""; }
+  wifiDene();
+}
 void WiFiClass::disconnect(bool) { gWifiHazir = -1; }
-void WiFiClass::reconnect() { gWifiHazir = sanalMs() + WIFI_BAGLANMA_MS; }
+void WiFiClass::reconnect() { wifiDene(); }
+IPAddress WiFiClass::localIP() { std::lock_guard<std::mutex> k(gErisimMx); return {gIp}; }
 
 WiFiClient::~WiFiClient() { stop(); }
 void WiFiClient::stop() {
@@ -393,7 +413,7 @@ bool WiFiClient::baglan(const std::string &sunucu, int port, uint32_t ms) {
   kapandi_ = false;
   if (gAgGecikme > 0) delay((uint32_t)gAgGecikme);
   if (WiFi.status() != WL_CONNECTED) return false;
-  if (gAgKara) { delay(ms); return false; }
+  if (gAgKara || !gKopruGorunur) { delay(ms); return false; }
   soket_t s = socket(AF_INET, SOCK_STREAM, 0);
   if (s == INVALID_SOCKET) return false;
   sockaddr_in a{};
@@ -659,6 +679,18 @@ static std::string komut(const std::string &satir) {
     return "{\"ok\":true}";
   }
   if (ad == "ag") { int v; g >> v; gAgVar = v != 0; if (v) WiFi.reconnect(); return "{\"ok\":true}"; }
+  if (ad == "erisim") {                            // erisim <kopru gorunur mu> <robotun ip'si> <ag adi>|<sifre>
+    Erisim e;
+    std::string kalan;
+    g >> e.kopru >> e.ip;
+    std::getline(g >> std::ws, kalan);
+    size_t i = kalan.rfind('|');
+    e.ad = kalan.substr(0, i);
+    e.sifre = i == std::string::npos ? "" : kalan.substr(i + 1);
+    std::lock_guard<std::mutex> k(gErisimMx);
+    gErisim.push_back(e);
+    return "{\"ok\":true}";
+  }
   if (ad == "kara") { int v; g >> v; gAgKara = v != 0; return "{\"ok\":true}"; }
   if (ad == "gecikme") { int v; g >> v; gAgGecikme = v; return "{\"ok\":true}"; }
   if (ad == "saat_kaydir") { int64_t v; g >> v; gSaatKaydir = v; return "{\"ok\":true}"; }
@@ -729,6 +761,7 @@ int main(int argc, char **argv) {
     else if (a == "--tohum") gRas.seed((uint32_t)strtoul(d.c_str(), nullptr, 10));
     else if (a == "--psram-hata") gPsramHata.push_back(atoi(d.c_str()));
     else if (a == "--ag") gAgVar = d != "0";
+    else if (a == "--erisim") komut("erisim " + d);
     else if (a == "--mik") gMikVar = d != "0";
     else if (a == "--amfi") gAmpVar = d != "0";
   }

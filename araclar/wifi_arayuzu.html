@@ -1,0 +1,579 @@
+<!doctype html>
+<html lang="tr" translate="no">
+<head>
+<meta charset="utf-8">
+<meta name="google" content="notranslate">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Pıtırcık Wi-Fi</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='9' fill='%232B2230'/%3E%3Crect x='8' y='10' width='6' height='12' rx='3' fill='%23FFCC8F'/%3E%3Crect x='18' y='10' width='6' height='12' rx='3' fill='%23FFCC8F'/%3E%3C/svg%3E">
+<style>
+/* Renkler telefon uygulamasıyla aynı: mobil/src/tema/renkler.ts */
+@property --kes { syntax: "<percentage>"; inherits: true; initial-value: 0%; }
+:root {
+  color-scheme: light dark;
+  --zemin: #F7F2EA; --yuzey: #FFFBF6; --yuzey2: #EFE7E1; --kenar: #E6DBD4; --metin: #211A23; --ikincil: #6E6071;
+  --vurgu: #97501F; --vurgu-yumusak: #FFE8D0; --basari: #316B5A; --basari-yumusak: #E0F1E9; --hata: #AA363F;
+  --hata-yumusak: #FBE6E4; --uyari: #915019;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --zemin: #141217; --yuzey: #201C25; --yuzey2: #29232E; --kenar: #37303E; --metin: #FCF6EE; --ikincil: #BDB1C3;
+    --vurgu: #FFC57D; --vurgu-yumusak: #3A2B22; --basari: #97E2C7; --basari-yumusak: #243637; --hata: #FFA6A0;
+    --hata-yumusak: #3D2529; --uyari: #FFD39E;
+  }
+}
+* { box-sizing: border-box; margin: 0; }
+[hidden] { display: none !important; }
+body { background: var(--zemin); color: var(--metin); font: 15px/1.45 "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif; }
+main { max-width: 480px; margin: 0 auto; padding: 16px 16px 28px; display: grid; gap: 14px; }
+button, input { font: inherit; color: inherit; }
+button { cursor: pointer; border: 0; background: none; }
+button:disabled { cursor: default; opacity: .5; }
+:focus-visible { outline: 3px solid var(--vurgu); outline-offset: 2px; }
+h2 { font-size: 18px; font-weight: 700; line-height: 1.25; }
+svg { display: block; }
+
+/* Robotun sahnesi iki temada da koyudur */
+.sahne { position: relative; overflow: hidden; border-radius: 28px; background: #2B2133; color: #FFF8F0; text-align: center; padding: 26px 20px 20px; }
+.halka { position: absolute; left: 50%; top: 84px; border: 1px solid #48394F; border-radius: 50%; transform: translate(-50%, -50%); }
+.halka:nth-child(1) { width: 270px; height: 270px; }
+.halka:nth-child(2) { width: 430px; height: 430px; }
+.yildiz { position: absolute; width: 16px; height: 16px; }
+.robot { position: relative; width: 204px; height: 108px; margin: 0 auto 16px; border: 5px solid #826075; border-radius: 26px; background: #19131C; box-shadow: 0 10px 22px #1B1422;
+  --w: 54px; --h: 54px; --r: 12px; --sol: 35px; --sag: 105px; --ust: 22px; }
+.robot::before, .robot::after { content: ""; position: absolute; top: 30px; width: 9px; height: 38px; background: #FFBC79; }
+.robot::before { left: -14px; border-radius: 6px 0 0 6px; }
+.robot::after { right: -14px; border-radius: 0 6px 6px 0; }
+.bakis { position: absolute; inset: 0; }
+.goz { position: absolute; top: var(--ust); width: var(--w); height: var(--h); border-radius: var(--r); background: #FFF0DA;
+  clip-path: polygon(0 0, 100% 0, 100% 100%, 0 100%); -webkit-mask-image: radial-gradient(64% var(--kes) at 50% 104%, #0000 97%, #000); mask-image: radial-gradient(64% var(--kes) at 50% 104%, #0000 97%, #000);
+  transition: left .32s, top .32s, width .32s, height .32s, border-radius .32s, clip-path .32s, --kes .32s; transition-timing-function: cubic-bezier(.3, 1.35, .5, 1); animation: kirp 5.4s infinite; }
+.goz.sol { left: var(--sol); } .goz.sag { left: var(--sag); }
+.agiz { position: absolute; left: 50%; bottom: 11px; width: 32px; height: 11px; margin-left: -16px; overflow: hidden; opacity: 0; transition: opacity .2s; }
+.agiz::before { content: ""; position: absolute; left: -5px; width: 42px; height: 42px; border: 4px solid #FFF0DA; border-radius: 50%; }
+.yanak { position: absolute; bottom: 14px; width: 17px; height: 9px; border-radius: 50%; background: #F28C8C; opacity: 0; transition: opacity .3s; }
+.yanak.sol { left: 17px; } .yanak.sag { right: 17px; }
+[data-yuz=mutlu] .robot { --sol: 29px; --sag: 111px; --ust: 13px; --kes: 56%; }
+[data-yuz=mutlu] .agiz, [data-yuz=uzgun] .agiz { opacity: 1; }
+[data-yuz=mutlu] .agiz::before { bottom: 0; }
+[data-yuz=mutlu] .yanak { opacity: .8; }
+[data-yuz=uzgun] .robot { --w: 51px; --h: 40px; --sol: 34px; --sag: 109px; --ust: 20px; }
+[data-yuz=uzgun] .goz.sol { clip-path: polygon(0 40%, 100% 6%, 100% 100%, 0 100%); }
+[data-yuz=uzgun] .goz.sag { clip-path: polygon(0 6%, 100% 40%, 100% 100%, 0 100%); }
+[data-yuz=uzgun] .agiz::before { top: 0; }
+[data-yuz=dusun] .robot { --w: 51px; --h: 43px; --sol: 37px; --sag: 106px; --ust: 24px; }
+[data-yuz=dusun] .bakis { animation: bak 3.4s infinite; }
+[data-yuz=uyku] .robot { --h: 9px; --r: 4px; --ust: 48px; }
+[data-yuz=uyku] .goz { animation: none; opacity: .55; }
+@keyframes kirp { 0%, 95.5%, 100% { transform: none; } 97.5% { transform: scale(1.08, .06); } }
+@keyframes bak { 0%, 100% { transform: translate(-9px, -6px); } 22% { transform: translate(-9px, -6px); } 30%, 52% { transform: translate(10px, -7px); } 60%, 78% { transform: translate(1px, -9px); } }
+.sahne h1 { font-size: 23px; font-weight: 700; line-height: 1.2; letter-spacing: -.01em; overflow-wrap: anywhere; }
+.sahne p { color: #E2D5E6; margin-top: 4px; }
+
+.kart { background: var(--yuzey); border: 1px solid var(--kenar); border-radius: 22px; }
+.durumlar { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr) minmax(0, 1fr); padding: 12px 0; list-style: none; text-align: center; }
+.durumlar li { padding: 0 8px; min-width: 0; }
+.durumlar li + li { border-left: 1px solid var(--kenar); }
+.durumlar span { display: block; font-size: 13px; color: var(--ikincil); }
+.durumlar b { display: block; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.durumlar b::before { content: ""; display: inline-block; width: 8px; height: 8px; margin-right: 6px; border-radius: 50%; background: var(--hata); vertical-align: 1px; }
+.durumlar .iyi b::before { background: var(--basari); }
+
+#notlar { display: grid; gap: 10px; }
+.not { padding: 14px 16px; display: grid; gap: 10px; background: var(--vurgu-yumusak); border-color: transparent; }
+.baslik { display: flex; align-items: center; justify-content: space-between; padding: 16px 12px 8px 18px; }
+.simge { width: 40px; height: 40px; border-radius: 12px; display: grid; place-items: center; color: var(--ikincil); }
+.simge:hover:not(:disabled) { background: var(--yuzey2); }
+.donuyor svg { animation: don 1s linear infinite; }
+@keyframes don { to { transform: rotate(360deg); } }
+
+.aglar { list-style: none; padding: 0 8px 8px; }
+.ag { border-radius: 16px; border: 1px solid transparent; }
+.ag.secili { background: var(--yuzey2); border-color: var(--kenar); margin: 2px 0; }
+.satir { width: 100%; min-height: 52px; padding: 8px 10px; display: flex; align-items: center; gap: 12px; text-align: left; border-radius: 15px; }
+.ag:not(.secili) .satir:hover { background: var(--yuzey2); }
+.satir svg { flex: none; }
+.satir .ad { flex: 1; min-width: 0; }
+.satir .ad b { display: block; font-weight: 600; overflow-wrap: anywhere; }
+.satir .ad small { display: block; font-size: 13px; color: var(--ikincil); }
+.satir .ad small.iyi { color: var(--basari); font-weight: 600; }
+.engelli .ad b, .engelli > button > svg { opacity: .55; }
+.panel { padding: 2px 12px 14px; display: grid; gap: 10px; }
+.panel p { color: var(--ikincil); }
+.panel-metin { display: grid; gap: 8px; }
+.panel p b, .not b, .sonuc b { color: var(--metin); font-weight: 600; }
+.panel .yanlis { color: var(--hata); font-weight: 600; }
+label { font-size: 13px; font-weight: 600; color: var(--ikincil); display: block; margin-bottom: 4px; }
+.kutu { position: relative; }
+.kutu input { width: 100%; height: 46px; padding: 0 14px; border: 1px solid var(--kenar); border-radius: 13px; background: var(--yuzey); }
+.kutu input.gizli { padding-right: 84px; -webkit-text-security: disc; }
+.kutu input.gorunur { padding-right: 84px; }
+.kutu button { position: absolute; right: 5px; top: 5px; height: 36px; padding: 0 12px; border-radius: 10px; font-size: 13px; font-weight: 600; color: var(--vurgu); }
+.ana, .yan { min-height: 48px; padding: 10px 16px; border-radius: 16px; font-weight: 600; width: 100%; }
+.ana { background: #FFC57D; color: #2A1A10; }
+.ana:hover:not(:disabled) { background: #FFB860; }
+.yan { border: 1px solid var(--kenar); background: var(--yuzey); }
+.yan:hover:not(:disabled) { background: var(--yuzey2); }
+.link { color: var(--vurgu); font-weight: 600; padding: 6px; border-radius: 8px; }
+.link:hover { text-decoration: underline; }
+.bos { padding: 6px 12px 14px; color: var(--ikincil); }
+
+.is { padding: 18px; display: grid; gap: 14px; }
+.is > p { color: var(--ikincil); }
+.adimlar { list-style: none; padding: 0; display: grid; gap: 12px; }
+.adimlar li { display: flex; gap: 12px; align-items: center; color: var(--ikincil); }
+.adimlar i { flex: none; width: 24px; height: 24px; border-radius: 50%; border: 2px solid var(--kenar); display: grid; place-items: center; }
+.adimlar .simdi { color: var(--metin); font-weight: 600; }
+.adimlar .simdi i { border-color: var(--vurgu); border-right-color: transparent; animation: don .9s linear infinite; }
+.adimlar .bitti { color: var(--metin); }
+.adimlar .bitti i { background: var(--basari-yumusak); border-color: transparent; color: var(--basari); }
+.sonuc p { color: var(--ikincil); }
+.sonuc { display: grid; gap: 10px; }
+.dugmeler { display: grid; gap: 8px; }
+
+details { color: var(--ikincil); font-size: 13px; }
+summary { cursor: pointer; padding: 6px 4px; border-radius: 8px; width: max-content; }
+pre { margin-top: 6px; padding: 12px; max-height: 260px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font: 12px/1.5 Consolas, ui-monospace, monospace; border-radius: 14px; background: var(--yuzey2); color: var(--metin); }
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
+</style>
+</head>
+<body>
+<main>
+  <section class="sahne" id="sahne" data-yuz="uyku">
+    <div class="halka"></div><div class="halka"></div>
+    <svg class="yildiz" style="left:26px;top:52px" viewBox="0 0 16 16" fill="#FFCA88" aria-hidden="true"><path d="M8 0c.8 4.9 2.9 7 8 8-5.1 1-7.2 3.1-8 8-.8-4.9-2.9-7-8-8 5.1-1 7.2-3.1 8-8z"/></svg>
+    <svg class="yildiz" style="right:28px;top:104px" viewBox="0 0 16 16" fill="#9EE4CE" aria-hidden="true"><path d="M8 0c.8 4.9 2.9 7 8 8-5.1 1-7.2 3.1-8 8-.8-4.9-2.9-7-8-8 5.1-1 7.2-3.1 8-8z"/></svg>
+    <div class="robot" aria-hidden="true"><div class="bakis">
+      <div class="goz sol"></div><div class="goz sag"></div>
+    </div><div class="yanak sol"></div><div class="yanak sag"></div><div class="agiz"></div></div>
+    <h1 id="baslik" aria-live="polite">Pıtırcık Wi-Fi</h1>
+    <p id="altyazi">Bakıyorum…</p>
+  </section>
+
+  <ul class="kart durumlar" id="durumlar" hidden>
+    <li id="c-usb"><span>USB kablosu</span><b></b></li>
+    <li id="c-laptop"><span>Laptop</span><b></b></li>
+    <li id="c-kopru"><span>Köprü</span><b></b></li>
+  </ul>
+
+  <div id="notlar" hidden></div>
+
+  <section class="kart" id="liste" hidden>
+    <div class="baslik"><h2>Robot hangi Wi-Fi'a girsin?</h2>
+      <button class="simge" id="tara" title="Ağları yeniden tara" aria-label="Ağları yeniden tara">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 1 0-.7 4.5M20 4v7h-7"/></svg></button></div>
+    <p class="bos" id="bos" hidden></p>
+    <ul class="aglar" id="aglar"></ul>
+  </section>
+
+  <section class="kart is" id="is" hidden></section>
+
+  <details id="ayrinti" hidden><summary>Ayrıntılar</summary><pre id="gunluk" tabindex="0"></pre></details>
+</main>
+
+<script nonce="__NONCE__">
+"use strict";
+const ANAHTAR = "__ANAHTAR__";
+const ELLE = "\u0000elle";                 // "Listede yok" satırı; hiçbir ağın adı olamaz
+const ILK_SAYI = 6;                        // liste uzunsa önce bu kadarı görünür
+const $ = (id) => document.getElementById(id);
+
+let d = null;                              // programdan gelen son durum
+let secili = null, seciliAg = null;        // altında panel açık olan ağın adı ve son bilgisi
+let otomatik = true;                       // kullanıcı henüz seçim yapmadı
+let zorla = null;                          // uyarıya rağmen denenmek istenen ağ
+let hepsi = false, sira = [], siraEski = true, hata = "", kopuk = 0, istekNo = 0, sonNo = 0;
+
+/** Küçük DOM kurucu: el("p", {class: "x"}, "metin", el("b", {}, "kalın")). Metinler hep metin olarak eklenir. */
+function el(ad, ozellik = {}, ...cocuk) {
+  const e = document.createElement(ad);
+  for (const [k, v] of Object.entries(ozellik)) {
+    if (k.startsWith("on")) e.addEventListener(k.slice(2), v);
+    else if (v === true) e.setAttribute(k, "");
+    else if (v !== false && v != null) e.setAttribute(k, v);
+  }
+  e.append(...cocuk.filter((c) => c != null));
+  return e;
+}
+const kalin = (m) => el("b", {}, m);
+const yaz = (e, metin) => { if (e.textContent !== metin) e.textContent = metin; };
+
+/** Durumu ister ya da iş yollar; d'yi yeniler. Geç gelen eski yanıt yenisini ezmez. */
+async function iste(yol, govde) {
+  const no = ++istekNo;
+  try {
+    const y = await fetch(yol, { method: govde ? "POST" : "GET", headers: { "X-Anahtar": ANAHTAR }, body: govde && JSON.stringify(govde) });
+    if (!y.ok) throw new Error(y.status);
+    const yeni = await y.json();
+    if (no > sonNo) { sonNo = no; d = yeni; }
+    kopuk = 0;
+    ciz();
+    return yeni;
+  } catch { kopuk++; ciz(); return null; }
+}
+
+// ---------------------------------------------------------------- metinler
+const sinyalAdi = (dbm) => (dbm == null ? "" : dbm >= -60 ? "sinyal iyi" : dbm >= -72 ? "sinyal orta" : "sinyal zayıf");
+const cumle = (...parca) => parca.filter(Boolean).join(", ") + ".";
+
+const HATALAR = {
+  sifre_gerek: "Robot bu ağın şifresini bilmiyor. Şifreyi yaz.",
+  sifre_kisa: "Wi-Fi şifresi en az 8 karakterdir.",
+  sifre_uzun: "Robot en fazla 63 karakterlik şifre alabilir.",
+  sifre_bosluk: "Şifrenin başında ya da sonunda boşluk var. Robot onu alamaz.",
+  ad_kisa: "Ağın adını yaz.",
+  ad_uzun: "Wi-Fi adı en fazla 32 karakter olabilir.",
+  ad_bosluk: "Ağ adının başında ya da sonunda boşluk var. Robot böyle bir ağa giremez.",
+  port_yok: "Robot USB'de görünmüyor. Kablosunu laptopa tak.",
+  laptop_agsiz: "Önce laptopu bir Wi-Fi'a bağla. Robot köprüyü laptopun adresinden bulur.",
+  acilamadi: "Açılamadı. Windows ayarlarından elle aç.",
+};
+
+const ADIMLAR = [
+  ["konus", "Robotla konuşuluyor"], ["yaz", "Ağ bilgisi robota yazılıyor"],
+  ["wifi", "Robot Wi-Fi'a giriyor"], ["kopru", "Köprüye ulaşıyor"],
+];
+
+/** İşin sonucu: robotun yüzü, başlık, açıklama ve düğmeler. Kodları wifi_arayuzu.py verir. */
+function sonucMetni(is) {
+  const ad = `“${is.ad}”`, girdi = `Robot ${ad} ağına girdi.`;
+  const yeniden = { yazi: "Yeniden dene", is: () => listeyeDon(is.ad) }, tamam = { yazi: "Tamam", is: () => listeyeDon(null) };
+  const don = { ...tamam, yazi: "Listeye dön" }, kopru = { yazi: "Köprüyü başlat", is: (o) => ac("kopru", o.currentTarget) };
+  switch (is.sonuc.kod) {
+    case "tamam": return { yuz: "mutlu", baslik: "Bağlandı!", alt: `Pıtırcık ${ad} ağında, köprüye ulaştı.`,
+      metin: [["Buton 1'e basılı tutup konuşabilirsin", is.sonuc.rssi < -72 ? ", ama sinyal zayıf: robotu telefona yaklaştır." : "."],
+        ["Telefon uygulaması bağlanmıyorsa laptopun adresi değişmiştir, QR'ı yeniden okut."]],
+      dugme: [tamam, { yazi: "Telefon için QR'ı aç", is: () => ac("qr") }] };
+    case "openai_yok": return { yuz: "bekle", baslik: "OpenAI hazır değil", alt: `Robot ${ad} ağında, köprüye ulaştı.`,
+      metin: [["Köprüde OpenAI anahtarı yok. Bu hâlde robot yalnız hazır cümlelerini söyler."],
+        ["Köprü penceresinde ", kalin("OPENAI_API_KEY: VAR"), " yazmalı. Yazmıyorsa anahtarı ekleyip köprüyü yeniden aç."]], dugme: [tamam] };
+    case "kopru_kapali": return { yuz: "bekle", baslik: "Köprü kapalı", alt: girdi,
+      metin: [["Köprüyü başlat. Robot 10-15 saniye içinde kendisi bağlanır, burada da görürsün."]], dugme: [kopru, don] };
+    case "kopru_red": return { yuz: "uzgun", baslik: "Köprü bu ağı kabul etmedi", alt: girdi,
+      metin: [["Köprü penceresini kapat, köprüyü yeniden başlat, sonra tekrar dene."]], dugme: [yeniden, kopru] };
+    case "kopru_kimlik": return { yuz: "uzgun", baslik: "Köprü robotu tanımadı", alt: girdi,
+      metin: [["Robotla köprünün imza anahtarı tutmuyor. Köprü penceresini kapat, köprüyü yeniden başlat, sonra tekrar dene."],
+        ["Düzelmezse README'deki “imzalı robot bağlantısı” adımını yap."]], dugme: [yeniden, kopru] };
+    case "kopru_ulasilmadi": return { yuz: "uzgun", baslik: "Köprüye ulaşamıyor", alt: girdi,
+      metin: [["En sık nedeni Windows Güvenlik Duvarı. Wi-Fi ayarında bu ağın türünü ", kalin("Özel ağ"), " yap, sonra yeniden dene."],
+        ["Okul, yurt ve kafe ağlarında cihazlar birbirini göremez. Orada telefonunun hotspot'unu kullan."]],
+      dugme: [yeniden, { yazi: "Wi-Fi ayarını aç", is: () => ac("wifi_ayari") }] };
+    case "laptop_uzak": return { yuz: "bekle", baslik: "Laptop başka ağda", alt: girdi,
+      metin: [["Robot köprüye ulaşamıyor. Laptopu da ", kalin(is.ad), " ağına bağla, sonra burada bu ağı seçip bir kez daha bağla. Şifre gerekmez."]],
+      dugme: [{ yazi: "Laptopun Wi-Fi listesini aç", is: () => ac("wifi") }, don] };
+    case "baska_ag": return { yuz: "uzgun", baslik: "Robot laptopu göremiyor", alt: girdi,
+      metin: [["Aynı ağdalar ama farklı bölümlere düştüler. Okul ve misafir ağları böyle çalışır."],
+        ["Telefonunun hotspot'unu aç, laptopu ve robotu ona bağla."]], dugme: [yeniden] };
+    case "eski_ag": return { yuz: "uzgun", baslik: "Robot eski ağında kaldı", alt: `${ad} ağının şifresini bilmiyor.`,
+      metin: [["Şifreyi yazıp yeniden dene."]], dugme: [yeniden] };
+    case "girilemedi": return { yuz: "uzgun", baslik: "Ağa giremedi", alt: `Robot ${ad} ağına bağlanamadı.`,
+      metin: [[is.yeni ? "En sık nedeni yanlış şifre, bir daha kontrol et." : "Robot kayıtlı ağına bağlanamadı. Şifreyi yazıp yeniden dene."],
+        ["Telefonunun hotspot'uysa açık kaldığına ve bandının ", kalin("2,4\u00a0GHz"), " olduğuna da bak."]], dugme: [yeniden] };
+    case "port_mesgul": return { yuz: "uzgun", baslik: "USB başka programda açık", alt: "Robota aynı anda tek program bağlanabilir.",
+      metin: [["Arduino'daki seri monitörü ya da eski Wi-Fi aracını kapat, sonra yeniden dene."]], dugme: [yeniden] };
+    case "kablo": case "port_yok": return { yuz: "uyku", baslik: "USB bağlantısı koptu", alt: "",
+      metin: [["Kabloyu çıkarıp yeniden tak, robot açılınca yeniden dene."]], dugme: [yeniden] };
+    default: return { yuz: "uzgun", baslik: "Robot cevap vermiyor", alt: "",
+      metin: [["USB kablosunu çıkar, 2 saniye bekle, yeniden tak. Gözleri açılınca yeniden dene."]], dugme: [yeniden] };
+  }
+}
+
+/** Seçilen ağın altında açılan bölüm. */
+function panelMetni(a) {
+  const l = d.laptop, bagla = { yazi: "Robotu bağla", is: baglaTikla };
+  const biliyor = d.bilinen === a.ad;
+  if (a.elle) return { ad: true, sifre: true, ana: bagla,
+    ipucu: [l.ad ? ["Robot köprüye laptopla aynı ağdan ulaşır. Laptop şu an ", kalin(l.ad), " ağında."] : ["Ağın adını birebir aynı yaz, büyük küçük harf fark eder."]] };
+  if (a.engel === "kurumsal") return { ipucu: [["Bu ağ kullanıcı adı da ister, robot böyle ağlara giremez. Telefonunun hotspot'unu aç, laptopu ona bağla."]] };
+  if (a.engel === "genis") return { ipucu: [["Bu ağ çok geniş: okul, yurt ya da kafe ağı gibi. Köprü güvenlik için buradan robot kabul etmez. Telefonunun hotspot'unu aç, laptopu ona bağla."]] };
+  const bant = a.engel === "bant" && ["Bu ağ şu an yalnız ", kalin("5\u00a0GHz"), " yayınlıyor, robot onu göremez. Telefonunun hotspot ayarında bandı ", kalin("2,4\u00a0GHz"), " yap."];
+  if (bant && !a.zorla) return { ipucu: [bant], ana: { yazi: "Yeniden tara", is: tara }, ikinci: { yazi: "Yine de dene", is: zorlaTikla } };
+  const liste = { yazi: "Laptopun Wi-Fi listesini aç", is: () => ac("wifi") };
+  if (!a.laptop && l.tur !== "kablo" && a.zorla) return { sifre: a.sifreli, ana: { ...bagla, yazi: "Yalnız robotu bağla" }, ikinci: liste,
+    ipucu: [["Robot bu ağa girer ama laptop da buraya geçene kadar köprüye ulaşamaz, konuşamaz."]] };
+  if (!a.laptop && l.tur !== "kablo") return { ana: liste, ikinci: l.ip && { yazi: "Yine de yalnız robotu bağla", is: zorlaTikla }, ipucu: [l.ad
+      ? ["Robot köprüye ancak laptopla aynı ağdan ulaşır. Laptop şu an ", kalin(l.ad), " ağında."]
+      : ["Robot köprüye ancak laptopla aynı ağdan ulaşır. Laptop şu an hiçbir ağda değil."],
+    ["Windows'un Wi-Fi listesinden ", kalin(a.ad), " ağını seç, burası kendisi güncellenir."]] };
+  const orada = d.canli && d.canli.ag === a.ad;
+  return { sifre: a.sifreli, ana: orada ? { ...bagla, yazi: "Yeniden bağla" } : bagla, ipucu: [
+    orada ? ["Robot zaten bu ağda ve köprüye bağlı. Bir şey yapman gerekmiyor."]
+      : !a.sifreli ? ["Bu ağ şifresiz."]
+      : biliyor ? ["Robot bu ağı biliyor. Şifre değişmediyse boş bırak."]
+      : l.tur === "kablo" ? ["Laptop kabloyla bağlı. Aynı modemin Wi-Fi'ını seç. Şifre yalnız robota gider."]
+      : d.bilinen ? ["Şifre yalnız robota gider, laptopa kaydedilmez."]
+      : ["Şifre yalnız robota gider, laptopa kaydedilmez. Robot bu ağa daha önce bağlandıysa boş bırakabilirsin."]] };
+}
+
+// ---------------------------------------------------------------- eylemler
+/** Windows sayfasını, QR'ı ya da köprüyü açar. Köprü birkaç saniyede açılır: bu arada düğme ikinciye basılmaz. */
+async function ac(ne, dugme) {
+  const y = await iste("/ac", { ne });
+  hata = (y && y.hata) || "";
+  ciz();
+  if (ne !== "kopru" || hata) return;
+  const eski = dugme.textContent;
+  dugme.disabled = true;
+  dugme.textContent = "Köprü açılıyor…";
+  setTimeout(() => { dugme.disabled = false; dugme.textContent = eski; }, 12000);
+}
+function tara() { siraEski = true; iste("/tara", {}); }
+function odakla(e) { if (e && e.isConnected && !e.closest("[hidden]")) e.focus({ preventScroll: true }); }
+async function listeyeDon(ad) {             // ad: yeniden denenecek ağ; boşsa liste kapalı gelir
+  const eski = d.is && d.is.ad;
+  otomatik = false; hata = "";
+  secili = ad && !d.aglar.some((a) => a.ad === ad) ? ELLE : ad;
+  if (secili === ELLE) panel.ad.value = ad;
+  await iste("/tamam", {});
+  odakla(ad ? panel.sifre : satirlar.get(eski)?.dugme);
+}
+function sec(ad) {
+  secili = secili === ad ? null : ad;
+  zorla = null; hata = ""; otomatik = false; panel.sifre.value = "";
+  sifreyiGoster(false);
+  ciz();
+  if (secili) odakla(secili === ELLE ? panel.ad : panel.sifre);
+}
+function zorlaTikla() { zorla = secili; ciz(); odakla(panel.sifre); }
+async function baglaTikla() {
+  if (panel.ana.disabled) return;
+  const y = await iste("/bagla", { ad: secili === ELLE ? panel.ad.value : secili, sifre: panel.sifreKutu.hidden ? "" : panel.sifre.value });
+  if (!y) return;
+  hata = y.hata || "";
+  ciz();
+  if (hata) odakla(hata.startsWith("ad") ? panel.ad : panel.sifre);
+  else scrollTo({ top: 0, behavior: "smooth" });
+}
+
+// ---------------------------------------------------------------- çizim
+const panel = (() => {                     // tek panel, seçilen satırın altına taşınır: yazılan şifre kaybolmaz
+  const sifre = el("input", { id: "sifre", class: "gizli", type: "text", autocomplete: "off", autocapitalize: "off", spellcheck: "false", maxlength: "64",
+    onkeydown: (o) => { if (o.key === "Enter") baglaTikla(); }, oninput: () => { if (hata) { hata = ""; ciz(); } } });
+  if (!CSS.supports("-webkit-text-security", "disc")) sifre.type = "password";
+  const goster = el("button", { type: "button", "aria-pressed": "false", onclick: () => sifreyiGoster(sifre.classList.contains("gizli")) }, "Göster");
+  const ad = el("input", { id: "elle-ad", type: "text", autocomplete: "off", autocapitalize: "off", spellcheck: "false", maxlength: "32",
+    onkeydown: (o) => { if (o.key === "Enter") sifre.focus(); }, oninput: () => { if (hata) { hata = ""; ciz(); } } });
+  const p = { ipucu: el("div", { class: "panel-metin" }), ad, goster, sifre,
+    adKutu: el("div", {}, el("label", { for: "elle-ad" }, "Wi-Fi adı"), el("div", { class: "kutu" }, ad)),
+    sifreKutu: el("div", {}, el("label", { for: "sifre" }, "Wi-Fi şifresi"), el("div", { class: "kutu" }, sifre, goster)),
+    yanlis: el("p", { class: "yanlis", role: "alert" }), ana: el("button", { class: "ana", type: "button" }), ikinci: el("button", { class: "link", type: "button" }) };
+  p.kok = el("div", { class: "panel" }, p.ipucu, p.adKutu, p.sifreKutu, p.yanlis, p.ana, p.ikinci);
+  p.ana.addEventListener("click", () => p.anaIs?.());
+  p.ikinci.addEventListener("click", () => p.ikinciIs?.());
+  return p;
+})();
+function sifreyiGoster(acik) {
+  panel.sifre.className = acik ? "gorunur" : "gizli";
+  if (!CSS.supports("-webkit-text-security", "disc")) panel.sifre.type = acik ? "text" : "password";
+  yaz(panel.goster, acik ? "Gizle" : "Göster");
+  panel.goster.setAttribute("aria-pressed", acik);
+}
+
+function sinyalSimgesi(guc) {
+  const kac = guc > 75 ? 4 : guc > 50 ? 3 : guc > 25 ? 2 : 1;
+  const s = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  for (const [k, v] of Object.entries({ width: 22, height: 22, viewBox: "0 0 24 24", "aria-hidden": "true" })) s.setAttribute(k, v);
+  for (let i = 0; i < 4; i++) {
+    const r = document.createElementNS("http://www.w3.org/2000/svg", "rect");
+    const h = 6 + i * 4.5;
+    for (const [k, v] of Object.entries({ x: 2 + i * 5.5, y: 21.5 - h, width: 3.6, height: h, rx: 1.4, fill: "currentColor", opacity: i < kac ? 1 : .22 })) r.setAttribute(k, v);
+    s.append(r);
+  }
+  return s;
+}
+
+const satirlar = new Map();
+function satir(ad) {
+  let s = satirlar.get(ad);
+  if (!s) {
+    s = { ad: el("b"), alt: el("small"), guc: el("span") };
+    s.dugme = el("button", { class: "satir", type: "button", "aria-expanded": "false", onclick: () => sec(ad) }, s.guc, el("span", { class: "ad" }, s.ad, s.alt));
+    s.kok = el("li", { class: "ag" }, s.dugme);
+    satirlar.set(ad, s);
+  }
+  return s;
+}
+
+function listeyiCiz() {
+  const t = d.tarama, aglar = d.aglar.map((a) => ({ ...a, zorla: zorla === a.ad }));
+  // Sıra yalnız taramada değişir: tam tıklarken satırlar kaymasın.
+  if (siraEski || !sira.length) sira = aglar.map((a) => a.ad);
+  else sira = [...sira.filter((ad) => aglar.some((a) => a.ad === ad)), ...aglar.map((a) => a.ad).filter((ad) => !sira.includes(ad))];
+  if (!t.suruyor) siraEski = false;
+  aglar.sort((a, b) => (b.laptop - a.laptop) || (sira.indexOf(a.ad) - sira.indexOf(b.ad)));
+
+  if (otomatik && aglar.some((a) => a.laptop)) {      // açılışta laptopun ağı açık gelsin: tek tıklık iş ya da neden olmayacağı
+    otomatik = false;
+    if (!d.canli) secili = aglar[0].ad;
+  }
+  const buldum = aglar.find((a) => a.ad === secili);
+  if (buldum) seciliAg = buldum;           // tarama sırasında bir an kaybolursa panel, yazılan şifreyle birlikte kapanmasın
+  else if (secili && secili !== ELLE) aglar.push({ ...seciliAg, laptop: false });
+
+  const gorunen = hepsi || aglar.length <= ILK_SAYI + 1 ? aglar : aglar.filter((a, i) => i < ILK_SAYI || a.ad === secili);
+  const elle = { ad: ELLE, elle: true };
+  const oge = [...gorunen, ...(gorunen.length < aglar.length ? [null] : []), elle].map((a) => {
+    if (!a) { yaz(dahaDugme, `${aglar.length - gorunen.length} ağ daha`); return dahaSatir; }
+    const s = satir(a.ad);
+    const orada = d.canli && d.canli.ag === a.ad;
+    yaz(s.ad, a.elle ? "Listede yok, adını kendim yazayım" : a.ad);
+    const alt = a.elle ? "" : a.engel === "kurumsal" ? "Kullanıcı adı ister, robot giremez" : a.engel === "bant" ? (a.laptop ? "Laptop burada ama 5 GHz, robot göremez" : "5 GHz, robot göremez")
+      : a.engel === "genis" ? "Laptop burada, köprü kabul etmez"
+      : orada && a.laptop ? "Laptop ve robot burada" : a.etkin ? "Laptopun etkin noktası" : a.laptop ? "Laptop burada" : a.ad === d.bilinen ? "Robotun kayıtlı ağı" : a.sifreli ? "" : "Şifresiz";
+    yaz(s.alt, alt); s.alt.hidden = !alt;
+    s.alt.className = a.laptop && !a.engel ? "iyi" : "";
+    s.kok.className = `ag${secili === a.ad ? " secili" : ""}${a.engel ? " engelli" : ""}`;
+    s.dugme.setAttribute("aria-expanded", secili === a.ad);
+    const guc = a.elle ? "elle" : String(Math.ceil((a.sinyal || 1) / 25.01));
+    if (s.guc.dataset.guc !== guc) {
+      s.guc.dataset.guc = guc;
+      s.guc.replaceChildren(a.elle ? kalemSimgesi() : sinyalSimgesi(a.sinyal));
+    }
+    if (secili === a.ad) paneliCiz(a, s.kok);
+    return s.kok;
+  });
+  if (!secili) panel.kok.remove();
+  const eski = [...$("aglar").children];
+  if (eski.length !== oge.length || eski.some((e, i) => e !== oge[i])) {
+    const odak = document.activeElement;
+    $("aglar").replaceChildren(...oge);
+    if (odak && odak !== document.activeElement && $("aglar").contains(odak)) odak.focus({ preventScroll: true });
+  }
+  const bos = { konum: "Windows, çevredeki ağları göstermek için konum izni istiyor.", kapali: "Laptopun Wi-Fi'ı kapalı.",
+    yok: "Laptopta Wi-Fi bulunamadı. Ağın adını kendin yazabilirsin." }[t.hata] || (aglar.length ? "" : t.suruyor ? "Ağlar aranıyor…" : "Yakında Wi-Fi bulunamadı.");
+  $("bos").hidden = !bos || (t.hata && t.hata !== "yok");      // izin ve kapalı Wi-Fi yukarıda düğmesiyle söylenir
+  yaz($("bos"), bos);
+  $("tara").classList.toggle("donuyor", t.suruyor);
+  $("tara").disabled = t.suruyor;
+}
+const dahaDugme = el("button", { class: "satir link", type: "button", onclick: () => { hepsi = true; ciz(); } });
+const dahaSatir = el("li", {}, dahaDugme);
+function kalemSimgesi() {
+  const s = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  for (const [k, v] of Object.entries({ width: 22, height: 22, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", "stroke-width": 2, "stroke-linejoin": "round", "aria-hidden": "true" })) s.setAttribute(k, v);
+  const p = document.createElementNS("http://www.w3.org/2000/svg", "path");
+  p.setAttribute("d", "M4 20l1-4.5L16.5 4a2.1 2.1 0 0 1 3 3L8 18.5 4 20z");
+  s.append(p);
+  return s;
+}
+
+function paneliCiz(a, yer) {
+  const m = panelMetni(a);
+  const imza = JSON.stringify([a.ad, m.ipucu.map((p) => p.map((x) => (typeof x === "string" ? x : `*${x.textContent}`)))]);
+  if (panel.imza !== imza) {
+    panel.imza = imza;
+    panel.ipucu.replaceChildren(...m.ipucu.map((p) => el("p", {}, ...p)));
+  }
+  panel.adKutu.hidden = !m.ad;
+  panel.sifreKutu.hidden = !m.sifre;
+  const sorun = (hata !== "acilamadi" && HATALAR[hata]) || (!d.usb && m.ana?.is === baglaTikla ? HATALAR.port_yok : "");
+  yaz(panel.yanlis, sorun); panel.yanlis.hidden = !sorun;
+  for (const [dugme, tanim, ad] of [[panel.ana, m.ana, "anaIs"], [panel.ikinci, m.ikinci, "ikinciIs"]]) {
+    dugme.hidden = !tanim;
+    if (!tanim) continue;
+    yaz(dugme, tanim.yazi);
+    dugme.disabled = tanim.is === baglaTikla && !d.usb;
+    panel[ad] = tanim.is;
+  }
+  if (panel.kok.parentNode !== yer) yer.append(panel.kok);
+}
+
+function isiCiz(is) {
+  const kutu = $("is");
+  if (!is.sonuc) {
+    const no = Math.max(0, ADIMLAR.findIndex(([k]) => k === is.adim));
+    const imza = `${is.ad}/${is.adim}`;
+    if (kutu.dataset.imza !== imza) {
+      kutu.dataset.imza = imza;
+      kutu.replaceChildren(el("ol", { class: "adimlar" }, ...ADIMLAR.map(([, yazi], i) => el("li", { class: i < no ? "bitti" : i === no ? "simdi" : null },
+        el("i", {}, i < no ? "✓" : ""), i === 0 && is.adim === "acilis" ? "Robot açılıyor, 15 saniye kadar sürer" : yazi))),
+      el("p", {}));
+    }
+    yaz(kutu.lastChild, is.adim === "wifi" && is.sn > 14 ? "Uzun sürdü. Şifre yanlışsa ya da ağ 5 GHz ise giremez, birazdan belli olur." : "USB kablosunu çıkarma.");
+    return { yuz: "dusun", baslik: "Bağlanıyor…", alt: `“${is.ad}”, ${is.sn} saniye` };
+  }
+  // Köprü sonradan açıldıysa robot kendisi bağlanır: eski uyarı ekranda kalmasın.
+  const geldi = is.sonuc.kod !== "tamam" && d.canli && d.canli.ag === is.ad;
+  const s = sonucMetni(geldi ? { ...is, sonuc: { kod: d.kopru.openai ? "tamam" : "openai_yok", rssi: d.canli.rssi } } : is);
+  const imza = `${is.ad}/${s.baslik}`;
+  if (kutu.dataset.imza !== imza) {
+    kutu.dataset.imza = imza;
+    if (s.yuz === "mutlu") { panel.sifre.value = ""; secili = null; }
+    kutu.replaceChildren(el("div", { class: "sonuc" }, ...s.metin.map((p) => el("p", {}, ...p))),
+      el("div", { class: "dugmeler" }, ...s.dugme.map((b, i) => el("button", { class: i ? "yan" : "ana", type: "button", onclick: b.is }, b.yazi))));
+    kutu.querySelector(".ana").focus({ preventScroll: true });
+  }
+  return s;
+}
+
+function genelDurum() {
+  const c = d.canli;
+  if (c) return { yuz: "mutlu", baslik: "Pıtırcık bağlı", alt: cumle(c.ag ? `“${c.ag}” ağında` : "Köprüye ulaşıyor", sinyalAdi(c.rssi)) };
+  if (!d.usb) return { yuz: "uyku", baslik: "Pıtırcık'ı göremiyorum", alt: "USB kablosunu laptopa tak." };
+  return { yuz: "bekle", baslik: "Pıtırcık hazır", alt: d.kopru.gorur ? "Köprüye bağlı değil. Aşağıdan ağını seç." : "Aşağıdan gireceği ağı seç." };
+}
+
+/** Üstteki uyarılar: [açıklama parçaları, düğme yazısı, açılacak yer]. */
+function notlariCiz(isVar) {
+  const n = [], l = d.laptop;
+  if (hata === "acilamadi") n.push([[HATALAR.acilamadi]]);
+  if (!isVar) {
+    if (d.tarama.hata === "konum") n.push([["Windows, çevredeki ağları göstermek için ", kalin("konum izni"), " istiyor. Açılan sayfada konum hizmetlerini ve masaüstü uygulamalarının iznini aç. Açmak istemezsen ağın adını aşağıya kendin yaz."], "Konum ayarını aç", "konum"]);
+    if (d.tarama.hata === "kapali") n.push([["Laptopun Wi-Fi'ı kapalı."], "Wi-Fi'ı aç", "wifi"]);
+    if (l.etkin != null && l.tur === "wifi") n.push([["Laptopun ", kalin("Mobil etkin noktası"), " ile Wi-Fi'ı aynı anda açık, robot ara ara kopabilir. Telefonunun hotspot'unu kullanıyorsan etkin noktayı kapat."], "Etkin nokta ayarını aç", "etkin"]);
+    if (!d.kopru.acik) n.push([[kalin("Köprü kapalı."), " Robot Wi-Fi'a girer ama köprü açılana kadar yalnız hazır cümlelerle konuşur."], "Köprüyü başlat", "kopru"]);
+  }
+  const kutu = $("notlar"), imza = JSON.stringify(n.map(([m, , ne]) => ne || m));
+  kutu.hidden = !n.length;
+  if (kutu.dataset.imza === imza) return;
+  kutu.dataset.imza = imza;
+  kutu.replaceChildren(...n.map(([metin, yazi, ne]) => el("div", { class: "kart not" }, el("p", {}, ...metin),
+    yazi && el("button", { class: "yan", type: "button", onclick: (o) => ac(ne, o.currentTarget) }, yazi))));
+}
+
+function ciz() {
+  let g;
+  if (kopuk <= 2 && !(d && d.hazir)) return;             // ilk bakış bitmeden "bağlı değil" deme
+  if (kopuk > 2) {
+    for (const id of ["durumlar", "notlar", "liste", "is", "ayrinti"]) $(id).hidden = true;
+    g = { yuz: "uyku", baslik: "Bu pencerenin programı kapandı", alt: "Pencereyi kapat, wifi_arayuzu.bat dosyasına yeniden çift tıkla." };
+  } else {
+    const is = d.is, l = d.laptop;
+    $("durumlar").hidden = $("ayrinti").hidden = false;
+    $("is").hidden = !is;
+    $("liste").hidden = !!is;
+    for (const [id, iyi, metin] of [["c-usb", !!d.usb, d.usb ? "Takılı" : "Yok"],
+      ["c-laptop", !!l.ip || l.etkin != null, l.ad || (l.tur === "kablo" ? "Kabloyla" : l.ip ? "Wi-Fi'da" : l.etkin == null ? "Ağ yok" : l.etkin || "Etkin nokta")],
+      ["c-kopru", d.kopru.acik, d.kopru.acik ? "Açık" : "Kapalı"]]) {
+      $(id).classList.toggle("iyi", iyi);
+      const b = $(id).querySelector("b");
+      yaz(b, metin); b.title = metin;
+    }
+    notlariCiz(!!is);
+    g = is ? isiCiz(is) : genelDurum();
+    if (!is) { $("is").dataset.imza = ""; listeyiCiz(); }
+    const pre = $("gunluk"), dipte = pre.scrollHeight - pre.scrollTop - pre.clientHeight < 30;
+    if ($("ayrinti").open) { yaz(pre, d.gunluk.trim() || "Robotla henüz konuşulmadı."); if (dipte) pre.scrollTop = pre.scrollHeight; }
+  }
+  $("sahne").dataset.yuz = g.yuz;
+  yaz($("baslik"), g.baslik);
+  yaz($("altyazi"), g.alt); $("altyazi").hidden = !g.alt;
+}
+
+let zaman = 0;
+async function yokla() {
+  clearTimeout(zaman);
+  await iste("/durum");
+  clearTimeout(zaman);
+  zaman = setTimeout(yokla, !d || !d.hazir ? 250 : d.is && !d.is.sonuc ? 500 : 1000);
+}
+$("tara").addEventListener("click", tara);
+$("ayrinti").addEventListener("toggle", ciz);
+document.addEventListener("visibilitychange", () => { if (!document.hidden) yokla(); });
+addEventListener("pagehide", () => navigator.sendBeacon("/kapandi", ANAHTAR));
+// Tarayıcı zaten açıksa pencere boyutu isteğini dinlemez: uygulama penceresi kendini ayarlar.
+if (matchMedia("(display-mode: standalone)").matches && (outerWidth > 620 || outerHeight > screen.availHeight)) resizeTo(500, Math.min(860, screen.availHeight - 20));
+yokla();
+</script>
+</body>
+</html>
