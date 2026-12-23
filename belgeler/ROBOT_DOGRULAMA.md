@@ -23,6 +23,18 @@ Köprü ortak bir profil tutar. Kaydetme ve silme işlemlerinde sürüm denetimi
 - Konuşma, dinleme, sayaç, hatırlatma ve alarm sırasında jestin araya girmediğini kontrol et. Aynı işlemleri bağlantıyı kesip geri getirdikten sonra tekrarla.
 - Profil açıksa “Aramız nasıl?” ve “Bana güveniyor musun?” sorularını dene. Ardından takım kılavuzundaki T8 sesli soru ve T15 dayanıklılık denemelerini yap. Yerel sahte sunucu testleri bu iki ölçümü kapsamaz.
 
+## 23 Aralık 2026 taklit kart doğrulaması
+
+2.4 yazılımı ESP32-S3 taklitçisinde (Espressif QEMU 9.2.2) açıldı ve gerçek köprüye bağlandı. Ekran, sensör, buton, mikrofon, hoparlör ve Wi-Fi çağrıları sanal karşılıklarına yönlendirildi, robotun geri kalan kodu aynı kaldı. OpenAI yapaydı.
+
+- [Demo senaryosunun](DEMO_SENARYOSU.md) 12 adımı sırayla geçti. Üç cümlelik cevapta cümle arasında ses kesilmedi.
+- Köprü konuşma ortasında kapatıldı, ağ kesildi, elektrik kesilip verildi. Robot hazır cümleye geçti ve kendiliğinden geri bağlandı.
+- Telefon komutları, alarm, sayaç, melodi, sohbet modu ve imza anahtarı denendi.
+- Art arda 65 soru ve 16 söz kesmede boş bellek hiç azalmadı, çökme olmadı.
+- Boş yığın en az UI 4684, Ağ 12452, Hmm 3324 bayt. Gerçek kartta Wi-Fi sürücüsü bellek kullandığı için boş bellek daha düşük çıkar.
+
+Bu deneme gerçek sesi, mikrofonu, Wi-Fi çekimini ve amfi beslemesini ölçmez. Onlar için [sunum gecesi planındaki](SUNUM_GECESI.md) prova gerekir.
+
 ## 19 Aralık 2026 yerel doğrulaması
 
 ESP32-S3 N16R8 için Arduino ESP32 4.0.0 ile derleme başarılı oldu. Uygulama 2.611.588 / 3.145.728 bayt, global değişkenler 62.732 / 327.680 bayt kullandı. İkinci değer çalışma sırasındaki en yüksek bellek kullanımını göstermez.

@@ -352,19 +352,21 @@ Fazlası [takım kılavuzunun 8. bölümünde](belgeler/README_TAKIM.md#8-sık-s
 
 ## Testler ve güncel durum
 
-Güncel sürümler robot **2.4** ve uygulama **1.4.1**. 23 Aralık 2026'da 745 kontrolün hepsi geçti:
+Güncel sürümler robot **2.4** ve uygulama **1.4.1**. 23 Aralık 2026'da 749 kontrolün hepsi geçti:
 
 | Ne denendi? | Sonuç |
 |:---|:---|
-| Köprü | 561 kontrol, 13 protokol ve alarm testi, 18 karakter testi |
+| Köprü | 561 kontrol, 17 protokol, alarm ve hata testi, 18 karakter testi |
 | Asistan araçları | 57 kontrol |
 | Telefon uygulaması | 57 test, TypeScript ve ESLint temiz |
 | Dayanıklılık aracı, sahte sunucuyla | 28 kontrol |
 | Alkış algılama, yapay sesle | 11 kontrol |
 
+Kart yazılımı ayrıca bilgisayarda bir ESP32-S3 taklitçisinde açılıp gerçek köprüye bağlandı. [Demo senaryosunun](belgeler/DEMO_SENARYOSU.md) 12 adımı, köprünün ve ağın kopması, elektriğin kesilmesi ve art arda 65 soru denendi. Çökme ve bellek sızıntısı görülmedi. OpenAI, ses ve mikrofon bu denemede yapaydı.
+
 Telefondaki bulanık mantık motoru ile karttaki kod 42.099 noktada karşılaştırıldı. Her noktada aynı kurallar çalıştı, en büyük fark 0,00005 puan oldu. Robot yazılımı kartın uygulama alanının %83'ünü kullanıyor.
 
-> **Henüz eksik:** Bunlar bilgisayarda yapılan testler. 2.4 yazılımının kart üstündeki tam provası, 10 soruluk sesli soru testi, 30 dakikalık dayanıklılık testi ve gerçek telefonda kurulum henüz belgelenmedi. Adımlar [robot doğrulama kılavuzunda](belgeler/ROBOT_DOGRULAMA.md).
+> **Henüz eksik:** Bunlar bilgisayarda yapılan testler. 2.4 yazılımının kart üstündeki tam provası, 10 soruluk sesli soru testi, 30 dakikalık dayanıklılık testi ve gerçek telefonda kurulum henüz belgelenmedi. Yükleme ve prova adımları [sunum gecesi planında](belgeler/SUNUM_GECESI.md).
 
 <details>
 <summary><b>Testleri kendin çalıştır</b></summary>
@@ -407,6 +409,7 @@ npm test
 | Belge | Ne zaman lazım olur? |
 |:---|:---|
 | [Takım kılavuzu](belgeler/README_TAKIM.md) | Kurulum, bütün komutlar, sık sorunlar, demo günü listesi |
+| [Sunum gecesi](belgeler/SUNUM_GECESI.md) | 2.4'ü karta yükleme, yedek alma, 10 dakikalık prova |
 | [Demo senaryosu](belgeler/DEMO_SENARYOSU.md) | 7–8 dakikalık sunum akışı ve konuşmacı cümleleri |
 | [Donanım planı](belgeler/referans/Pitircik.md) | Parça listesi, kablolama ve sunum için hazır cevaplar |
 | [Robot doğrulama](belgeler/ROBOT_DOGRULAMA.md) | 2.4'e geçiş ve kart üstünde prova |
