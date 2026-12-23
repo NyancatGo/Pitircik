@@ -23,7 +23,7 @@ Pıtırcık, masada duran sesli yapay zekâ robotudur (BTS421). Bu kılavuz yaz�
 - **Sesli tepkiler ve kendiliğinden cümleler (2.0):** dokununca, sallanınca, ters çevrilince, uyanınca, uzun uykudan dönünce kısa sesli tepkiler; boşta, gece ve Pomodoro'nun yarısında ara sıra kendiliğinden bir cümle. Bu 35 klip flash'ta 4 bit ADPCM olarak durur (4 kat küçük); `araclar\ek_sesler_uret.py` üretir.
 - **Açılış:** ekranda gözler açılır, bir kez kırpar, "Pitircik" yazısı belirir; Wi-Fi bitince öz-test ve selam.
 - **Cevap sesi cümle cümle gelir.** Köprü cevabı cümlelere ayırır. İlk cümle hazır olunca robot onu çalar; sonraki cümle bu arada hazırlanır, çalma bitince robot onu ister. "Merhaba!" gibi kısa bir ilk cümle tek başına çalar.
-- **Ne kadar beklenir? (7 Aralık)** OpenAI normalken ses, butonu bıraktıktan yaklaşık 3 sn sonra başlar. OpenAI yavaşsa 5–7 sn. Köprü yavaş çağrıya bir yedek istek gönderir ve önce biteni kullanır. Eskiden 22 sn takılıp çevrimdışı cümleye düşen cevap artık kısa kesilir.
+- **Ne kadar beklenir? (7 Aralık)** OpenAI normalken ses, butonu bıraktıktan yaklaşık 3 sn sonra başlar. OpenAI yavaşsa 5–7 sn. Köprü yavaş çağrıya bir yedek istek gönderir ve önce biteni kullanır. Eskiden 22 sn takılıp çevrimdışı cümleye düşen cevap artık kısa kesilir. OpenAI geçici bir hata verirse köprü yedek modele geçer. İnternet bağlı görünüp çalışmıyorsa robot 7–13 sn içinde hazır cümlesini söyler.
 - **Bulanık mantık:** eFLL ile Mamdani + centroid; 3 girdi (sevilme, sallanma, ilgisizlik), 2 çıktı (mutluluk, enerji), 12 kural. MOD ekranında buton basış anından önceki son tamamlanan ölçüm ve ateşlenen kurallar canlı görünür.
 - **Neden amfi ayrı kablodan?** Hoparlör akımı kartın USB hattından geçmesin, Wi-Fi akım tepeleriyle birleşip kartı resetlemesin diye.
 

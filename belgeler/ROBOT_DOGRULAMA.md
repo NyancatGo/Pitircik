@@ -4,7 +4,7 @@
 
 1. Köprüyü durdurup aynı kurulumdaki güncel kodla yeniden başlat. Kayıt klasörünü silme. Daha önce oluşturulmuş karakter profiline ilk okunduğunda bir kayıt sürümü eklenir.
 2. Profil düzenleme ekranı önceden açıksa kapatıp tekrar aç. Köprüden alınan profilin tüm alanlarını geri gönderen uygulama yeni sürüm bilgisini de taşır. Bir başkası profili kaydetmiş veya silmişse eski formun kaydı HTTP 409 ile reddedilir. Sensör puanları bu sırada değişebilir ve form kaydedilirken korunur.
-3. [Kart derleme adımlarını](../README.md) uygula. Yüklemenin ardından seri monitörde `/durum` komutuyla `surum=2.4` satırını kontrol et. Köprü OLED desteğini `mimik`, oyun olaylarını `oyun_dokun` ve `oyun_hareket` alanlarından tanır.
+3. [Kart derleme adımlarını](../README.md) uygula. Yüklemenin ardından seri monitörde `/durum` komutuyla `surum=2.4.1` satırını kontrol et. Köprü OLED desteğini `mimik`, oyun olaylarını `oyun_dokun` ve `oyun_hareket` alanlarından tanır.
 
 Köprü ortak bir profil tutar. Kaydetme ve silme işlemlerinde sürüm denetimi için hem uygulamayı hem köprüyü güncelle. Güncel uygulama silme isteğinde profil sürümünü gönderir. Sürüm değişmişse köprü HTTP 409 döndürür ve profili korur. **Güncel profili yükle** seçeneği kaydedilmemiş düzenlemeleri sıfırlar. Eski köprü bu silme denetimini yapmaz. Geriye dönük uyumluluk için güncel köprü de eski uygulamaların sürümsüz silme isteklerini kabul eder. Profili hiç okumamış eski bir istemcinin sürümsüz ilk kayıt isteğiyle yeni profil oluşturma isteği birbirinden ayırt edilemez.
 
@@ -22,6 +22,19 @@ Köprü ortak bir profil tutar. Kaydetme ve silme işlemlerinde sürüm denetimi
 - Robot boşken seri monitörden sırayla `/mimik happy`, `/mimik surprised`, `/mimik sad`, `/mimik sleepy` gönder. Her biri yaklaşık 2,2 saniye sonra normal ekrana dönmeli.
 - Konuşma, dinleme, sayaç, hatırlatma ve alarm sırasında jestin araya girmediğini kontrol et. Aynı işlemleri bağlantıyı kesip geri getirdikten sonra tekrarla.
 - Profil açıksa “Aramız nasıl?” ve “Bana güveniyor musun?” sorularını dene. Ardından takım kılavuzundaki T8 sesli soru ve T15 dayanıklılık denemelerini yap. Yerel sahte sunucu testleri bu iki ölçümü kapsamaz.
+
+## 23 Aralık 2026 taklit kart doğrulaması
+
+2.4.1 yazılımı ESP32-S3 taklitçisinde (Espressif QEMU 9.2.2) açıldı ve gerçek köprüye bağlandı. Ekran, sensör, buton, mikrofon, hoparlör ve Wi-Fi çağrıları sanal karşılıklarına yönlendirildi, robotun geri kalan kodu aynı kaldı. OpenAI yapaydı.
+
+- [Demo senaryosunun](DEMO_SENARYOSU.md) 12 adımı sırayla geçti. Üç cümlelik cevapta cümle arasında ses kesilmedi.
+- Köprü konuşma ortasında kapatıldı, ağ kesildi, elektrik kesilip verildi. Robot hazır cümleye geçti ve kendiliğinden geri bağlandı.
+- Telefon komutları, alarm, sayaç, melodi, sohbet modu ve imza anahtarı denendi.
+- Art arda 65 soru ve 16 söz kesmede boş bellek hiç azalmadı, çökme olmadı.
+- Okşama tepkisi çalarken iki kusur bulundu ve düzeltildi. Sırada ikinci bir klip varken Buton 1 dinlemeye 1,90 saniyede geçiyordu, şimdi 0,20. Telefon 6,5 saniye güncellenmiyordu, şimdi en çok 1,2.
+- Boş yığın en az UI 4684, Ağ 12452, Hmm 3324 bayt. 8 Aralık'ta gerçek kartta ölçülenlerle uyumlu (UI 4,7, Ağ 12,0–12,7, Hmm 3,3 KB). Wi-Fi sürücüsü olmadığı için boş bellek gerçekten biraz yüksek çıkar (216 KB, kartta 192–201 KB).
+
+Bu deneme gerçek sesi, mikrofonu, Wi-Fi çekimini ve amfi beslemesini ölçmez. Onlar için [sunum gecesi planındaki](SUNUM_GECESI.md) prova gerekir.
 
 ## 19 Aralık 2026 yerel doğrulaması
 
