@@ -31,9 +31,9 @@ Pıtırcık, ESP32-S3 ile çalışan ve bilerek kutusuz bırakılmış bir masa 
 |:---|:---|
 | **Buton 1**'e basılı tutup konuşursun | Dinler, düşünür ve cevabı sesli söyler |
 | Dokunma sensörüne dokunursun | Sevinir. Çok seversen gözleri kalp olur, hızlı hızlı dokunursan kıkırdar |
-| Sallarsın | Başı döner, mutluluğu düşer |
+| Bir saniye kadar ileri geri sallarsın | Başı döner. Sert sallarsan mutluluğu da düşer |
 | Eğersin, yan yatırırsın, ters çevirirsin | O yöne bakar, uyur, şaşırır |
-| İki kez alkışlarsın | Merakla dikkat kesilir |
+| İki kez alkışlarsın | Bir nota çalar, ekranında "Konuşmak için Buton 1" yazar |
 | Bir dakika ilgilenmezsin | Uykuya dalar |
 | **Buton 2**'ye basarsın | Ruh hâlini ve o an çalışan kuralları ekranına yazar |
 | **Buton 2**'ye çift basarsın | Üç turluk nefes egzersizi yaptırır |
@@ -211,17 +211,18 @@ Klasik modelde bir eşik geçilince ruh hâli birden değişiyor, bulanık model
 </p>
 
 <p align="center">
-  <sub>Pıtırcık, Beyin, Deney, Karakter ve Asistan ekranları. 1.4.1 sürümünün örnek modu, ölçümler temsilî.</sub>
+  <sub>Pıtırcık, Beyin, Deney, Karakter ve Asistan ekranları. Görüntüler 1.4.1 sürümünün örnek modundan, ölçümler temsilî.</sub>
 </p>
 
-**[Android uygulamasını indir](https://github.com/NyancatGo/Pitircik/raw/refs/heads/main/ciktilar/mobil-1.4.1/Pitircik-1.4.1-arm64.apk)** (1.4.1, 37 MB, Android 7.0 ve üzeri, ARM64)
+**[Android uygulamasını indir](https://github.com/NyancatGo/Pitircik/releases/tag/apk-son)** (1.5.0, Android 7.0 ve üzeri, ARM64). Sayfadaki `.apk` dosyasına dokun.
 
 Robot yanında değilse **Örnek modu dene** ile bütün ekranları gezebilirsin.
 
 - **Beyin** çalışan kuralları canlı gösterir, **Deney** klasik modelle karşılaştırır.
 - **Karakter** robotun hatırlayacağı takma adı, sevdiğin bir şeyi ve aranızdaki bağı tutar.
 - **Kumanda** yüzleri, oyunları ve melodileri, **Sunum** sahnede işe yarayan hızlı düğmeleri açar.
-- **Asistan** sayaç, alarm ve yapılacaklar listesidir, **Sohbet** ile yazılı soru sorarsın.
+- **Asistan** sayaç, alarm ve yapılacaklar listesidir.
+- **Sohbet**te yazarak ya da mikrofona basılı tutup konuşarak sorarsın, cevabı robot söyler.
 
 ## Kurulum
 
@@ -248,7 +249,7 @@ OpenAI anahtarını Windows ortam değişkeni olarak ekle: *Başlat → "Hesabı
 
 ### 2. Robota yazılımı yükle
 
-Kartta zaten 2.4.1 varsa bu adımı atla. Yüklemeden önce seri monitörü kapat.
+Kartta zaten 2.5.1 varsa bu adımı atla. Yüklemeden önce seri monitörü kapat.
 
 ```powershell
 $fqbn = 'esp32:esp32:esp32s3:FlashMode=qio,FlashSize=16M,PSRAM=opi,PartitionScheme=app3M_fat9M_16MB,USBMode=hwcdc,CDCOnBoot=cdc'
@@ -275,7 +276,7 @@ arduino-cli lib install --no-deps "ArduinoJson@7.4.3" "eFLL@1.5.1" "Adafruit Bus
 
 1. Bilgisayarda **Mobil etkin nokta**yı aç. Bandı **2,4 GHz** seç, güç tasarrufunu kapat.
 2. Robot USB'deyken seri monitörü kapat ve [`araclar/wifi_ayarla.bat`](araclar/wifi_ayarla.bat) dosyasını çalıştır. Ağ adını ve köprü adresini kendisi bulur, şifreyi gizli sorar.
-3. Seri monitörü 115200 baud ile aç ve `/durum` yaz. `surum=2.4.1`, `WiFi=OK`, `Kopru=OK` ve `openai=var` görmelisin.
+3. Seri monitörü 115200 baud ile aç ve `/durum` yaz. `surum=2.5.1`, `WiFi=OK`, `Kopru=OK` ve `openai=var` görmelisin.
 
 <details>
 <summary><b>Elle bağlama</b></summary>
@@ -310,7 +311,7 @@ Ardından köprüyü yeniden başlat.
 
 ### 4. Telefonu bağla
 
-1. Depoya erişimi olan GitHub hesabınla [APK'yı indir](https://github.com/NyancatGo/Pitircik/raw/refs/heads/main/ciktilar/mobil-1.4.1/Pitircik-1.4.1-arm64.apk) ve kur. Dosyanın özeti [`SHA256.txt`](ciktilar/mobil-1.4.1/SHA256.txt) içinde.
+1. Depoya erişimi olan GitHub hesabınla [indirme sayfasını](https://github.com/NyancatGo/Pitircik/releases/tag/apk-son) aç, `.apk` dosyasını indir ve kur. Yedek olarak [1.4.1](ciktilar/mobil-1.4.1/Pitircik-1.4.1-arm64.apk) depoda duruyor.
 2. Bilgisayarda `http://127.0.0.1:5000/uygulama/eslestir` sayfasını aç.
 3. Telefonda **Pıtırcık'ı eşleştir → QR kodu okut** yolunu izle.
 4. **Sunum** ekranında Köprü ve Robot **Bağlı** olunca **Selam**'a bas.
@@ -352,7 +353,7 @@ Fazlası [takım kılavuzunun 8. bölümünde](belgeler/README_TAKIM.md#8-sık-s
 
 ## Testler ve güncel durum
 
-Güncel sürümler robot **2.4.1** ve uygulama **1.4.1**. 23 Aralık 2026'da 749 kontrolün hepsi geçti:
+Güncel sürümler robot **2.5.1** ve uygulama **1.5.0**. 23 Aralık 2026'da 749 kontrolün hepsi geçti:
 
 | Ne denendi? | Sonuç |
 |:---|:---|
@@ -366,7 +367,7 @@ Kart yazılımı ayrıca bilgisayarda bir ESP32-S3 taklitçisinde açılıp ger�
 
 Telefondaki bulanık mantık motoru ile karttaki kod 42.099 noktada karşılaştırıldı. Her noktada aynı kurallar çalıştı, en büyük fark 0,00005 puan oldu. Robot yazılımı kartın uygulama alanının %83'ünü kullanıyor.
 
-> **Henüz eksik:** Bunlar bilgisayarda yapılan testler. 2.4.1 yazılımının kart üstündeki tam provası, 10 soruluk sesli soru testi, 30 dakikalık dayanıklılık testi ve gerçek telefonda kurulum henüz belgelenmedi. Yükleme ve prova adımları [sunum gecesi planında](belgeler/SUNUM_GECESI.md).
+> **Henüz eksik:** Bunlar bilgisayarda yapılan testler. 2.5.1 yazılımının kart üstündeki tam provası, 10 soruluk sesli soru testi, 30 dakikalık dayanıklılık testi ve gerçek telefonda kurulum henüz belgelenmedi. Yükleme ve prova adımları [sunum gecesi planında](belgeler/SUNUM_GECESI.md).
 
 <details>
 <summary><b>Testleri kendin çalıştır</b></summary>
@@ -409,10 +410,11 @@ npm test
 | Belge | Ne zaman lazım olur? |
 |:---|:---|
 | [Takım kılavuzu](belgeler/README_TAKIM.md) | Kurulum, bütün komutlar, sık sorunlar, demo günü listesi |
-| [Sunum gecesi](belgeler/SUNUM_GECESI.md) | 2.4.1'i karta yükleme, yedek alma, 10 dakikalık prova |
+| [Sunum gecesi](belgeler/SUNUM_GECESI.md) | 2.5.1'i karta yükleme, yedek alma, 10 dakikalık prova |
 | [Demo senaryosu](belgeler/DEMO_SENARYOSU.md) | 7–8 dakikalık sunum akışı ve konuşmacı cümleleri |
 | [Donanım planı](belgeler/referans/Pitircik.md) | Parça listesi, kablolama ve sunum için hazır cevaplar |
-| [Robot doğrulama](belgeler/ROBOT_DOGRULAMA.md) | 2.4'e geçiş ve doğrulama sonuçları |
+| [Robot doğrulama](belgeler/ROBOT_DOGRULAMA.md) | Geçiş adımları ve doğrulama sonuçları |
+| [22 Aralık son kontrolü](belgeler/SON_KONTROL_2026-12-22.md) | 2.5 ve 1.5.0'da bulunup düzeltilen hatalar |
 | [Deney ve Karakter](belgeler/DENEY_VE_KARAKTER.md) | Deney yöntemi, CSV alanları, profil ve oyun |
 | [Uygulamayı geliştirme](mobil/README.md) | Expo ile çalışma ve APK derleme |
 

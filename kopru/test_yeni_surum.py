@@ -330,47 +330,217 @@ class YeniSurum(unittest.TestCase):
         # Hiç tam cümle yoksa eski yol: öteki biçim ve öteki model denenir.
         self.assertGreater(len(self._soru_sor(lambda _m: bas + "Doğru bil")[2]), 1)
 
-    def test_telefon_ses_calarken_konusuyor_gorur(self):
-        an = [1000.0]
-        self.enterContext(patch.object(U, "_simdi", lambda: an[0]))
-        self.enterContext(patch.object(U, "_teslimler", type(U._teslimler)()))    # başka testin bekleyen komutu
-        ham = dict(self.ham, uzak_melodi=True)
 
-        def durum():
-            d = self.c.get("/uygulama/durum", headers=self.headers).get_json()["robot"]
-            return d["durum"], d["cevrimici"]
+class SonKontrol(unittest.TestCase):
+    """22 Aralık son kontrolünde bulunan hatalar: 20 Aralık günlüğü ve demo cümlelerinin yazıya döküm biçimleri."""
 
-        def parcalar(melodi_sn):
-            kayit = K.SesParcalari(2)
-            kayit.parcalar, kayit.bitti, kayit.melodi_sn = [bytes(32000 * 8)] * 2, True, melodi_sn   # 8 sn + 8 sn
-            kimlik = K.cache_ekle(kayit)
-            for p in range(2):                               # robot ikinci parçayı ilki çalarken indirir
-                self.assertEqual(self.c.get(f"/audio/{kimlik}?p={p}").status_code, 200)
+    def _hizli(self, soru, sayaclar=()):
+        y = K._dogrudan_arac(soru, {"sayaclar": list(sayaclar)})
+        return y and (y[0]["cevap"], y[2])
 
-        nabiz = lambda **ek: self.c.post("/robot/nabiz", json=dict(ham, **ek)).get_json()  # noqa: E731
-        nabiz()
-        self.assertEqual(durum(), ("IDLE", True))
-        parcalar(0)
-        an[0] += 15
-        self.assertEqual(durum(), ("TALKING", True))         # nabız 12 sn'dir yok ama robot konuşuyor
-        an[0] += 2
-        self.assertEqual(durum(), ("IDLE", True))            # ses bitti, ilk nabız bekleniyor
-        an[0] += 5
-        self.assertEqual(durum()[1], False)                  # nabız gelmedi: gerçekten koptu
-        nabiz()
-        parcalar(14)
-        an[0] += 28
-        self.assertEqual(durum(), ("TALKING", True))         # cevaptan sonra 14 sn ninni
-        nabiz()
-        self.assertEqual(durum(), ("IDLE", True))            # gerçek durum her zaman önceliklidir
-        # Telefondan çalınan melodi: onay gelince çalmaya başlar
-        r = self.c.post("/uygulama/melodi", headers=self.headers, json={"ad": "ninni"})
-        self.assertEqual(r.status_code, 200)
-        nabiz(teslim_onay=nabiz()["teslim"]["id"], teslim_uygulandi=True)
-        an[0] += 13
-        self.assertEqual(durum(), ("TALKING", True))
-        nabiz()
-        self.assertEqual(durum(), ("IDLE", True))
+    def test_demo_cumleleri_noktalama_degisse_de_hizli_yolda(self):
+        for soru in ("Taş kâğıt makas oynayalım, ben taş!", "Taş kağıt makas oynayalım. Ben taş.",
+                     "Taş, kağıt, makas oynayalım. Ben taş.", "Taş-kağıt-makas oynayalım! Ben taş!",
+                     "Taş kağıt makas oynayalım mı? Ben taş.", "Pıtırcık! Taş kağıt makas. Ben taşı seçiyorum."):
+            with self.subTest(soru):
+                eylem = self._hizli(soru)[1][0]
+                self.assertEqual((eylem["tur"], eylem["oyuncu"]), ("tkm", "tas"))
+        self.assertEqual(self._hizli("Taş kağıt makas. Ben kağıdı seçtim.")[1][0]["oyuncu"], "kagit")
+        for soru in ("Pıtırcık! Bize neşeli bir şarkı çal.", "Hey Pıtırcık, bize neşeli bir şarkı çal!"):
+            with self.subTest(soru):
+                self.assertEqual(self._hizli(soru)[1], [{"tur": "melodi", "ad": "neseli"}])
+        eylem = self._hizli("Bir dakikalık bir çay zamanlayıcısı kur.")[1][0]
+        self.assertEqual((eylem["tur"], eylem["sn"]), ("zamanlayici", 60))
+        self.assertIn("ay", eylem["metin"])
+
+    def test_benzer_ama_komut_olmayan_cumleler_modele_kalir(self):
+        for soru in ("Taş kağıt makas oynayalım", "Taş kağıt makas nasıl oynanır?", "Ben taş severim.",
+                     "Taş kağıt makas oynamayalım. Ben taş.", "1,5 dakikalık zamanlayıcı kur.",
+                     "Zar atma.", "Bir şarkı söyleme.", "Yüzünü yıka.", "Bana iki dakikalık bir masal anlat."):
+            with self.subTest(soru):
+                self.assertIsNone(self._hizli(soru))
+
+    def test_hava_sorusu_virgul_ve_kesmesiz_varsayilan_sehir(self):
+        for soru, sehir in (("Bugün, Bartın'da hava nasıl?", "Bartın"), ("Bugün Bartında hava nasıl?", None),
+                            ("Hey Pıtırcık, bugün Bartın’da hava nasıl?", "Bartın"), ("Bugün hava nasıl?", None)):
+            with self.subTest(soru):
+                self.assertEqual(K._hava_on_sehir(soru), (True, sehir))
+        self.assertEqual(K._hava_on_sehir("Bugün Ankarada hava nasıl?"), (False, None))
+
+    def test_yuzunu_gormek_istiyorum_sayac_ekranini_kapatir(self):
+        sayac = [{"tur": "zamanlayici", "kalan_sn": 40}]
+        for soru in ("Tamam, şimdi yüzünü görmek istiyorum.", "Yüzünü göster", "Artık gözlerini göster!"):
+            with self.subTest(soru):
+                veri, _, eylemler, _ = K.llm_cagri(None, soru, 50, 50, None, sayaclar=sayac, sayac_ekrani_destekli=True)
+                self.assertEqual(eylemler, [{"tur": "sayac_ekrani", "mod": "gizle"}])
+                self.assertTrue(veri["cevap"])
+
+    def _model(self, soru):
+        """Model aracı 'taş' ile çağırır; ikinci turda cevap verir. (eylemler, modele dönen araç sonucu)"""
+        gelen = []
+
+        def create(**kw):
+            gelen.append(kw["messages"])
+            if len(gelen) == 1:
+                mesaj = SimpleNamespace(content=None, tool_calls=[SimpleNamespace(id="a1", type="function", function=SimpleNamespace(
+                    name="tas_kagit_makas", arguments='{"oyuncu": "tas"}'))])
+            else:
+                mesaj = SimpleNamespace(content=json.dumps({"duygu": "notr", "jest": "yok", "cevap": "Hangisini seçtin?",
+                                                            "ekran": "", "devam_dinle": True}), tool_calls=None)
+            return SimpleNamespace(choices=[SimpleNamespace(message=mesaj)], usage=None)
+        istemci = SimpleNamespace(chat=SimpleNamespace(completions=SimpleNamespace(create=create)))
+        with patch.object(K, "log"):
+            _, _, eylemler, _ = K.llm_cagri(istemci, soru, 50, 50, None)
+        return eylemler, json.loads(gelen[1][-1]["content"])
+
+    def test_telefon_robotu_ses_calarken_konusuyor_ve_cevrimici_gorur(self):
+        # Robotun ağ görevi ses çalarken nabız atamaz: telefon konuşan robotu "boşta", ninni çalanı "çevrimdışı" görüyordu.
+        with tempfile.TemporaryDirectory() as klasor, patch.object(ayarlar, "KAYIT_KLASORU", Path(klasor)), \
+                patch.dict(os.environ, {"PITIRCIK_ROBOT_ANAHTARI": ""}), patch.object(U, "_teslimler", type(U._teslimler)()):
+            c, saat, bas = K.app.test_client(), [1000.0], {"X-Uygulama-Anahtari": U.anahtar_al()}
+            with patch.object(U, "_simdi", lambda: saat[0]):
+                def nabiz(**ek):
+                    return c.post("/robot/nabiz", json={"durum": "IDLE", "m": 50, "e": 50, "teslim_baslangic": "abcd1234abcd1234",
+                                                        "uzak_melodi": True, **ek}).get_json()
+
+                def durum():
+                    r = c.get("/uygulama/durum", headers=bas).get_json()["robot"]
+                    return r["durum"], r["cevrimici"]
+                nabiz()
+                kayit = K.SesParcalari(2)
+                kayit.ekle(bytes(32000 * 4))
+                kayit.ekle(bytes(32000 * 3))
+                kayit.bitir()
+                kimlik = K.cache_ekle(kayit)
+                U.robot_cevabi([{"tur": "melodi", "ad": "ninni"}])
+                self.assertEqual(durum(), ("THINKING", True))   # cevap hazır, ilk ses üretiliyor
+                for p in (0, 1):
+                    self.assertEqual(c.get(f"/audio/{kimlik}?p={p}").status_code, 200)
+                saat[0] += 6.5                                  # 4 + 3 sn'lik iki parça
+                self.assertEqual(durum(), ("TALKING", True))
+                self.assertEqual(c.post("/uygulama/sor", headers=bas, json={"metin": "a"}).status_code, 409)
+                saat[0] += 12.0                                 # 13,5 sn'lik ninni sürüyor, 18,5 sn'dir nabız yok
+                self.assertEqual(durum(), ("IDLE", True))
+                saat[0] += 10.0                                 # ninni bitti, robot hâlâ sessiz
+                self.assertFalse(durum()[1])
+                nabiz()
+                self.assertEqual(c.get(f"/audio/{K.cache_ekle(bytes(32000 * 5))}").status_code, 200)
+                self.assertEqual(durum()[0], "TALKING")
+                nabiz(durum="HAPPY")                            # gerçek durum her zaman önceliklidir
+                self.assertEqual(durum()[0], "HAPPY")
+                self.assertEqual(c.post("/uygulama/melodi", headers=bas, json={"ad": "ninni"}).status_code, 200)
+                t = nabiz()["teslim"]
+                nabiz(teslim_onay=t["id"], teslim_uygulandi=True)
+                saat[0] += 13.0
+                self.assertTrue(durum()[1])
+
+    def test_melodi_sureleri_firmware_ile_ayni(self):
+        import re
+        ino = (Path(K.__file__).resolve().parents[1] / "firmware/pitircik_ana/pitircik_ana.ino").read_text(encoding="utf-8")
+        for ad, sn in U.MELODI_SN.items():
+            govde = re.search(rf"MEL_{ad.upper()}\[\] = \{{(.*?)\}};", ino, re.S)[1]
+            self.assertAlmostEqual(sum(int(m) for m in re.findall(r"\{\d+,(\d+)\}", govde)) / 1000, sn, delta=0.1, msg=ad)
+
+    def test_ikinci_kopru_ayni_portta_acilmaz(self):
+        # Windows aynı portu iki sürece verir: ikinci pencere "KOPRU HAZIR" yazar, istekler eski sürüme gider.
+        import socket
+        import subprocess
+        import sys
+        with socket.socket() as s:
+            s.bind(("127.0.0.1", 0))
+            s.listen()
+            port = s.getsockname()[1]
+            self.assertTrue(K.kopru_acik_mi(port))
+            kod = f"import ayarlar, runpy; ayarlar.PORT = {port}; runpy.run_path('pitircik_kopru.py', run_name='__main__')"
+            r = subprocess.run([sys.executable, "-c", kod], cwd=Path(K.__file__).parent, timeout=60,
+                               env={**os.environ, "OPENAI_API_KEY": ""}, capture_output=True, text=True)
+            self.assertNotEqual(r.returncode, 0)
+            self.assertIn("zaten bir kopru acik", r.stderr)
+        self.assertFalse(K.kopru_acik_mi(port))
+
+    def test_model_kullanici_yerine_tas_secemez(self):
+        # 20 Aralık 19:26: "oyun oynayabilir miyiz?" -> robot taşı kendisi seçip oynadı.
+        for soru in ("Mesela oyun oynayabilir miyiz seninle?", "Taş kağıt makas oynayalım mı?", "Bir daha oynayalım.",
+                     "Taş makas kağıt oynayalım mı?", "Kağıt, taş, makas oynayalım!", "Taş, kağıt veya makas oynar mısın?",
+                     "Seninle makas taş ya da kağıt oynayalım."):
+            with self.subTest(soru):
+                eylemler, sonuc = self._model(soru)
+                self.assertEqual(eylemler, [])
+                # Butonsuz dinleme tek kelimelik "Taş!" cevabını kaçırıyor: model butona bastırmalı.
+                self.assertIn("devam_dinle false", sonuc["hata"])
+        for soru in ("Taş.", "Ben taşı seçiyorum bu sefer.", "Bu sefer taş diyorum, hadi bakalım.",
+                     "Taş makas kağıt oynayalım, ben taş diyorum.", "Kağıt taş makas! Taş!"):
+            with self.subTest(soru):
+                eylemler, sonuc = self._model(soru)
+                self.assertEqual([e["tur"] for e in eylemler], ["tkm"])
+                self.assertEqual(sonuc["oyuncu"], "tas")
+
+
+class TelefonMikrofonu(unittest.TestCase):
+    """/uygulama/duy: telefondan gelen ses -> yalnız metin."""
+    PCM = b"\x10\x20" * 24000              # 1,5 sn
+
+    def setUp(self):
+        klasor = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.enterContext(patch.object(ayarlar, "KAYIT_KLASORU", klasor))
+        self.enterContext(patch.object(ayarlar, "SAYAC_DOSYASI", klasor / "gunluk_sayac.json"))
+        self.enterContext(patch.object(K, "_client", object()))
+        self.enterContext(patch.object(K, "log", lambda _m: None))
+        self.enterContext(patch.dict(os.environ, {"PITIRCIK_ROBOT_ANAHTARI": ""}))
+        self.stt = self.enterContext(patch.object(K, "stt_cagri", return_value=("Bugün hava nasıl?", "sahte")))
+        self.c = K.app.test_client()
+        self.baslik = {"X-Uygulama-Anahtari": U.anahtar_al(), "Content-Type": "application/octet-stream"}
+        self._robot("IDLE")
+
+    def _robot(self, durum):
+        self.assertEqual(self.c.post("/robot/nabiz", json={"durum": durum, "m": 50, "e": 50}).status_code, 200)
+
+    def _duy(self, pcm=PCM):
+        r = self.c.post("/uygulama/duy", data=pcm, headers=self.baslik)
+        return r.status_code, r.get_json()
+
+    def test_ses_metne_doner_ve_kotadan_bir_duser(self):
+        self.assertEqual(self._duy(), (200, {"metin": "Bugün hava nasıl?"}))
+        self.assertEqual(self.stt.call_args.args[1], self.PCM)
+        self.assertEqual(K.gunluk_sohbet_oku(), 1)
+        self.assertEqual(self._duy(self.PCM + b"\x01")[0], 200)          # tek kalan bayt örneği kaydırmaz
+        self.assertEqual(self.stt.call_args.args[1], self.PCM)
+
+    def test_anahtarsiz_kisa_uzun_ve_bos_ses_kota_harcamaz(self):
+        self.assertEqual(self.c.post("/uygulama/duy", data=self.PCM).status_code, 401)
+        self.assertEqual(self._duy(b"")[0], 400)
+        self.assertEqual(self._duy(b"\0" * (U.SES_EN_AZ_BAYT - 2))[0], 400)
+        self.assertEqual(self._duy(b"\0" * (ayarlar.MAX_ASK_BYTES + 2))[0], 413)
+        self.stt.assert_not_called()
+        self.assertEqual(K.gunluk_sohbet_oku(), 0)
+        self.assertEqual(self._duy(b"\1" * ayarlar.MAX_ASK_BYTES)[0], 200)   # tam 6 sn geçer
+
+    def test_robot_mesgul_ya_da_cevrimdisiyken_ses_cevrilmez(self):
+        for durum in ("LISTENING", "THINKING", "TALKING"):
+            self._robot(durum)
+            self.assertEqual(self._duy()[0], 409)
+        self._robot("IDLE")
+        with patch.object(U, "_cevrimici_mi", return_value=False):
+            self.assertEqual(self._duy()[0], 503)
+        self.stt.assert_not_called()
+        self.assertEqual(K.gunluk_sohbet_oku(), 0)
+
+    def test_konusma_yoksa_metin_bos_doner(self):
+        for ham in ("", " ", "...", "a", "\n"):
+            with self.subTest(ham):
+                self.stt.return_value = (ham, None)
+                self.assertEqual(self._duy(), (200, {"metin": ""}))
+        self.stt.return_value = ("Saat\nkaç?\x07", "sahte")
+        self.assertEqual(self._duy()[1], {"metin": "Saat kaç?"})
+
+    def test_kota_ve_openai_hatasi_robot_cevrimdisi_gibi_gorunmez(self):
+        with patch.dict(os.environ, {"PITIRCIK_GUNLUK_SINIR": "0"}):
+            self.assertEqual(self._duy(), (429, {"hata": "Günlük soru sınırı doldu."}))
+        self.stt.side_effect = RuntimeError("ag")
+        kod, govde = self._duy()
+        self.assertEqual((kod, "çevrilemedi" in govde["hata"]), (502, True))
+        with patch.object(K, "_client", None):
+            self.assertEqual(self._duy()[0], 502)
 
 
 if __name__ == "__main__":

@@ -114,3 +114,29 @@ test('soru gönderirken zaman aşımı "ulaşmış olabilir" diye işaretlenir, 
   jest.spyOn(globalThis, 'fetch').mockResolvedValueOnce(new Response(JSON.stringify({ hata: 'robot mesgul' }), { status: 409 }));
   await expect(new PitircikApi(baglanti).sor('Merhaba')).rejects.toMatchObject({ tur: 'mesgul', belirsiz: false });
 });
+
+test('telefonun sesi ham gövdeyle bir kez gider, metin döner', async () => {
+  const ses = new Int16Array([1, -2, 3]).buffer;
+  const al = jest.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(JSON.stringify({ metin: 'Saat kaç?' }), { status: 200 }));
+  await expect(new PitircikApi(baglanti).duy(ses)).resolves.toBe('Saat kaç?');
+  const [url, secenek] = al.mock.calls[0];
+  expect(url).toBe('http://192.168.137.1:5000/uygulama/duy');
+  expect(secenek).toMatchObject({ method: 'POST', body: ses });
+  expect(secenek?.headers).toMatchObject({ 'Content-Type': 'application/octet-stream', 'X-Uygulama-Anahtari': baglanti.anahtar });
+});
+
+test('ses yazıya çevrilemezse yeniden denenmez, sebebi anlaşılır yazılır', async () => {
+  const dene = async (kod: number, govde: object) => {
+    const al = jest.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(JSON.stringify(govde), { status: kod }));
+    const hata = await new PitircikApi(baglanti).duy(new ArrayBuffer(4)).then(() => null, (e: unknown) => e);
+    expect(al).toHaveBeenCalledTimes(1);
+    al.mockRestore();
+    return hataYazisi(hata);
+  };
+  expect(await dene(429, { hata: 'Günlük soru sınırı doldu.' })).toBe('Günlük soru sınırı doldu.');
+  expect(await dene(502, { hata: 'Ses yazıya çevrilemedi. Tekrar dene.' })).toBe('Ses yazıya çevrilemedi. Tekrar dene.');
+  expect(await dene(409, { hata: 'robot mesgul' })).toContain('meşgul');
+  expect(await dene(503, { hata: 'robot cevrimdisi' })).toContain('çevrimdışı');
+  expect(await dene(404, {})).toContain('Köprüyü güncelle');
+  expect(await dene(200, { baska: 1 })).toContain('geçersiz cevap');
+});

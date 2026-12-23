@@ -9,6 +9,7 @@
     "eslint": "^9.39.5",
     "eslint-config-expo": "~58.0.4",
     "expo": "~58.1.2",
+    "expo-audio": "~58.0.12",
     "expo-build-properties": "~58.0.12",
     "expo-camera": "~58.0.14",
     "expo-constants": "~58.0.16",
@@ -54,6 +55,7 @@
   },
   "jest": {
     "preset": "jest-expo",
+    "resolver": "react-native-reanimated/jest/resolver.js",
     "passWithNoTests": false,
     "testMatch": [
       "**/__tests__/**/*-test.[jt]s?(x)"

@@ -1,4 +1,4 @@
-# Sunum gecesi: 2.4.1'i karta yükleme ve prova
+# Sunum gecesi: 2.5.1'i karta yükleme ve prova
 
 Bilgisayardaki ajana "`belgeler/SUNUM_GECESI.md` dosyasını uygula" demen yeterli. Fiziksel adımları (kablo, buton, ses) sen yaparsın.
 
@@ -43,11 +43,11 @@ arduino-cli upload -p COM5 --fqbn $fqbn firmware\pitircik_ana
 - "Erase All Flash" açma. Wi-Fi, köprü adresi, ses ve kalibrasyon kartta kayıtlı, yüklemede silinmez.
 - Yükleme başlamazsa: BOOT'u basılı tut, RST'ye bas-bırak, BOOT'u bırak, yeniden yükle.
 
-Sonra `.\kopru\kopru_baslat.bat` ile köprüyü aç, seri monitörde (115200) `/durum` yaz:
+Sonra `.\kopru\kopru_baslat.bat` ile köprüyü aç. "zaten bir kopru acik" derse eski pencere açık kalmıştır, onu kapatıp yeniden başlat. Seri monitörde (115200) `/durum` yaz:
 
 | Beklenen | Değilse |
 |:---|:---|
-| `surum=2.4.1` | Yükleme olmamış, port doğru mu? |
+| `surum=2.5.1` | Yükleme olmamış, port doğru mu? |
 | `WiFi=OK`, `Kopru=OK`, `openai=var` | `araclar\wifi_ayarla.bat` |
 | `OLED=ok MPU=ok Mik=ok Amfi=ok` | İlgili parçanın kablosu |
 | `ses=85` | `/ses 85` |
@@ -60,30 +60,42 @@ Soru sorunca "kopru kimligi dogrulanamadi" yazıyorsa robotla bilgisayarın imza
 .\.venv\Scripts\python.exe araclar\robot_eslestir.py --port COM5
 ```
 
-## 4. Prova (10 dakika)
+## 4. Telefon
 
-Aşağıdakiler taklit kartta geçti. Gerçek kartta denenmesi gereken, bilgisayarda ölçülemeyen kısım: ses, mikrofon ve Wi-Fi.
+Uygulama 1.5.0'ı kur: [indirme sayfası](https://github.com/NyancatGo/Pitircik/releases/tag/apk-son). GitHub'a giriş yapmış olman gerekir. Eski sürümün üstüne kurulur, eşleştirme durur.
+
+1.5.0 sorun çıkarırsa uygulamayı kaldır, [1.4.1'i](../ciktilar/mobil-1.4.1/Pitircik-1.4.1-arm64.apk) kur ve QR ile yeniden eşleştir. Android eski sürümü yeninin üstüne kurmaz. Köprü ikisiyle de çalışır.
+
+## 5. Prova (15 dakika)
+
+Aşağıdakiler bilgisayarda taklit kartla geçti. Asıl denenmesi gereken, orada ölçülemeyen kısım: ses, mikrofon, el çırpma ve Wi-Fi.
 
 | Yap | Olması gereken |
 |:---|:---|
 | Buton 1'e bas, **gözler büyüyünce** "Kendini tanıtır mısın?" de, bırak | 3-4 saniyede konuşur, cümle aralarında takılmaz |
 | Uzun bir cevabın ortasında Buton 1'e bas | Hemen susar, yeniden dinler |
 | "Kaç kuralın var, nasıl çalışıyor?" | 12 kural, Mamdani, ağırlık merkezi |
-| Dokun, salla, ters çevir, yan yatır | Mutlu olur, başı döner, şaşırır, uyur |
+| Dokun, ters çevir, yan yatır | Mutlu olur, şaşırır, uyur |
+| 1 saniye sertçe ileri geri salla, hemen Buton 2'ye bas | Başı döner, ekranda mutluluk düşmüştür. Düşmediyse daha sert salla |
+| Buton 2'ye 5 hızlı basış, 3 çift tık | Her basışta ruh hâli ekranı, her çift tıkta nefes egzersizi |
+| 1 metreden 5 kez çift alkış, sonra 1 dakika robotun yanında konuş | Alkışların çoğunda nota ve "Konusmak icin BUTON 1". Konuşurken tepki yok. Olmazsa `/alkis kapa` |
 | Telefonda **Beyin** açıkken art arda 5 kez dokun, hemen Buton 1'e bas | Sevilme 1-2 saniyede artar, kıkırdama kesilir, robot hemen dinler |
-| Telefonda **Sunum → Neşeli melodi** | Onay hemen gelir, telefonda "Pıtırcık meşgul" yazar |
+| Telefonda **Sohbet**te mikrofona basılı tut, bir cümle söyle, bırak | Söylediğin balon olarak çıkar, cevabı robot söyler. İlk basışta izin sorar |
+| Telefonda **Sunum → Neşeli melodi** | Onay şarkı bitmeden gelir |
 | Telefonda 2 dakika sonrasına alarm kur | Çalar, Buton 1 susturur, mesajı söyler |
 | "Beni yarın 8'de uyandırır mısın?" | Kurduğunu söyler. **Sonra telefondan sil** |
 | Köprü penceresini kapat, soru sor, yeniden aç | Hazır cümle söyler, köprü açılınca kendisi bağlanır |
 
 Saat 23.00'ten sonra ses yarıya iner ve ekran kısılır. Bu gece modudur, arıza değildir. Prova için `/gece kapa`, bitince `/gece ac`.
 
+Robot cevabını soruyla bitirip iki nota çalarsa seni dinliyordur. Sunumda anlatmaya geçeceksen önce bir kez dokun, yoksa sözünü soru sanıp cevaplar.
+
 Hepsi tamamsa provanın 2 dakikalık videosunu telefona çek, sınıfta bir aksilik olursa onu gösterirsin. **Bundan sonra kod değiştirme.** README'deki "tam prova henüz belgelenmedi" notu güncellenebilir.
 
-## 5. Sunumdan önce
+## 6. Sunumdan önce
 
 1. Bilgisayar şarjda, uyku kapalı. Etkin nokta, internet ve köprü açık. OpenAI hesabında kredi olduğuna bak: telefondaki "Hazır" yalnız anahtarın bulunduğunu gösterir.
-2. Önce amfi, sonra kart. Robot masada dik dursun, açılışta yukarı yönünü öğrenir.
+2. Önce amfi, sonra kart. Robot masada dik dursun, açılışta yukarı yönünü öğrenir. Bir kez dokun: günün sözü sahneye kalmasın.
 3. Telefonda **Sunum** ekranında Köprü, Robot ve OpenAI yeşil. **Profili uygula** sesi 85 yapar, hafızayı temizler.
 4. Bir deneme sorusu sor, sesin sınıfa yettiğini duy.
 5. İnternet takılırsa telefondan **Çevrimdışı ol**. Gözler, sensörler ve bulanık mantık aynen çalışır.

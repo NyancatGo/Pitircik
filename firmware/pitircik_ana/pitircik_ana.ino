@@ -35,6 +35,7 @@
 #include "vad.h"           // sohbet modu: butonsuz dinleme
 #include "alkis.h"         // alkisla cagirma ve ani seste irkilme
 #include "hareket.h"        // egik bakis, yan yatma, ters cevirme
+#include "sallama.h"
 #include "sozler.h"         // gununSozu
 
 // --------------------------- PINLER ve SABITLER -----------------------------
@@ -65,7 +66,8 @@
 #define MIC_OTO_EK_KAT    4.0f             // /mik tavaninin ustune en fazla +12 dB
 #define PLAY_MAX_BYTES    (512 * 1024)
 
-#define DEBOUNCE_MS        40
+#define GIRDI_ARALIK_MS    5               // butonlar ve dokunma ayri gorevde bu aralikla ornekler
+#define GIRDI_ELEK         6               // art arda bu kadar ayni ornek = kesin degisim (30 ms)
 #define OZLEDIM_MS         300000UL        // bu kadar uyuduysa uyanis "ozledim"
 #define KIKIR_PENCERE_MS   1500UL          // bu surede 3 dokunus = gidiklanma
 #define KIKIR_BEKLE_MS     4000UL
@@ -353,6 +355,7 @@ static SemaphoreHandle_t xAmpMutex = NULL;    // klip boyunca; ic ice alinmaz
 static TaskHandle_t gUiTask = NULL;
 static TaskHandle_t gNetTask = NULL;
 static TaskHandle_t gHmmTask = NULL;
+static TaskHandle_t gGirdiTask = NULL;
 
 // --------------------------- PAYLASILAN DURUM -------------------------------
 static char gSharedEkran[160] = "";
@@ -394,13 +397,28 @@ static uint32_t gUsbRxKurtar = 0;
 #endif
 static volatile bool gPttHeld = false;
 static volatile uint32_t gActiveReqId = 0;
+
+// Butonlar ve dokunma. Ekran cizimi UI dongusunu ~45 ms tutar; ornekleme oradayken 80 ms'den kisa basislar
+// kaciyor, cift tik cogu zaman sayilmiyordu. Ornekleyici kesinlesen degisimleri sayar, UI sirayla isler.
+struct Girdi {
+  uint8_t pin;
+  bool kararli;                  // yalniz ornekleyici: son kesin seviye (true = HIGH)
+  uint8_t say;                   // yalniz ornekleyici: art arda farkli ornek
+  volatile uint32_t degisim;     // ornekleyici artirir
+  uint32_t islenen;              // yalniz UI
+};
+static Girdi gDokunma = { PIN_TOUCH, false, 0, 0, 0 };
+static Girdi gButon1 = { PIN_BTN_PTT, true, 0, 0, 0 };
+static Girdi gButon2 = { PIN_BTN_MOD, true, 0, 0, 0 };
+static uint8_t gGirdiElek = GIRDI_ELEK;
+
 // DEMO DUZELTMESI (cihazda denenmedi): cevabi hazir istek; dolgu (hmm) bunu gorunce bir dilimde susar.
 static volatile uint32_t gCevapHazirId = 0;
 static volatile int gOfflineIdx = 0;
 
 static volatile PitircikState gState = ST_IDLE;
 static volatile uint32_t gNabizIste = 0;       // UI durum degisince erken nabiz ister (0 = yok)
-static constexpr char YAZILIM_SURUMU[] = "2.4.1";
+static constexpr char YAZILIM_SURUMU[] = "2.5.1";
 static portMUX_TYPE gOlcumMux = portMUX_INITIALIZER_UNLOCKED;
 static volatile uint32_t gOyunDokun = 0, gOyunHareket = 0;
 static volatile float gLastM = 50.0f, gLastE = 50.0f, gLastS = 0.0f, gLastH = 0.0f, gLastI = 0.0f;
@@ -478,6 +496,43 @@ static const char *stateName(PitircikState s) {
     case ST_SLEEPY:    return "SLEEPY";
     default:           return "?";
   }
+}
+
+// Bu islevler tip tanimlarindan sonra durmali: Arduino butun bildirimleri dosyadaki ilk islevin onune ekler.
+static void girdiOrnekle(Girdi &g) {
+  if ((digitalRead(g.pin) == HIGH) == g.kararli) { g.say = 0; return; }
+  if (++g.say < gGirdiElek) return;
+  g.say = 0;
+  g.kararli = !g.kararli;
+  g.degisim = g.degisim + 1;
+}
+
+static void girdileriOrnekle() {
+  girdiOrnekle(gDokunma);
+  girdiOrnekle(gButon1);
+  girdiOrnekle(gButon2);
+}
+
+static void girdiTask(void *pv) {
+  (void)pv;
+  for (;;) {
+    girdileriOrnekle();
+    vTaskDelay(pdMS_TO_TICKS(GIRDI_ARALIK_MS));
+  }
+}
+
+// UI: siradaki kesin degisimi uygular. true: seviye degisti. Dongu basina en fazla bir degisim.
+static bool girdiDegisti(Girdi &g, bool &seviye) {
+  if (g.islenen == g.degisim) return false;
+  g.islenen++;
+  seviye = !seviye;
+  return true;
+}
+
+// Acilis animasyonu surerken (UI dongusu yokken) basilip birakilanlar sonradan islenmesin.
+// Dongu baslarken hala basili olan tus tek degisim olarak kalir: basili tutan yine dinlenir.
+static void girdiBasla(Girdi &g, bool seviye) {
+  g.islenen = g.degisim - (g.kararli != seviye ? 1u : 0u);
 }
 
 static void initFuzzy() {
@@ -2318,6 +2373,7 @@ static void robotNabiz() {
   uint32_t sure = millis() - t0;
   int komutSayisi = 0;
   bool eylemVar = false;
+  const bool kopruYoktu = !gBridgeOk;
   if (code == 200) {
     String body = http.getString();
     if (imzali) {
@@ -2418,6 +2474,14 @@ static void robotNabiz() {
       sonLog = simdi;
     }
   }
+  // Kopru robottan sonra acildi ya da yeniden basladi: openai ve saat yalniz /ping ile gelir.
+  // Nabiz gectigi icin kacan ping kopruyu yok saydirmaz; en fazla 3 kez denenir.
+  static uint8_t pingBorcu = 0;
+  if (code != 200 || !gBridgeOk) return;
+  if (kopruYoktu) pingBorcu = 3;
+  if (pingBorcu == 0) return;
+  if (bridgePingSure(1500)) pingBorcu = 0;
+  else { pingBorcu--; gBridgeOk = true; }
 }
 
 static const int KOPRU_TAMAM = 0;
@@ -3361,7 +3425,7 @@ static void netTask(void *pv) {
                        gState != ST_LISTENING && gState != ST_THINKING && gState != ST_TALKING;
           teslimOnayla(cmd.teslimId, hazir);
           if (!hazir) break;
-          uzakOnayiGonder(cmd.reqId);     // melodi bitene kadar nabiz yok; telefon onayi simdi alsin
+          if (onayBekliyor()) robotNabiz();     // calarken nabiz yok: onay sarkinin bitmesini beklemesin
           Answer melodi{};
           melodi.real = true;
           melodi.melodi = cmd.arg;
@@ -4128,16 +4192,11 @@ static void uiTask(void *pv) {
   int hBucketIdx = 0;
   uint32_t lastBucketSwitchMs = millis();
   float curBucketMax = 0.0f;
-  bool shakeArmed = true;
+  SallamaAlgilayici sallama;
   float oyunTepe = 0.0f;
   uint32_t oyunSonHareketMs = 0;
 
-  bool lastTouchRaw = false, stableTouch = false;
-  uint32_t touchChgMs = 0;
-  bool lastPttRaw = true, stablePtt = true;
-  uint32_t pttChgMs = 0;
-  bool lastModRaw = true, stableMod = true;
-  uint32_t modChgMs = 0;
+  bool stableTouch = false, stablePtt = true, stableMod = true;
 
   uint32_t lastInteractMs = millis();
   uint32_t stateEnterMs = millis();
@@ -4184,6 +4243,7 @@ static void uiTask(void *pv) {
   uint32_t canliSonraki = millis() + 25000u;   // bosta irkilip bakma
   uint32_t canliBitis = 0;
   uint8_t canliSayac = 0;
+  uint32_t yuzOnizleReq = 0;                   // /yuz listening|thinking: bu istek degismediyse 3 sn sonra IDLE
   uint32_t sonAlkisUiMs = 0;
   uint32_t sonIrkilmeUiMs = 0;
   uint32_t ciftKirpSonraki = millis() + 18000u;
@@ -4219,16 +4279,17 @@ static void uiTask(void *pv) {
 
   char serBuf[300];
   size_t serLen = 0;
+  girdiBasla(gDokunma, stableTouch);
+  girdiBasla(gButon1, stablePtt);
+  girdiBasla(gButon2, stableMod);
 
   for (;;) {
     uint32_t now = millis();
     gBostaYuz = (gState == ST_IDLE && !modOverlay && !remindOn && ozel == OY_YOK) ? 1 : 0;
 
     // 1) Dokunma (HIGH = dokunuldu), IDLE/HAPPY/SLEEPY disinda yok sayilir
-    bool tRaw = (digitalRead(PIN_TOUCH) == HIGH);
-    if (tRaw != lastTouchRaw) { lastTouchRaw = tRaw; touchChgMs = now; }
-    if ((now - touchChgMs) >= DEBOUNCE_MS && tRaw != stableTouch) {
-      stableTouch = tRaw;
+    if (!gGirdiTask) girdileriOrnekle();              // ornekleyici acilamadiysa burada
+    if (girdiDegisti(gDokunma, stableTouch)) {
       otoZaman = 0;                                     // dokunus: planli dinleme yok
       if (stableTouch && alarmCaliyor) {
         alarmSustur = true;                             // calan alarmi yalniz susturur
@@ -4316,10 +4377,7 @@ static void uiTask(void *pv) {
     }
 
     // 2) Buton 1: bas-konus
-    bool pRaw = (digitalRead(PIN_BTN_PTT) == HIGH);
-    if (pRaw != lastPttRaw) { lastPttRaw = pRaw; pttChgMs = now; }
-    if ((now - pttChgMs) >= DEBOUNCE_MS && pRaw != stablePtt) {
-      stablePtt = pRaw;
+    if (girdiDegisti(gButon1, stablePtt)) {
       if (!stablePtt && alarmCaliyor) {       // alarm caliyorsa yalniz susturur, kayit baslamaz
         alarmSustur = true;
       } else if (!stablePtt) {                // basildi (LOW)
@@ -4374,10 +4432,7 @@ static void uiTask(void *pv) {
     }
 
     // 3) Buton 2: MOD ekrani
-    bool mRaw = (digitalRead(PIN_BTN_MOD) == HIGH);
-    if (mRaw != lastModRaw) { lastModRaw = mRaw; modChgMs = now; }
-    if ((now - modChgMs) >= DEBOUNCE_MS && mRaw != stableMod) {
-      stableMod = mRaw;
+    if (girdiDegisti(gButon2, stableMod)) {
       if (!stableMod && alarmCaliyor) {      // alarm caliyorsa yalniz susturur
         alarmSustur = true;
       } else if (!stableMod) {
@@ -4439,7 +4494,6 @@ static void uiTask(void *pv) {
           oyunTepe = 0.0f;
         }
         if (dyn > curBucketMax) curBucketMax = dyn;
-        if (dyn < 0.45f) shakeArmed = true;
 
         if ((now - lastBucketSwitchMs) >= 200) {
           hBuckets[hBucketIdx] = curBucketMax;
@@ -4448,20 +4502,19 @@ static void uiTask(void *pv) {
           lastBucketSwitchMs = now;
         }
 
-        if (dyn > 0.8f && shakeArmed) {
-          if (!gPttHeld && (gState == ST_IDLE || gState == ST_HAPPY || gState == ST_SLEEPY)) {
-            shakeArmed = false;
-            lastInteractMs = now;
-            stateEnterMs = now;
-            modOverlay = false;
-            modTekBas = 0;
-            ozel = OY_YOK;
-            yanUyku = false;
-            logStateTransition(ST_DIZZY, gLastM, gLastE);
-            bool sallaCd = sallaSon != 0 && (uint32_t)(now - sallaSon) < SALLA_BEKLE_MS;
-            if (!sallaCd && tatliSesIste(KLIP_SALLA)) sallaSon = now;
-            else sendCmd(CMD_SFX, SFX_DIZZY, 0, NULL);
-          }
+        const bool sallaSerbest = !gPttHeld &&
+            (gState == ST_IDLE || gState == ST_HAPPY || gState == ST_SLEEPY);
+        if (sallama.guncelle(ax, ay, az, dyn, now, sallaSerbest)) {
+          lastInteractMs = now;
+          stateEnterMs = now;
+          modOverlay = false;
+          modTekBas = 0;
+          ozel = OY_YOK;
+          yanUyku = false;
+          logStateTransition(ST_DIZZY, gLastM, gLastE);
+          bool sallaCd = sallaSon != 0 && (uint32_t)(now - sallaSon) < SALLA_BEKLE_MS;
+          if (!sallaCd && tatliSesIste(KLIP_SALLA)) sallaSon = now;
+          else sendCmd(CMD_SFX, SFX_DIZZY, 0, NULL);
         }
 
         // Durus: yan yatinca uyu, dogrulunca uyan, ters cevrilince sasir
@@ -4802,6 +4855,9 @@ static void uiTask(void *pv) {
             if (target == ST_IDLE || target == ST_HAPPY || target == ST_SAD || target == ST_SURPRISED ||
                 target == ST_DIZZY || target == ST_SLEEPY) {
               gActiveReqId = gActiveReqId + 1;   // bekleyen net sonucunu gecersiz kil
+            } else if (gState != ST_LISTENING && gState != ST_THINKING) {
+              gActiveReqId = gActiveReqId + 1;   // surmekte olan konusmayi keser; arkasinda is yok, 40 sn'lik siniri bekletme
+              yuzOnizleReq = gActiveReqId;
             }
             lastInteractMs = now;
             stateEnterMs = now;
@@ -5440,6 +5496,14 @@ static void uiTask(void *pv) {
       }
     }
 
+    if (yuzOnizleReq != 0 && (yuzOnizleReq != gActiveReqId || (gState != ST_LISTENING && gState != ST_THINKING))) {
+      yuzOnizleReq = 0;
+    } else if (yuzOnizleReq != 0 && (uint32_t)(now - stateEnterMs) >= EMOTION_HOLD_MS) {
+      yuzOnizleReq = 0;
+      stateEnterMs = now;
+      logStateTransition(ST_IDLE, gLastM, gLastE);
+    }
+
     uint32_t dinleSinir = gOtoDinle ? (VAD_BEKLE_MS + VAD_EN_UZUN_MS + 3000UL) : LISTEN_SAFETY_MS;
     if (gState != ST_LISTENING) gOtoDinle = false;
     if (gState == ST_LISTENING && (now - stateEnterMs >= dinleSinir)) {
@@ -5892,6 +5956,12 @@ void setup() {
 
   initFuzzy();
 
+  // UI'nin (2) ustunde: ekran cizilirken de ornekler. Acilamazsa UI kendisi ornekler.
+  if (xTaskCreatePinnedToCore(girdiTask, "girdiTask", 2048, NULL, 3, &gGirdiTask, 1) != pdPASS) {
+    gGirdiTask = NULL;
+    gGirdiElek = 2;
+    Serial.println("[Baslatma] Girdi gorevi baslatilamadi; butonlar UI dongusunde ornekleniyor.");
+  }
   if (xTaskCreatePinnedToCore(uiTask, "uiTask", 8192, NULL, 2, &gUiTask, 1) != pdPASS) {
     Serial.println("[Baslatma] UI gorevi baslatilamadi.");
     return;

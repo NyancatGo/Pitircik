@@ -1325,11 +1325,6 @@ _ALARM_EN_UZUN_SN = 48 * 3600
 _MELODILER = {"dogum_gunu": 10, "kucuk_yildiz": 13, "ninni": 14, "neseli": 6}   # karttaki notaların süresi (sn)
 
 
-def melodi_suresi(eylem) -> int:
-    """Eylem melodi çalıyorsa süresi (sn), değilse 0."""
-    return _MELODILER.get(eylem.get("ad"), 0) if isinstance(eylem, dict) and eylem.get("tur") == "melodi" else 0
-
-
 def _alarm_kur(arg, baglam, simdi=None):
     """Yetenek bildirilmişse köprüye kaydet, eski kartta geçici sayaç kullan."""
     her_gun = arg.get("her_gun")

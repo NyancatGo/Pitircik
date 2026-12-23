@@ -11,6 +11,7 @@ import { BaglantiKes, Kart, SayfaBasligi, Tus } from '@/src/components/Ortak';
 import { KlavyeKacin } from '@/src/components/KlavyeKacin';
 import { sayiKlavyesi } from '@/src/components/KlavyeBitti';
 import { useTema } from '@/src/tema/useTema';
+import { duyguYazisi } from '@/src/types/robot';
 import { surumYazisi } from '@/src/veri/surum';
 
 export default function AyarlarEkrani() {
@@ -161,7 +162,7 @@ export default function AyarlarEkrani() {
             </Text>
           ) : null}
           {istatistik?.ruh_gecmisi.length ? <RuhGrafigi noktalar={istatistik.ruh_gecmisi} renk={tema.vurgu} /> : null}
-          {istatistik ? <Text style={[styles.kucuk, { color: tema.ikincilMetin }]}>Duygular: {Object.entries(istatistik.duygular).map(([ad, n]) => `${ad} ${n}`).join(' · ') || 'Henüz kayıt yok'}</Text> : null}
+          {istatistik ? <Text style={[styles.kucuk, { color: tema.ikincilMetin }]}>Duygular: {Object.entries(istatistik.duygular).map(([ad, n]) => `${duyguYazisi(ad) || ad} ${n}`).join(' · ') || 'Henüz kayıt yok'}</Text> : null}
         </Kart>
 
         <Text style={[styles.kucuk, styles.surum, { color: tema.ikincilMetin }]}>
