@@ -71,8 +71,14 @@ class Gelisim(unittest.TestCase):
         durum = self.api.get("/uygulama/durum", headers=self.h).json["robot"]
         self.assertEqual(durum["karakter"]["sevgi"], 22)
         self.assertEqual(C.oku()["guven"], 51)
-        self.api.post("/robot/nabiz", json=dict(self.d, h=1.3, durum="TALKING"))
+        self.api.post("/robot/nabiz", json=dict(self.d, h=1.3))
         self.assertEqual(C.oku()["guven"], 48)
+        # Robot konuşurken nabız atamaz: sosyalliği cevaplanan soru artırır.
+        with patch.object(K, "_client", object()), patch.object(K, "_ses_cevabi", return_value="ok"), \
+                patch.object(K, "llm_cagri", return_value=({"cevap": "Selam!"}, None, [], {})):
+            K.isle("Merhaba", 0.0, None, 50, 50, None, 0.0)
+            self.assertEqual(C.oku()["sosyal"], 12)
+            K.isle("", 0.0, None, 50, 50, None, 0.0)                 # "duyamadım" sohbet sayılmaz
         self.assertEqual(C.oku()["sosyal"], 12)
 
     def test_tepkiler(self):

@@ -221,7 +221,7 @@ def offline_testler():
     son = llm_cagrilari[-1][2]
     kontrol("LLM: temperature gönderilmedi", "temperature" not in son)
     kontrol("LLM: güncel yedek modele geçildi", son["model"] == "gpt-5.4-nano")
-    kontrol("LLM: max_completion_tokens=200", son.get("max_completion_tokens") == 200)
+    kontrol("LLM: max_completion_tokens ayardan", son.get("max_completion_tokens") == ayarlar.LLM_MAX_TOKENS)
     kontrol("LLM: sistem talimatında M/E/sıcaklık", "Ruh hâlin: mutlusun" in son["messages"][0]["content"] and "31 °C" in son["messages"][0]["content"])
     kontrol("LLM: json_schema", son["response_format"]["type"] == "json_schema")
     kontrol("LLM: ilk deneme reasoning_effort=none", llm_cagrilari[0][2].get("reasoning_effort") == "none")

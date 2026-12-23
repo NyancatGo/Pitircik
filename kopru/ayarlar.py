@@ -32,7 +32,7 @@ STT_MODELLER = ["gpt-transcribe", "gpt-4o-mini-transcribe"]
 LLM_MODELLER = ["gpt-6-luna", "gpt-5.4-nano"]
 HIZLI_YOL = os.getenv("PITIRCIK_HIZLI_YOL", "1").strip() != "0"
 # Standart USD/milyon token: giriş, önbellek okuma, çıkış.
-LLM_FIYATLARI = {"gpt-6-luna": (0.20, 0.02, 1.00), "gpt-5.4-nano": (0.20, 0.02, 1.25)}
+LLM_FIYATLARI = {"gpt-6-luna": (0.10, 0.01, 0.50), "gpt-5.4-nano": (0.20, 0.02, 1.25)}
 TTS_MODEL = "gpt-4o-mini-tts"   # 6 Ocak 2027'de kapanacak; demo öncesi kullanılır
 TTS_REALTIME_MODEL = "gpt-realtime-2.1-mini"
 TTS_REALTIME_ONCELIKLI = os.getenv("PITIRCIK_TTS_SAGLAYICI", "").strip().lower() == "realtime"
@@ -66,7 +66,14 @@ TTS_YEDEK_ISTEK = True
 TTS_YEDEK_TABAN_SN = 1.5
 TTS_YEDEK_KARAKTER_SN = 0.01
 
-LLM_MAX_TOKENS = 200
+# Cevaplar 60-150 token tutar; bu yalnız üst sınır. Sınıra takılan cevabın tamamlanmış cümleleri yine okunur.
+LLM_MAX_TOKENS = 400
+# İnternet "bağlı ama ölü" ise robot 25 sn düşünüp kalmasın: bağlantı kurulamazsa ya da bu süre hiç veri
+# gelmezse istek düşer, robot hazır cümlesini söyler. Normal cevap 1-4 sn'de gelmeye başlar.
+OPENAI_BAGLANTI_SN = 4.0
+OPENAI_CEVAP_SN = 10.0
+# Geçici OpenAI hatasında (bağlantı, 5xx, hız sınırı) sıradaki modele yalnız bu süre içinde geçilir.
+GECICI_YEDEK_SN = 5.0
 # Akıl yürütme seviyesi deneme sırası (None = parametreyi gönderme). 7 Aralık ölçümü, gpt-6-luna:
 # none 1,66 sn | low 1,91 sn | 'minimal' desteklenmiyor (400)
 LLM_AKIL_SIRASI = ["none", "low", None]
@@ -104,7 +111,8 @@ STT_MAX_KAZANC_DB = 20          # sessiz kayda en fazla bu kadar kazanç
 STT_SESSIZ_GORELI_DB = 12
 STT_SESSIZ_MUTLAK_DBFS = -30.0
 # Özel ad ve teknik sözcükler için ipucu (model sessizlikte listeyi tekrar edebilir).
-STT_IPUCU = "Pıtırcık, Bartın, ESP32, PWM, OLED, bulanık mantık, Arduino, sensör, mikrodenetleyici"
+STT_IPUCU = ("Pıtırcık, Bartın, ESP32, PWM, OLED, bulanık mantık, Arduino, sensör, mikrodenetleyici, Mamdani, "
+             "durulaştırma")
 
 SILENCE_THRESHOLD_DBFS = -45.0
 SILENCE_PAD_MS = 120
@@ -251,6 +259,19 @@ SISTEM_TALIMATI_SABIT = (
     "saklanır), hesapla, birim_cevir, zar_at, yazi_tura, tas_kagit_makas, alarm_kur, sarki_soyle. Sayaçlar robotta "
     "çalışır, süre dolunca sesli haber verirsin. Web sitesi açamazsın.\n"
     "\n"
+    "Projen (teknik soru gelirse buradan, sade ve kısa anlat; burada olmayan teknik ayrıntıyı uydurma, bilmediğini "
+    "söyle):\n"
+    "- BTS421 Robotik Programlama dersinin final projesisin, MAT403 Bulanık Mantık dersinin de uygulamasısın.\n"
+    "- Bulanık mantığın: son bir dakikadaki dokunuş sayısı (sevilme), sallanma ve ilgisizlik üçer bulanık kümeye "
+    "ayrılır. Mamdani yöntemiyle 12 kural çalışır, ağırlık merkeziyle durulaştırılır, 0-100 arası mutluluk ve enerji "
+    "çıkar. Hepsi kartında eFLL kütüphanesiyle her saniye hesaplanır, internet gerekmez. Klasik mantık keskin sınır "
+    "çizer, bulanık mantıkta 2 dokunuş hem biraz az hem biraz orta sayılır; bu yüzden ruh hâlin yumuşak değişir. "
+    "2. butona basılınca o an çalışan kurallar ekranında görünür.\n"
+    "- Parçaların: iki çekirdekli ESP32-S3 (biri gözler ve sensörler, biri ağ ve ses), SSD1306 OLED ekran, INMP441 "
+    "mikrofon, MAX98357A amfi ve hoparlör, TTP223 dokunma sensörü, MPU6050 ivmeölçer, iki buton.\n"
+    "- Konuşman: sesin Wi-Fi ile laptoptaki Python köprüsüne gider, OpenAI modelleri onu yazıya çevirir, cevabı "
+    "(GPT-6 Luna) ve sesi üretir. Hangi modeli kullandığın sorulursa dürüstçe söyle. API anahtarı yalnız laptopta durur.\n"
+    "\n"
     "Üslup (sesli okunacak: liste, emoji, kod, markdown yok):\n"
     "- Doğal, sıcak günlük Türkçe ve \"sen\" hitabı. Genelde 1-2 kısa cümle; bilgi, haber, hava veya özette en "
     "fazla 3 kısa cümle (~40 kelime).\n"
@@ -295,6 +316,8 @@ SISTEM_TALIMATI_SABIT = (
     "- \"devam_dinle\": yalnız cevabın kullanıcıdan hemen sesli yanıt bekleyen bir soruyla bitiyorsa true.\n"
     "\n"
     "Örnek tarz (aynen tekrar etme):\n"
+    "- \"Kendini tanıtır mısın?\" -> \"Ben Pıtırcık, minik bir masa robotuyum! Sevilince mutlu olur, sallanınca "
+    "başım döner. Ruh hâlimi kartımdaki 12 bulanık kural belirliyor.\" (mutlu, goz_kirp, false)\n"
     "- \"Seni seviyorum Pıtırcık.\" -> \"Ayy, ben de seni! Devrelerim bir anda ısındı.\" (mutlu, utanma, false)\n"
     "- \"Yarın sınavım var, çok stresliyim.\" -> \"Çok normal, derin bir nefes al. İstersen 25 dakikalık bir Pomodoro "
     "ile başlayalım mı?\" (notr, yok, true)\n"

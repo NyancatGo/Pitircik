@@ -80,6 +80,17 @@ def ayarla(veri, *, surumu_denetle=False, silme_revizyonu=None):
         return profil
 
 
+def sohbet_oldu():
+    """Soru cevaplandı. Robot konuşurken nabız atamaz, bu yüzden sohbeti köprü bildirir."""
+    global _son_ifade
+    with _kilit:
+        p = oku()
+        if p:
+            _son_ifade = None
+            p["sosyal"] = min(100, p["sosyal"] + 2)
+            _yaz(p)
+
+
 def hatirla(metin):
     """Sadece kayıtlı alanlardan yanıtla. Profilin tamamını modele yollama."""
     if metin not in ("benim adim ne", "adim ne", "neyi severim", "beni taniyor musun",
@@ -148,14 +159,12 @@ def nabiz(d, oturum, an, bos):
         if eski:
             sev = d["s"] > eski["s"] and d["h"] < .5
             sert = eski["h"] < 1.1 <= d["h"]
-            sohbet = eski["durum"] != "TALKING" and d["durum"] == "TALKING"
-            if sev or sert or sohbet:
+            if sev or sert:
                 _son_ifade = None
-                once = (p["sevgi"], p["guven"], p["sosyal"])
+                once = (p["sevgi"], p["guven"])
                 p["sevgi"] = min(100, p["sevgi"] + 2 * sev)
                 p["guven"] = max(0, min(100, p["guven"] + sev - 3 * sert))
-                p["sosyal"] = min(100, p["sosyal"] + 2 * sohbet)
-                if once != (p["sevgi"], p["guven"], p["sosyal"]):
+                if once != (p["sevgi"], p["guven"]):
                     _yaz(p)
         sonuc = cikar(d, p)
         d["karakter"] = dict(sonuc, sevgi=p["sevgi"], guven=p["guven"], sosyal=p["sosyal"])
