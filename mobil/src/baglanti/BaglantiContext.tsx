@@ -23,6 +23,7 @@ interface BaglantiDeger {
   sohbetYenile: (sinyal: AbortSignal) => Promise<void>;
   sorGonder: (metin: string) => Promise<void>;
   soyleGonder: (metin: string) => Promise<void>;
+  sesiYaz: (ses: ArrayBuffer) => Promise<string>;
   komutGonder: (ad: string, veri?: Record<string, unknown>) => Promise<void>;
   yapilacaklar: YapilacakMadde[];
   yapilacakYenile: () => Promise<void>;
@@ -141,7 +142,13 @@ export function BaglantiSaglayici({ children }: { children: React.ReactNode }) {
     const abone = AppState.addEventListener('change', (yeni) => {
       setUygulamaAktif(yeni === 'active');
     });
-    return () => abone.remove();
+    // Soğuk açılışta ilk çizim 'background' okuyup dinleyici kurulmadan 'active' olmuş olabilir;
+    // eşitlenmezse nabız hiç başlamaz ve ekran "Robot çevrimdışı"da kalır.
+    const esitle = setTimeout(() => setUygulamaAktif(AppState.currentState === 'active'), 0);
+    return () => {
+      abone.remove();
+      clearTimeout(esitle);
+    };
   }, []);
 
   useEffect(() => {
@@ -261,6 +268,11 @@ export function BaglantiSaglayici({ children }: { children: React.ReactNode }) {
     await api.soyle(metin);
   }, [api, ornekMod]);
 
+  const sesiYaz = useCallback(async (ses: ArrayBuffer) => {
+    if (!api) throw new ApiHatasi('baglanti', 'Köprüye ulaşılamadı.');
+    return api.duy(ses);
+  }, [api]);
+
   const komutGonder = useCallback(async (ad: string, veri: Record<string, unknown> = {}) => {
     if (ornekMod) return;
     const sinyal = oturum.current?.signal;
@@ -336,6 +348,7 @@ export function BaglantiSaglayici({ children }: { children: React.ReactNode }) {
     sohbetYenile,
     sorGonder,
     soyleGonder,
+    sesiYaz,
     komutGonder,
     yapilacaklar: ornekMod ? ornekYapilacaklar : yapilacaklar,
     yapilacakYenile,
@@ -344,7 +357,7 @@ export function BaglantiSaglayici({ children }: { children: React.ReactNode }) {
     istatistik: ornekMod ? ORNEK_ISTATISTIK : istatistik,
     istatistikYenile,
     acilisHazir,
-  }), [acilisHazir, api, baglanti, baglantiyiKes, bekleyenAyar, durum, eslestir, hata, istatistik, istatistikYenile, komutGonder, ornekAdim, ornekMod, ornekSohbet, ornekYapilacaklar, sohbet, sohbetYenile, sorGonder, soyleGonder, yapilacakEkle, yapilacakSil, yapilacakYenile, yapilacaklar, yenile, yuz]);
+  }), [acilisHazir, api, baglanti, baglantiyiKes, bekleyenAyar, durum, eslestir, hata, istatistik, istatistikYenile, komutGonder, ornekAdim, ornekMod, ornekSohbet, ornekYapilacaklar, sesiYaz, sohbet, sohbetYenile, sorGonder, soyleGonder, yapilacakEkle, yapilacakSil, yapilacakYenile, yapilacaklar, yenile, yuz]);
 
   return (
     <BaglantiContext.Provider value={deger}>

@@ -31,17 +31,21 @@ export const ORNEK_DURUM: DurumCevabi = {
     heap: 186000,
     uptime_sn: 1400,
     ip: '192.168.137.42',
-    surum: '2.4',
+    surum: '2.5',
   },
   kopru: { surum: '1.0.0', openai: true, gunluk_istek: 7, gunluk_sinir: 300 },
   sohbet_surum: 3,
 };
 
+// Her yüzün kendi sebebi: dizideki sevilme, sallanma ve ilgisizlik o yüzü gerçekten doğuran girdilerdir.
+const ORNEK_GIRDI: Record<RobotDurumu, readonly [s: number, h: number, i: number]> = {
+  IDLE: [3, 0.2, 32], LISTENING: [4, 0.1, 6], THINKING: [4, 0.05, 9], TALKING: [5, 0.1, 12], HAPPY: [8, 0.1, 2],
+  SAD: [0, 0.1, 85], SURPRISED: [2, 0.9, 3], DIZZY: [1, 1.7, 4], SLEEPY: [0, 0, 120],
+};
+
 export function ornekDurum(adim: number): DurumCevabi {
   const durum: RobotDurumu = ROBOT_DURUMLARI[adim % ROBOT_DURUMLARI.length];
-  const s = Math.round(sinirOrnek(4 + Math.sin(adim / 2) * 4, 0, 10));
-  const h = Math.round(sinirOrnek(0.15 + (adim % 5) * 0.35, 0, 2) * 100) / 100;
-  const i = Math.round(sinirOrnek(adim * 11, 0, 120));
+  const [s, h, i] = ORNEK_GIRDI[durum];
   const sonuc = bulanikHesap(s, h, i);
   const robot: Robot = {
     ...ORNEK_DURUM.robot,
@@ -55,10 +59,6 @@ export function ornekDurum(adim: number): DurumCevabi {
     uptime_sn: 1400 + adim * 15,
   };
   return { ...ORNEK_DURUM, robot };
-}
-
-function sinirOrnek(deger: number, alt: number, ust: number): number {
-  return Math.min(ust, Math.max(alt, deger));
 }
 
 export const ORNEK_SOHBET: SohbetCevabi = {

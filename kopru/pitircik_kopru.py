@@ -1372,13 +1372,23 @@ _SAYAC_EKRAN_TAM = re.compile(
     r"|(?:sayac|zamanlayici|geri sayim) tam ekranda kalsin"
 )
 _SAYAC_EKRAN_GIZLE = re.compile(_SAYAC_EKRAN_NESNE + r"(?: ekrandan)? gizle(?:r misin)?")
+# Sayaç kuruluyken "yüzünü görmek istiyorum" da ekranı geri istemektir.
+_YUZ_ISTEGI = re.compile(
+    r"(?:tamam )?(?:simdi |artik )?(?:yuzunu|gozlerini) (?:goster(?:ir misin)?|gormek istiyorum|gorebilir miyim|gorelim)")
 _BIRLER = dict(zip("sifir bir iki uc dort bes alti yedi sekiz dokuz".split(), range(10)))
 _ONLAR = dict(zip("on yirmi otuz kirk elli altmis yetmis seksen doksan".split(), range(10, 100, 10)))
 
 
+# Rakam arasındaki işaret ("1,5", "15:30") ve eksi sayı korunur.
+_KOMUT_NOKTALAMA = re.compile(r"(?<!\d)[.,:]|[.,:](?!\d)|[!?;\"]|(?<=[a-z])-(?=[a-z])")
+
+
 def _komut_metni(soru):
+    """Küçük harfli ASCII komut. Noktalama ve seslenme atılır: aynı cümle "…oynayalım, ben taş" da
+    "…oynayalım. Ben taş." da yazıya dökülebilir; ikisi de hızlı yola girsin."""
     metin = "".join(_TR_HARITA.get(ch, ch) for ch in unicodedata.normalize("NFC", soru)).lower()
-    return re.sub(r"^pitircik,? ", "", " ".join(metin.split())).rstrip(".?! ")
+    metin = " ".join(_KOMUT_NOKTALAMA.sub(" ", metin.replace("â", "a")).split())
+    return re.sub(r"^(?:hey )?pitircik ", "", metin)
 
 
 def _komut_sayisi(sure):
@@ -1480,12 +1490,18 @@ def _sayac_ekran_istegi(soru):
 
 _ZAR_ISTEGI = re.compile(r"(?:(bir|iki|uc|[1-3]) )?zar at(?:ar misin)?")
 _ZAMANLAYICI_ISTEGI = re.compile(
-    r"(\d{1,3}|[a-z]+(?: [a-z]+)?) dakikalik (?:([a-z]+) )?(?:sayac|zamanlayici)(?:i|si)? kur(?:ar misin)?")
+    r"(\d{1,3}|[a-z]+(?: [a-z]+)?) dakikalik (?:bir )?(?:([a-z]+) )?(?:sayac|zamanlayici)(?:i|si)? kur(?:ar misin)?")
 _POMODORO_ISTEGI = re.compile(
     r"(?:(\d{1,3}|[a-z]+(?: [a-z]+)?) dakikalik )?(?:bir )?pomodoro(?:yu)? (?:baslat(?:ir misin)?|kur(?:ar misin)?)")
 _SAAT_ISTEKLERI = frozenset({"saat kac", "saat kac oldu", "su an saat kac", "simdi saat kac", "saat kac acaba"})
 _TKM_ISTEGI = re.compile(
-    r"tas,? kagit,? makas(?: oynayalim| oynar misin| oyna)?,? ben (tas|kagit|makas)(?: seciyorum| sectim| diyorum)?")
+    r"tas kagit makas(?: oynayalim(?: mi)?| oynar misin| oyna)? ben (tas|kagit|makas)(?: diyorum)?"
+    r"|tas kagit makas(?: oynayalim(?: mi)?| oynar misin| oyna)? ben (tas|kagit|kagid|makas)i? (?:seciyorum|sectim)")
+_TKM_OYUN_ADI = re.compile(r"\b(?:tas|kagit|makas)\w*(?: (?:ve|veya|ya da|mi))? (?:tas|kagit|makas)\w*(?: (?:ve|veya|ya da|mi))? (?:tas|kagit|makas)\w*")
+_TKM_SECIM = re.compile(r"\b(?:tas|kagit|kagid|makas)(?:i|im)?\b")
+_TKM_SECIM_YOK = ("Kullanıcı taş, kâğıt ya da makastan birini söylemedi. Onun yerine seçme ve oyunu oynatma; "
+                  "cevabında hangisini seçtiğini sor ve Buton 1'e basılı tutup söylemesini iste. "
+                  "devam_dinle false yap: butonsuz dinleme tek kelimelik cevabı kaçırıyor.")
 _TKM_AD = {"tas": "taş", "kagit": "kâğıt", "makas": "makas"}
 _TKM_SONUC = {
     "kazandin": ("Sen kazandın, tebrikler!", "mutlu", "saskin_zipla"),
@@ -1500,6 +1516,11 @@ _MELODI_ISTEKLERI = {
     "dogum gunu sarkisi cal": "dogum_gunu", "kucuk yildiz cal": "kucuk_yildiz",
     "ninni cal": "ninni", "bir ninni cal": "ninni",
 }
+
+
+def _tkm_secim_var(soru) -> bool:
+    """Oyunun adı dışında taş, kâğıt ya da makas geçiyor mu? "Taş kâğıt makas oynayalım" tek başına seçim değildir."""
+    return bool(_TKM_SECIM.search(_TKM_OYUN_ADI.sub(" ", _komut_metni(soru))))
 
 
 def _tr_kucuk(metin):
@@ -1550,8 +1571,8 @@ def _dogrudan_arac(soru, baglam):
         if eslesme[1] and dakika is None:
             return None
         ad, arg = "pomodoro_baslat", {"calisma_dk": dakika, "mola_dk": None, "tur_sayisi": None}
-    elif eslesme := _TKM_ISTEGI.fullmatch(metin.replace("â", "a")):
-        ad, arg = "tas_kagit_makas", {"oyuncu": eslesme[1]}
+    elif eslesme := _TKM_ISTEGI.fullmatch(metin):
+        ad, arg = "tas_kagit_makas", {"oyuncu": (eslesme[1] or eslesme[2]).replace("kagid", "kagit")}
     else:
         return None
 
@@ -1583,9 +1604,11 @@ def _dogrudan_arac(soru, baglam):
 
 # "Bugün Bartın'da hava nasıl?" -> hava_durumu LLM'den önce çağrılır, model tek turda cevaplar.
 # Şehir yalnız kesme işaretiyle alınır ("Bartın'da"); "Ankarada" gibi belirsiz yazım normal yoldan gider.
+# Varsayılan şehirde kesme işareti aranmaz ("Bartında").
 _HAVA_ON_ISTEGI = re.compile(
-    r"\s*(?:pıtırcık,?\s+)?(?:(?:bugün|yarın|şu an|şimdi)\s+)?"
-    r"(?:([^\W\d_]+)['’](?:da|de|ta|te)\s+)?(?:(?:bugün|yarın|şu an|şimdi)\s+)?"
+    r"\s*(?:(?:hey\s+)?pıtırcık[,!.]?\s+)?(?:(?:bugün|yarın|şu an|şimdi),?\s+)?"
+    r"(?:(?:([^\W\d_]+)['’]|" + ayarlar.VARSAYILAN_SEHIR.replace("I", "ı").replace("İ", "i").lower()
+    + r")(?:da|de|ta|te),?\s+)?(?:(?:bugün|yarın|şu an|şimdi),?\s+)?"
     r"hava(?:\s+durumu)?\s+(?:nasıl(?:\s+olacak|\s+olur)?|ne\s+durumda)\s*[?.!]*\s*")
 
 
@@ -1639,6 +1662,8 @@ def llm_cagri(client, soru: str, m: int, e: int, sicaklik, gecmis=None,
     tavan = max(0, int(ayarlar.ARAC_TUR_MAX))
     if arac_kullan and tavan > 0:
         ekran_istegi = _sayac_ekran_istegi(soru)
+        if ekran_istegi is None and sayaclar and _YUZ_ISTEGI.fullmatch(_komut_metni(soru)):
+            ekran_istegi = {"mod": "gizle"}
         if ekran_istegi is not None:
             sonuc, eylemler = asistan_araclari.arac_calistir("sayac_ekrani", ekran_istegi, {
                 "sayaclar": sayaclar or [], "sayac_ekrani_destekli": sayac_ekrani_destekli,
@@ -1756,6 +1781,9 @@ def llm_cagri(client, soru: str, m: int, e: int, sicaklik, gecmis=None,
                                 arg_alarm["her_gun"] = gunluk
                             sonuc, yeni = asistan_araclari.arac_calistir(ad, arg_alarm, baglam)
                             alarm_isleme_alindi = sonuc.get("tamam") is True
+                    elif ad == "tas_kagit_makas" and not _tkm_secim_var(soru):
+                        sonuc, yeni = {"hata": _TKM_SECIM_YOK}, []
+                        log("  [ARAC] tas_kagit_makas (secim soylenmedi, oynatilmadi)")
                     elif arama_verisi and ad in _YAN_ETKI_KELIME and not _soru_yan_etki(soru, ad):
                         sonuc, yeni = {"hata": _YAN_ETKI_RED}, []
                         log(f"  [ARAC] {ad}(arama sonrasi reddedildi)")
@@ -1889,7 +1917,6 @@ class SesParcalari:
         self.toplam = toplam            # yedek ses kalan cümleleri tek parçada birleştirebilir
         self.bitti = False
         self.eksik = False
-        self.melodi_sn = 0              # son parçadan sonra robotun çalacağı melodi
         self.kosul = threading.Condition()
 
     def ekle(self, pcm: bytes):
@@ -2194,11 +2221,11 @@ def _ses_cevabi(duyulan, cevap, duygu, ekran, stt_s, llm_s, stt_model, llm_model
     govde = {"duyulan": duyulan, "cevap": cevap, "duygu": duygu, "ekran": ekran,
              "jest": jest, "devam_dinle": devam_dinle,
              "eylemler": eylemler, "kutlama": bool(kutlama)}
+    uygulama_api.robot_cevabi(eylemler)
     if parcali:
         # Yalnızca parçalı yol: kısa ilk cümle ("Merhaba!") tek başına kalsın. Eski yol varsayılan 12'yi kullanır.
         cumleler = cumlelere_bol(cevap, ilk_min=ayarlar.ILK_PARCA_MIN_KR) or [cevap]
         kayit = SesParcalari(len(cumleler))
-        kayit.melodi_sn = sum(map(asistan_araclari.melodi_suresi, eylemler))
         kimlik = cache_ekle(kayit)
         threading.Thread(target=_parcali_ses_uret, args=(kayit, cumleler, b), daemon=True).start()
         govde.update({"id": kimlik, "pcm_bytes": -1})
@@ -2543,6 +2570,7 @@ def audio(kimlik):
         return jsonify({"hata": "yok"}), 404
     uygulama_api.robot_goruldu()
     if not isinstance(kayit, SesParcalari):
+        uygulama_api.robot_sesi(True, len(kayit) / (2 * ayarlar.SAMPLE_RATE_ESP))
         return _pcm_cevabi(kayit)
     if p is None:                                   # parçalı kaydın tamamı (hata ayıklama için)
         pcm = kayit.hepsi(2 * ayarlar.PARCA_BEKLEME_SN)
@@ -2579,7 +2607,7 @@ def audio(kimlik):
     if not devam:
         with _audio_lock:
             _cache_cikar_kilitli(kimlik)
-    uygulama_api.robot_ses_caliyor(len(pcm) / (2 * ayarlar.SAMPLE_RATE_ESP) + (0 if devam else kayit.melodi_sn))
+    uygulama_api.robot_sesi(n == 0, len(pcm) / (2 * ayarlar.SAMPLE_RATE_ESP))
     resp = _pcm_cevabi(pcm)
     resp.headers["X-Devam"] = "1" if devam else "0"
     return resp
@@ -2652,6 +2680,20 @@ def baslat():
     log("=" * 60)
 
 
+def kopru_acik_mi(port=None):
+    """Portu dinleyen biri var mı? Windows aynı portu ikinci köprüye de sessizce verir, istekler ise
+    hep ilk açılana gider: yeni pencere "KOPRU HAZIR" yazar ama eski sürüm cevap vermeye devam eder."""
+    try:
+        with socket.create_connection(("127.0.0.1", port or ayarlar.PORT), timeout=1.0):
+            return True
+    except OSError:
+        return False
+
+
 if __name__ == "__main__":
+    if kopru_acik_mi():
+        sys.exit(f"HATA: {ayarlar.PORT} portunda zaten bir kopru acik. Once o pencereyi kapat, sonra yeniden baslat.")
     baslat()
+    if kopru_acik_mi():                 # iki pencere aynı anda açıldıysa hazırlık sürerken öteki portu almış olabilir
+        sys.exit(f"HATA: {ayarlar.PORT} portunu baska bir kopru aldi. Bu pencere kapaniyor.")
     app.run(host=ayarlar.HOST, port=ayarlar.PORT, debug=False, use_reloader=False, threaded=True)

@@ -107,7 +107,7 @@ Bilgiler kartta saklanır (kaynak kodda yok). Wi-Fi bağlanamazsa Pıtırcık ç
 | `/bulanik S H I` | Bulanık mantığı elle dene (örn. `/bulanik 8 0 5`) |
 | `/sicaklik [C\|sensor]` | Yapay zekâya giden sıcaklığı elle ver / sensöre dön. Argümansız: sensörün ham değeri, ofset ve düzeltilmiş değer |
 | `/sicaklik ofset <C>` | Sensör kalibrasyonu (kartta saklanır). Sensör hareket çipinin kendi ısısını ölçtüğü için odadan yüksek okur. Provada telefondaki ya da bir termometredeki oda sıcaklığına bak: **ofset = oda − sensör ham** (örn. oda 22, ham 26,5 → `/sicaklik ofset -4.5`) |
-| `/yuz <ad>` | happy, sad, surprised, dizzy, listening, thinking, sleepy, idle |
+| `/yuz <ad>` | happy, sad, surprised, dizzy, listening, thinking, sleepy, idle. `listening` ve `thinking` yalnız önizlemedir, 3 sn sonra boşa döner |
 | `/uyku <sn>` | Uykuya geçme süresi (demo için `/uyku 20`) |
 | `/mik <8-20>` | Mikrofonun **en yüksek** kazancı (küçük sayı = daha yüksek tavan; varsayılan 14). Kayıt her seferinde otomatik seviyelenir: yüksek ses kırpılmaz, kısık ses en fazla +12 dB yükseltilir |
 | `/mikolc <1-6>` | Mikrofonu N saniye **sessizce** ölçer (tık sesi yok, yüz değişmez, köprüye gitmez). Tepe, kazanç, RMS ve gürültü tabanını yazar. Yalnızca robot boştayken (IDLE/HAPPY/SLEEPY) |
@@ -132,8 +132,8 @@ Bilgiler kartta saklanır (kaynak kodda yok). Wi-Fi bağlanamazsa Pıtırcık ç
 - **Buton 2 çift tık:** 3 nefeslik egzersiz (4 sn al, 4 sn ver). Buton 1 ya da dokunma iptal eder.
 - **Art arda hızlı 3 dokunuş:** kıkırdar. **1 dakikada 3+ dokunuş:** kalp gözler.
 - **Eğ:** gözler o yöne bakar. **Yan yatır:** uyur; **dikleştir:** uyanır. **Ters çevir:** şaşırır + "hop". Konuşurken yan yatırılır ya da ters çevrilirse robot işi bitince (3 sn kimse dokunmazsa) tepkisini yine verir.
-- **Sohbet modu:** robot soru sorunca iki kısa nota duyarsın: butona basmadan cevap ver. Konuşmak istemiyorsan bir şey yapma (4,5 sn sonra kendisi bırakır) ya da dokun.
-- **Alkışla çağırma ve irkilme:** boşta, mutlu ya da uykudayken art arda **iki kez alkışlayınca** uyanır, merak ("?") yüzü gösterip iki nota çalar; konuşmak için yine Buton 1'e basılır (`/alkis kapa` ile kapanır). Boştayken çok ani yüksek seste (kapı çarpması) 1,5 sn irkilir (dakikada en fazla bir).
+- **Sohbet modu:** robot soru sorunca iki kısa nota duyarsın: butona basmadan cevap ver. Tek kelime ("Evet", "Taş") çoğu zaman kaçar, kısa bir cümle söyle ya da Buton 1'e bas. Konuşmak istemiyorsan bir şey yapma (4,5 sn sonra kendisi bırakır) ya da dokun.
+- **Alkışla çağırma ve irkilme:** boşta, mutlu ya da uykudayken art arda **iki kez alkışlayınca** uyanır, bir nota çalar ve ekranda `Konusmak icin BUTON 1` yazar; konuşmak için yine Buton 1'e basılır (`/alkis kapa` ile kapanır). Boştayken çok ani yüksek seste (kapı çarpması) 1,5 sn irkilir (dakikada en fazla bir).
 - **Şarkı ve dans:** "Şarkı söyle", "Doğum günü şarkısı çal", "Bir ninni çalar mısın?" → kısa bir giriş cümlesinden sonra robot melodiyi çalar, gözleri dans eder (neşeli ezgi ~6 sn, doğum günü ~10 sn, küçük yıldız ~13 sn, ninni ~13,5 sn). Melodiler robotta üretilir (eski, telifsiz parçalar + özgün ezgi); Buton 1 keser.
 - **Saatli alarm:** "Yarın sabah 8'de beni uyandır", "Saat 15:30'da ilacımı hatırlat", "Her sabah 7'de uyandır" (ya da telefonda Asistan → Alarm). Alarmlar laptopta saklanır (`kayitlar\alarmlar.sqlite3`), robot kapansa da silinmez.
   - Zamanı gelince robot zili 1,5 sn'de bir tekrarlar, ekranda "ALARM 08:00" yazar (gece modunda da tam ses, ekran parlak). **Buton 1, MOD ya da dokunuş susturur**; susturulmazsa 40 sn sonra durur. Ardından mesajı söyler: "Saat 08:00. Günaydın, kalkma vakti!" ya da kullanıcının mesajı ("İlacını iç").
@@ -142,6 +142,14 @@ Bilgiler kartta saklanır (kaynak kodda yok). Wi-Fi bağlanamazsa Pıtırcık ç
 - **Gece modu:** 23:00–07:00 arası ekran kısılır ve ses yarıya iner (oda arkadaşını uyandırmasın); alarmlar ve sayaç anonsları tam seste kalır. `/gece kapa` ile kapanır.
 - **Yüz geçişleri ve sıcaklık tepkisi:** uykuya dalarken gözler ~1 sn'de yavaşça kapanır; uyanınca kırpar; boşta ara sıra çift kırpar. Sıcaklık 18 °C altındaysa titrer, 32 °C üstündeyse eriyen göz animasyonu gösterir (`/canli kapa` ile kapanır; `/sicaklik 15` ve `/sicaklik 33` ile denenebilir). Sensör odadan yüksek okur; provada bir kez `/sicaklik ofset` ile kalibre et.
 - Eğme yönü ters çıkarsa: `firmware\pitircik_ana\hareket.h` başındaki `HAREKET_X_ISARET` / `HAREKET_Y_ISARET` / `HAREKET_EKSEN_TAKAS` sabitleri. Robot açılırken dik durmalı (yukarı yönünü öğrenir).
+
+### Telefondan konuşarak sorma (uygulama 1.5.0)
+
+Sohbet ekranında yazı kutusu boşken sağdaki düğme mikrofondur: **basılı tut, konuş, bırak.** Söylediğin soru balonu olarak
+çıkar ve kendiliğinden gider, cevabı robot söyler. En fazla 6 sn, en az 0,5 sn. İlk basışta Android mikrofon izni sorar,
+kayıt bir sonraki basışta başlar. Robot meşgul, çevrimdışı ya da günlük sınır doluysa düğme kapalıdır. Telefondan sesli
+soru günlük sınırdan **iki** düşer (biri yazıya çevirme, biri cevap). Köprü de bu sürümden olmalı; eski köprüde uygulama
+"Köprüyü güncelle" der. Yedek yol: Android klavyesinin kendi mikrofonuyla kutuya yazdırıp gönder.
 
 ### Telefonu her yerden bağlama (Tailscale)
 
@@ -158,7 +166,7 @@ Bir kez yapılacaklar:
    **Her yerden** QR'ını okut. Bu adres hem evde hem dışarıda çalışır; telefonda Tailscale açık kalsın.
 
 Güvenlik: Tailscale üzerinden yalnız telefon uygulamasının anahtarlı uçları (`/uygulama/...`) ve `/ping` açıktır.
-Soru, ses ve robot uçları (OpenAI kredisi harcayanlar) yalnız etkin nokta ağından çalışır. Tailscale erişimini
+Robotun soru ve ses uçları yalnız etkin nokta ağından çalışır. Telefonun mikrofonu da anahtarlı `/uygulama/duy` ucundan geçer. Tailscale erişimini
 kapatmak için köprüyü `PITIRCIK_UZAK_AGLAR=yok` ortam değişkeniyle başlat.
 
 Bağlanmıyorsa:
@@ -201,6 +209,7 @@ Cümle sırası `cumleler.txt`'te: 0–6 çevrimdışı (ekran metniyle aynı s�
 | Ekran bozuk | `Wire.setClock(400000)` satırını `200000` yap |
 | Robot ortam sesinde kendi kendine dinliyor | Sohbet modu yalnız robot bir soru sorunca açılır. Gürültülü salonda istemezsen `/sohbet kapa` |
 | Köprü robota `403` veriyor | Köprü yalnız izinli ağlardan istek kabul eder (`kopru\ayarlar.py` → `IZINLI_AGLAR`: laptopun etkin noktası 192.168.137.x, iPhone 172.20.10.x, Android 192.168.43.x). Başka bir ağ kullanıyorsan oraya ekle ya da `PITIRCIK_IZINLI_AGLAR` ortam değişkenine yaz |
+| Köprü `zaten bir kopru acik` deyip kapanıyor | Başka bir köprü penceresi açık kalmış. Güncellemeden sonra o pencere eski kodla çalışmaya devam eder: önce onu kapat, sonra `kopru_baslat.bat` dosyasını yeniden aç |
 | Köprü `OpenAI istemcisi baslatilamadi: ModuleNotFoundError` diyor | Köprü sistem Python'uyla açılmış. Her zaman `kopru_baslat.bat` ile aç (`.venv` Python'unu kullanır) |
 
 ## 9. Demo günü kontrol listesi
