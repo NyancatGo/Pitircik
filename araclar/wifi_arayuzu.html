@@ -489,7 +489,7 @@ function isiCiz(is) {
         el("i", {}, i < no ? "✓" : ""), i === 0 && is.adim === "acilis" ? "Robot açılıyor, 15 saniye kadar sürer" : yazi))),
       el("p", {}));
     }
-    yaz(kutu.lastChild, is.adim === "wifi" && is.sn > 14 ? "Uzun sürdü. Şifre yanlışsa ya da ağ 5 GHz ise giremez, birazdan belli olur." : "USB kablosunu çıkarma.");
+    yaz(kutu.lastChild, is.adim === "wifi" && is.sn > 9 ? "Uzun sürdü. Şifre yanlışsa ya da ağ 5 GHz ise giremez, birazdan belli olur." : "USB kablosunu çıkarma.");
     return { yuz: "dusun", baslik: "Bağlanıyor…", alt: `“${is.ad}”, ${is.sn} saniye` };
   }
   // Köprü sonradan açıldıysa robot kendisi bağlanır: eski uyarı ekranda kalmasın.
@@ -565,7 +565,7 @@ async function yokla() {
   clearTimeout(zaman);
   await iste("/durum");
   clearTimeout(zaman);
-  zaman = setTimeout(yokla, !d || !d.hazir ? 250 : d.is && !d.is.sonuc ? 500 : 1000);
+  zaman = setTimeout(yokla, !d || !d.hazir ? 100 : d.is && !d.is.sonuc ? 250 : 1000);
 }
 $("tara").addEventListener("click", tara);
 $("ayrinti").addEventListener("toggle", ciz);

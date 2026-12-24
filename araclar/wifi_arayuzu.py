@@ -6,6 +6,7 @@ wifi_arayuzu.bat ile açılır. Sayfa yalnız bu bilgisayara açıktır (127.0.0
 Ek paket istemez. Pencere açılmazsa aynı işi wifi_ayarla.bat yazıyla yapar."""
 import codecs
 import hmac
+import http.client
 import ipaddress
 import json
 import os
@@ -16,19 +17,19 @@ import socketserver
 import sys
 import threading
 import time
-import urllib.error
-import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 KOK = Path(__file__).resolve().parents[1]
 SAYFA = Path(__file__).with_name("wifi_arayuzu.html")
 PORT = 5051
-KOPRU = "http://127.0.0.1:5000"
+KOPRU_PORT = 5000
 ETKIN_IP = "192.168.137.1"          # Windows Mobil Etkin Nokta açıkken laptop hep bu adrestedir
 TARAMA_SN = 5.0                     # Windows bir taramayı en geç 4 saniyede bitirir
 AG_UNUT_SN = 25.0                   # tarama sırasında liste boşalabilir; ağ hemen kaybolmasın
 SESSIZ_SN = 1800                    # sayfa kapandığını bildiremediyse program en geç bu kadar sonra kapanır
+GIRIS_SN = 20                       # robot bir ağa 2-5 sn'de girer; geç girerse sayfa bunu köprüden yine görür
+KOPRU_SN = 10                       # robotun ilk denemesi 4 sn sürebilir, sonra 1,5 sn'de bir dener
 
 
 # --------------------------------------------------------------------------
@@ -40,6 +41,7 @@ class RobotSustu(Exception):
 
 DURUM = re.compile(r"surum=(\S+) WiFi=(OK|YOK) IP=(\S+) RSSI=(-?\d+) \| Kopru=(OK|YOK) openai=(var|yok)")
 ACILIS = re.compile(r"ESP-ROM|Pitircik aciliyor")
+HABER = re.compile(r"Wi-Fi baglandi|/ping -> HTTP -?\d+.*\n")        # beklenen an geldi: durumu hemen sor
 
 
 class Konusma:
@@ -129,13 +131,14 @@ def robotu_bagla(hat, hedef, sifre, adim, gunluk, kopru_acik):
     adim("wifi")
 
     ag = ipaddress.ip_network(f"{hedef['ip']}/{hedef['onek']}", strict=False)
-    basla, uygulandi, girdi, iyi = time.monotonic(), None, None, 0
+    basla, uygulandi, girdi, iyi, gorulen = time.monotonic(), None, None, 0, bas
 
     def bitti(kod):
         return {"kod": kod, "ip": d["ip"], "rssi": d["rssi"], "surum": d["surum"]}
 
     while True:
-        r.dinle(0.7)
+        r.dinle(0.6, HABER, gorulen)
+        gorulen = len(r.yazi)
         d = r.durum() or d
         simdi = time.monotonic()
         if uygulandi is None and uygulama.search(r.yazi, bas):
@@ -147,7 +150,7 @@ def robotu_bagla(hat, hedef, sifre, adim, gunluk, kopru_acik):
         if not d["wifi"]:
             girdi, iyi = None, 0
             adim("wifi")
-            if simdi - (uygulandi or basla) > 30:
+            if simdi - (uygulandi or basla) > GIRIS_SN:
                 return bitti("girilemedi")
             continue
         girdi = girdi or simdi
@@ -161,16 +164,16 @@ def robotu_bagla(hat, hedef, sifre, adim, gunluk, kopru_acik):
             continue
         iyi, sn = 0, simdi - girdi
         if not hedef["ayni"]:
-            if sn > 3:
+            if sn > 2:
                 return bitti("laptop_uzak")
         elif not burada:
-            if sn > 8:
+            if sn > 4:
                 return bitti("baska_ag" if hedef["yeni"] else "eski_ag")
         else:
             adim("kopru")
-            if sn > 2 and not kopru_acik():
+            if sn > 1 and not kopru_acik():
                 return bitti("kopru_kapali")
-            if sn > 15:                                 # 403: ağ tanınmıyor. Köprü cevap verdiği hâlde "yok" ise imza tutmuyor
+            if sn > KOPRU_SN:                           # 403: ağ tanınmıyor. Köprü cevap verdiği hâlde "yok" ise imza tutmuyor
                 yazilan = r.yazi[bas:]
                 return bitti("kopru_red" if "HTTP 403" in yazilan else
                              "kopru_kimlik" if "HTTP 401" in yazilan or "/ping -> HTTP 200" in yazilan else "kopru_ulasilmadi")
@@ -179,7 +182,22 @@ def robotu_bagla(hat, hedef, sifre, adim, gunluk, kopru_acik):
 # --------------------------------------------------------------------------
 # Durum ve iş
 # --------------------------------------------------------------------------
-_acici = urllib.request.build_opener(urllib.request.ProxyHandler({}))       # köprü bu bilgisayarda: vekil sunucuya sorma
+def yerelden(port, yol, baslik=None, sn=1.5):
+    """Bu bilgisayardaki sunucudan JSON; reddederse (401, 403) boş sözlük. Kapalıysa OSError.
+
+    Açık port bağlantıyı hemen kabul eder. Windows kapalı portu 2 saniye dener, o yüzden bağlanmaya 0,3 sn verilir."""
+    c = http.client.HTTPConnection("127.0.0.1", port, timeout=0.3)
+    try:
+        c.connect()
+        c.sock.settimeout(sn)
+        c.request("GET", yol, headers=baslik or {})
+        y = c.getresponse()
+        ham = y.read(65536)
+        return json.loads(ham) if y.status == 200 else {}
+    except http.client.HTTPException as e:
+        raise OSError(str(e)) from None
+    finally:
+        c.close()
 
 
 def kopru_kabul_eder(ip, onek):
@@ -201,7 +219,7 @@ def metin_hatasi(metin, en_az, en_cok):
 class Merkez:
     """Laptopun, robotun ve köprünün durumunu toplar; robotu bağlama işini yürütür."""
 
-    def __init__(self, laptop, kopru=KOPRU, kayit=KOK / "kayitlar"):
+    def __init__(self, laptop, kopru=KOPRU_PORT, kayit=KOK / "kayitlar"):
         self.laptop, self.kopru, self.kayit = laptop, kopru, Path(kayit)
         self.anahtar = secrets.token_urlsafe(24)
         self.kilit = threading.RLock()
@@ -260,17 +278,9 @@ class Merkez:
             self.portlar, self.yer = portlar, yer
             self.gorulen = {ad: g for ad, g in self.gorulen.items() if simdi - g[0] < AG_UNUT_SN}
 
-    def _kopruden(self, yol, baslik=None, sn=1.5):
-        """Köprünün JSON cevabı. Köprü reddederse (403, 401) boş sözlük: açık ama sormamıza izin vermiyor."""
-        try:
-            with _acici.open(urllib.request.Request(self.kopru + yol, headers=baslik or {}), timeout=sn) as y:
-                return json.loads(y.read(65536))
-        except urllib.error.HTTPError:
-            return {}
-
     def kopru_acik_mi(self):
         try:
-            return isinstance(self._kopruden("/ping", sn=1.0), dict)
+            return isinstance(yerelden(self.kopru, "/ping", sn=1.0), dict)
         except (OSError, ValueError):
             return False
 
@@ -278,10 +288,10 @@ class Merkez:
         """Köprü açık mı, robot şu an ona bağlı mı? Robotun durumunu telefon uygulamasının yolundan okur."""
         acik, openai, canli, gorur = False, False, None, False
         try:
-            openai = self._kopruden("/ping").get("openai") is True
+            openai = yerelden(self.kopru, "/ping").get("openai") is True
             acik = True
             anahtar = (self.kayit / "uygulama_anahtari.txt").read_text(encoding="ascii").strip()
-            durum = self._kopruden("/uygulama/durum", {"X-Uygulama-Anahtari": anahtar})
+            durum = yerelden(self.kopru, "/uygulama/durum", {"X-Uygulama-Anahtari": anahtar})
             robot, gorur = durum.get("robot") or {}, "robot" in durum
             # Köprü son nabızdan sonra 12 sn daha "çevrimiçi" der: robotun ağı değiştiyse eski nabız sayılmaz.
             if robot.get("cevrimici") and time.monotonic() - float(robot.get("son_gorulme_sn") or 0) > self.degisti:
@@ -448,7 +458,7 @@ class Merkez:
         """Sayfadaki düğmelerin açtığı yerler. Liste sabittir, sayfadan yol ya da adres alınmaz."""
         yerler = {"wifi": ("ms-availablenetworks:", "ms-settings:network-wifi"), "wifi_ayari": ("ms-settings:network-wifi",),
                   "konum": ("ms-settings:privacy-location",), "etkin": ("ms-settings:network-mobilehotspot",),
-                  "qr": (f"{self.kopru}/uygulama/eslestir",), "kopru": (str(KOK / "kopru" / "kopru_baslat.bat"),)}
+                  "qr": (f"http://127.0.0.1:{self.kopru}/uygulama/eslestir",), "kopru": (str(KOK / "kopru" / "kopru_baslat.bat"),)}
         for yer in yerler.get(ne, ()):                  # ilki açılmazsa sıradaki
             try:
                 self.laptop.ac(yer)
@@ -563,8 +573,7 @@ class Sunucu(ThreadingHTTPServer):
 
 def _zaten_acik():
     try:
-        with _acici.open(f"http://127.0.0.1:{PORT}/kimlik", timeout=1.5) as y:
-            return json.loads(y.read(200)).get("program") == "pitircik-wifi"
+        return yerelden(PORT, "/kimlik").get("program") == "pitircik-wifi"
     except (OSError, ValueError, AttributeError):
         return False
 

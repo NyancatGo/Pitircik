@@ -9,6 +9,7 @@ import ctypes
 import json
 import os
 import re
+import socket
 import struct
 import sys
 import tempfile
@@ -17,6 +18,7 @@ import time
 import unittest
 import urllib.error
 import urllib.request
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from unittest.mock import patch
 
@@ -47,6 +49,7 @@ class SahteRobot:
         self.saat, self.aglar, self.ssid, self.sifre, self.mesgul = saat, aglar, ssid, sifre, mesgul
         self.sagir, self.acik, self.gelenler, self.cikti = sagir, saat.t + acilis, [], []
         self.kopru, self.openai, self.bagli_an, self.yeniden_basla = False, True, saat.t, None
+        self.ping_an = 0.0
         if acilis:
             self._soyle("ESP-ROM:esp32s3-20210327", "Pitircik aciliyor (2.5.1)...")
             self.cikti.append((self.acik, "Pitircik hazir"))
@@ -68,7 +71,7 @@ class SahteRobot:
         if not ag or ag[0] != self.sifre:
             return
         self._soyle(f"[Kopru] /ping -> HTTP {ag[2]} (9 ms) | kopru={'ok' if ag[2] == 200 else 'yok'} | openai=var", an=an)
-        self.kopru = ag[2] == 200
+        self.kopru, self.ping_an = ag[2] == 200, an
 
     def yaz(self, veri):
         for satir in veri.decode().split("\n")[:-1]:
@@ -83,7 +86,7 @@ class SahteRobot:
             ag = self._ag()
             if komut == "/durum":
                 self._soyle("[Durum] IDLE | M=50.00", f"[Durum] surum=2.5.1 WiFi={'OK' if ag else 'YOK'} IP={ag[1] if ag else '-'} "
-                            f"RSSI={-52 if ag else 0} | Kopru={'OK' if ag and self.kopru else 'YOK'} "
+                            f"RSSI={-52 if ag else 0} | Kopru={'OK' if ag and self.kopru and self.saat.t >= self.ping_an else 'YOK'} "
                             f"openai={'var' if self.openai else 'yok'} | ses=85")
             elif komut == "/kopru":
                 self.kopru = False
@@ -97,6 +100,9 @@ class SahteRobot:
                 self.sifre, self.bagli_an = arg, self.saat.t + self.mesgul + 3
                 self._soyle("Sifre kaydedildi.")
                 self._soyle("[Ag] Wi-Fi yeniden kuruluyor...", an=self.saat.t + self.mesgul + 0.2)
+                ag = self.aglar.get(self.ssid)
+                if ag and ag[0] == arg:
+                    self._soyle(f"[Ag] Wi-Fi baglandi (IP {ag[1]}, RSSI -52 dBm)", an=self.bagli_an)
                 self._ping(self.bagli_an + 0.5)
             elif komut == "/baglan":
                 self._soyle("Baglaniliyor (Wi-Fi + /ping)...")
@@ -119,14 +125,18 @@ class RobotuBaglama(unittest.TestCase):
         self.assertEqual(self.bagla(), "tamam")
         komutlar = [k for k in self.robot.gelenler if k and k != "/durum"]
         self.assertEqual(komutlar, ["/kopru 10.203.174.228", "/cevrimici", f"/ssid {TELEFON}", f"/sifre {SIFRE}"])
-        self.assertLess(self.saat.t - 100, 8)
         self.assertNotIn(SIFRE, "".join(self.gunluk))                   # şifre ayrıntılarda da görünmez
         self.assertIn("/sifre ••••••", "".join(self.gunluk))
         self.assertLess("".join(self.gunluk).count("[Durum]"), 5)       # aynı durum tekrar tekrar yazılmaz
 
+    def test_robot_ulasir_ulasmaz_soylenir(self):
+        for i in range(8):                                              # yoklamanın neresine denk gelirse gelsin
+            self.assertEqual(self.bagla(mesgul=i / 10), "tamam")
+            self.assertLess(self.saat.t - self.robot.ping_an, 0.2)
+
     def test_yanlis_sifre(self):
         self.assertEqual(self.bagla("yanlis şifre"), "girilemedi")
-        self.assertLess(self.saat.t - 100, 40)
+        self.assertLess(self.saat.t - 100, 25)
 
     def test_bilinen_ag_yalniz_adres_yenilenir(self):
         self.assertEqual(self.bagla("", yeni=False, ssid=TELEFON, sifre=SIFRE), "tamam")
@@ -142,10 +152,11 @@ class RobotuBaglama(unittest.TestCase):
         self.assertEqual(self.bagla(ip="10.9.9.9", ping=-1), "baska_ag")
 
     def test_kopru_sorunlari_ayrilir(self):
-        for beklenen, secenek in {"kopru_kapali": {"ping": -1, "kopru_acik": False}, "kopru_ulasilmadi": {"ping": -1},
-                                  "kopru_red": {"ping": 403}, "openai_yok": {"kopru_acik": "anahtarsiz"}}.items():
+        for beklenen, sn, secenek in (("kopru_kapali", 6, {"ping": -1, "kopru_acik": False}), ("kopru_ulasilmadi", 15, {"ping": -1}),
+                                      ("kopru_red", 15, {"ping": 403}), ("openai_yok", 8, {"kopru_acik": "anahtarsiz"})):
             with self.subTest(beklenen):
                 self.assertEqual(self.bagla(**secenek), beklenen)
+                self.assertLess(self.saat.t - 100, sn)
 
     def test_imza_tutmuyorsa_guvenlik_duvari_suclanmaz(self):
         eski = SahteRobot._ping
@@ -233,7 +244,7 @@ class Durum(unittest.TestCase):
         self.klasor = Path(self.enterContext(tempfile.TemporaryDirectory()))
 
     def merkez(self, laptop):
-        m = A.Merkez(laptop, "http://127.0.0.1:9", self.klasor)
+        m = A.Merkez(laptop, 9, self.klasor)
         m.laptopa_bak()
         return m
 
@@ -262,6 +273,40 @@ class Durum(unittest.TestCase):
     def test_kopru_kabul_olcusu_kopruyle_ayni(self):
         for ip, onek, kabul in (("10.203.174.228", 24, True), ("172.20.10.3", 28, True), ("10.20.33.44", 16, False), ("8.8.8.8", 24, False)):
             self.assertEqual(A.kopru_kabul_eder(ip, onek), kabul, ip)
+
+    def test_kapali_kopru_pencereyi_bekletmez(self):
+        """Windows kapalı kapıyı 2 saniye çalar. Burada cevap vermeyen dolu bir kapı onun yerine geçiyor."""
+        with socket.create_server(("127.0.0.1", 0), backlog=0) as dolu:
+            for _ in range(3):
+                s = socket.socket()
+                self.addCleanup(s.close)
+                s.setblocking(False)
+                s.connect_ex(dolu.getsockname())
+            m = A.Merkez(SahteLaptop(), dolu.getsockname()[1], self.klasor)
+            t = time.monotonic()
+            self.assertFalse(m.kopru_acik_mi())
+            self.assertLess(time.monotonic() - t, 0.8)
+
+    def test_reddeden_kopru_acik_sayilir(self):
+        """Ağı tanımayan köprü 403 der. O zaman "köprü kapalı, başlat" demek yanlış olur."""
+        cevap = [200, b'{"ok": true}']
+
+        class Kopru(BaseHTTPRequestHandler):
+            def do_GET(self):
+                self.send_response(cevap[0])
+                self.end_headers()
+                self.wfile.write(cevap[1])
+
+            def log_message(self, *_):
+                pass
+        s = ThreadingHTTPServer(("127.0.0.1", 0), Kopru)
+        self.addCleanup(s.server_close)
+        self.addCleanup(s.shutdown)
+        threading.Thread(target=s.serve_forever, kwargs={"poll_interval": 0.02}, daemon=True).start()
+        m = A.Merkez(SahteLaptop(), s.server_port, self.klasor)
+        for kod, govde, acik in ((200, b'{"ok": true}', True), (403, b"yasak", True), (200, b"<html>baska program", False)):
+            cevap[:] = kod, govde
+            self.assertEqual(m.kopru_acik_mi(), acik, kod)
 
     def test_ag_degismedikce_windowsa_az_sorulur(self):
         """Windows 11 her Wi-Fi sorgusunda konum simgesini yakar."""
@@ -379,7 +424,7 @@ class Sunucu(unittest.TestCase):
 
     def setUp(self):
         klasor = self.enterContext(tempfile.TemporaryDirectory())
-        self.m = A.Merkez(SahteLaptop(SahteLaptop.WIFI, aglar=[_ag(TELEFON)]), "http://127.0.0.1:9", klasor)
+        self.m = A.Merkez(SahteLaptop(SahteLaptop.WIFI, aglar=[_ag(TELEFON)]), 9, klasor)
         self.m.laptopa_bak()
         self.s = A.Sunucu(0, self.m)
         threading.Thread(target=self.s.serve_forever, kwargs={"poll_interval": 0.02}, daemon=True).start()
@@ -537,7 +582,7 @@ class GercekYazilim(unittest.TestCase):
         self.addCleanup(lambda: self.kart.kapat())
         self.laptop = SahteLaptop(dict(SahteLaptop.WIFI, ip="127.0.0.1"), aglar=[_ag(TELEFON)])
         self.laptop.SeriPort = lambda _port: _KartHatti(self)
-        self.m = A.Merkez(self.laptop, f"http://127.0.0.1:{self.k.port}", self.k.klasor)
+        self.m = A.Merkez(self.laptop, self.k.port, self.k.klasor)
         self.m.laptopa_bak()
         self.acinca_baslar = False
 
