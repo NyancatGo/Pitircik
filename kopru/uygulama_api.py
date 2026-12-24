@@ -87,6 +87,8 @@ _dusunme_bitis = _konusma_bitis = 0.0
 _melodi_sn = _oyun_sn = 0.0
 _calma_bitis = 0.0
 
+robot_uyandi = threading.Event()  # robot bağlandı ya da uykudan uyandı: köprü OpenAI bağlantılarını şimdiden hazırlar
+
 _kopru = None                   # pitircik_kopru modülü (dairesel import olmasın diye kayıt sırasında verilir)
 
 
@@ -426,6 +428,12 @@ def _cevrimici_mi():
                                            or bool(_aktif_robot_istekleri_kilitli(simdi)))
 
 
+def robot_uyanik_mi():
+    """Robot bağlı ve uyumuyor: birazdan soru gelebilir."""
+    with _kilit:
+        return _cevrimici_mi() and (_son_durum or {}).get("durum") != "SLEEPY"
+
+
 def _mesgul_kontrol():
     """Soru/söyletme öncesi ortak kontrol. Sorun yoksa None."""
     if not _cevrimici_mi():
@@ -458,6 +466,8 @@ def robot_nabiz():
     onay = _teslim_kimligi(ham.get("teslim_onay"))
     uygulandi = ham.get("teslim_uygulandi")
     with _kilit:
+        if d["durum"] != "SLEEPY" and not robot_uyanik_mi():
+            robot_uyandi.set()
         if _robot_adres != request.remote_addr or _robot_baslangic != baslangic:
             _robot_istekleri.clear()
         _robot_adres = request.remote_addr

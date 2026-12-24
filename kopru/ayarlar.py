@@ -103,6 +103,15 @@ AKIS_ERKEN_CUMLE_MAX = 4
 ISINMA_ACIK = os.getenv("PITIRCIK_ISINMA", "1").strip() != "0"
 ISINMA_ARALIK_SN = 270
 ISINMA_SURE_SN = 7200
+# Açık tutulan OpenAI bağlantısı sayısı. İstemci 5 sn boş kalan bağlantıyı kapatıyordu: her soruda yazıya çevirme ve ilk
+# cümlenin sesi yeni bağlantının el sıkışmasını beklerdi (telefon internetinde soru başına ~0,3 sn). Robot uyanıkken
+# boştaki bağlantılar 15 sn'de bir ücretsiz bir istekle (model bilgisi) açık tutulur. PITIRCIK_SICAK_BAGLANTI=0 kapatır.
+SICAK_BAGLANTI = 0 if os.getenv("PITIRCIK_SICAK_BAGLANTI", "1").strip() == "0" else 3
+SICAK_BAGLANTI_OMUR_SN = 45     # tazeleme aralığından uzun, operatörün boş bağlantıyı düşürme süresinden kısa
+SICAK_BAGLANTI_SORU_SN = 300    # robot uyusa da son sorudan sonra bu kadar açık kalır
+# Sabit talimatın sonuna önbellek işareti: GPT-5.6 ve sonrası onu her soruda baştan işlemesin. İşareti tanımayan sunucuda
+# köprü kendiliğinden işaretsiz sorar. Gerçek OpenAI ile henüz denenmediği için kapalı; PITIRCIK_ONBELLEK_ISARETI=1 açar.
+ONBELLEK_ISARETI = os.getenv("PITIRCIK_ONBELLEK_ISARETI", "0").strip() == "1"
 
 # STT ön işlemesi: fısıltı, uçtaki tık/sessizlik, yüksek tepe
 STT_ON_ISLEME = True
