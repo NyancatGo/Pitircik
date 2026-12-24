@@ -245,7 +245,7 @@ Bilgisayar testleri bitince firmware ve Android adayını `ciktilar\aday` altın
 4. Sahte köprüyü kapatıp gerçek köprüyü aç. T8 öncesi `/sohbet kapa` uygula. Kullanıcının sesiyle 10 soru ve en az 8 doğru metin hedefle. “Merhaba Pıtırcık” için buton bırakmadan ilk yanıt sesine kadar en fazla 4 saniye hedefle. `[Olcum]` satırı ilk PCM yazımına kadardır. Hoparlörün gerçek süresini ayrıca ölç.
 5. `/tanit` ile yerel BTS421 kartlarını başlat. Buton 1 ile iptali, MOD ekranını ve çevrimdışı cevabı dene. Dört dakika önceki alarm yeniden bağlanınca bir kez çalmalı. Alarm çalarken Buton 1 zili susturmalı (kayıt başlamamalı), ardından mesaj söylenmeli. Beş dakikayı geçen ve robota hiç teslim edilmemiş alarm “Kaçırıldı” görünmeli.
 
-Hızlı komut yolunu kapatmak için köprüyü `PITIRCIK_HIZLI_YOL=0` ile başlat. Cevabı akıtmayı (ilk cümlenin sesi JSON bitmeden başlar) kapatmak için `PITIRCIK_LLM_AKIS=0`, açılış ve boşta LLM ısınmasını kapatmak için `PITIRCIK_ISINMA=0` kullan. İmzalı moddan eski firmware’e dönerken yalnız Windows’taki `PITIRCIK_ROBOT_ANAHTARI` kullanıcı değişkenini kaldır ve köprüyü yeniden aç.
+Hızlı komut yolunu kapatmak için köprüyü `PITIRCIK_HIZLI_YOL=0` ile başlat. Cevabı akıtmayı (ilk cümlenin sesi JSON bitmeden başlar) kapatmak için `PITIRCIK_LLM_AKIS=0`, açılış ve boşta LLM ısınmasını kapatmak için `PITIRCIK_ISINMA=0`, açık tutulan OpenAI bağlantılarını kapatmak için `PITIRCIK_SICAK_BAGLANTI=0` kullan. İmzalı moddan eski firmware’e dönerken yalnız Windows’taki `PITIRCIK_ROBOT_ANAHTARI` kullanıcı değişkenini kaldır ve köprüyü yeniden aç.
 
 ## 10. Güvenlik notları
 

@@ -371,18 +371,18 @@ Fazlası [takım kılavuzunun 8. bölümünde](belgeler/README_TAKIM.md#8-sık-s
 
 ## Testler ve güncel durum
 
-Güncel sürümler robot **2.5.1** ve uygulama **1.5.0**. 24 Aralık 2026'da 954 kontrolün hepsi geçti:
+Güncel sürümler robot **2.5.1** ve uygulama **1.5.0**. 24 Aralık 2026'da 968 kontrolün hepsi geçti:
 
 | Ne denendi? | Sonuç |
 |:---|:---|
-| Köprü | 561 kontrol, 37 protokol, alarm ve hata testi, 18 karakter testi |
+| Köprü | 561 kontrol, 48 protokol, alarm, hız ve hata testi, 18 karakter testi |
 | Asistan araçları | 57 kontrol |
 | Telefon uygulaması | 116 test, TypeScript ve ESLint temiz |
 | Robot yazılımı, bilgisayardaki sanal kartta | 57 kontrol |
 | Köprü protokolü, sanal robotla | 13 test |
 | Dayanıklılık aracı, sahte sunucuyla | 28 kontrol |
 | Alkış, butonsuz dinleme ve duruş algılama | 30 kontrol |
-| Wi-Fi penceresi, robotun gerçek yazılımı ve gerçek köprü koduyla | 37 test |
+| Wi-Fi penceresi, robotun gerçek yazılımı ve gerçek köprü koduyla | 40 test |
 
 Kart yazılımı ayrıca bilgisayarda bir ESP32-S3 taklitçisinde açılıp gerçek köprüye bağlandı. [Demo senaryosunun](belgeler/DEMO_SENARYOSU.md) 12 adımı, köprünün ve ağın kopması, elektriğin kesilmesi, telefon mikrofonu ve art arda 41 soru denendi. Çökme ve bellek sızıntısı görülmedi. OpenAI, ses ve mikrofon bu denemede yapaydı.
 

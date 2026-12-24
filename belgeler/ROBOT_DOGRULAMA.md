@@ -53,17 +53,33 @@ Bakılmadı: Buton 2'nin tek ve çift basışı, gerçek el çırpmasının alg�
 
 | Ne denendi | Pencerenin söylediği | Süre |
 |---|---|---|
-| Doğru şifre / robotun bildiği ağ, şifresiz | Bağlandı | 3 sn / 1 sn |
+| Doğru şifre / robotun bildiği ağ, şifresiz | Bağlandı | 2 sn / 1 sn |
 | Telefon yeniden başladı, köprünün adresi değişti | Tek tıkla bağlandı | 1 sn |
-| Port açılınca kart yeniden başladı / robot konuşuyordu | Bekledi, bağlandı | 11 sn |
-| Yanlış şifre | Ağa giremedi | 31 sn |
-| Köprü kapalı / köprüde OpenAI anahtarı yok | Köprü kapalı / OpenAI hazır değil | 5 sn / 7 sn |
-| Güvenlik duvarı / köprü ağı reddetti (`403`) | Köprüye ulaşamıyor / Köprü bu ağı kabul etmedi | 18 sn |
+| Port açılınca kart yeniden başladı / robot konuşuyordu | Bekledi, bağlandı | 10 sn |
+| Yanlış şifre | Ağa giremedi | 21 sn |
+| Ağ ancak 23. saniyede açıldı | Önce "Ağa giremedi", sonra kendiliğinden "Bağlandı" | 25 sn |
+| Köprü kapalı / köprüde OpenAI anahtarı yok | Köprü kapalı / OpenAI hazır değil | 4 sn / 6 sn |
+| Güvenlik duvarı / köprü ağı reddetti (`403`) | Köprüye ulaşamıyor / Köprü bu ağı kabul etmedi | 13 sn |
 | İş ortasında kablo çıktı | USB bağlantısı koptu | hemen |
 
 Windows tarafı Windows Python 3.11 ile, ama Windows yerine Wine üzerinde çalıştırıldı: çift tıklama, robotun portunu USB kimliğinden bulma, seri port, pencere kapanınca programın kapanması. Wi-Fi listesini veren Windows işlevleri, Microsoft'un başlık dosyalarıyla derlenmiş taklit bir kitaplıkla denendi.
 
 İlk gerçek denemede bakılacaklar: port açılınca kartın yeniden başlayıp başlamadığı (DTR ve RTS kapalı açılıyor, başlamaması beklenir), Windows 11'in konum izni sorusu, ağ listesinin dolması. Olmazsa yedeği `araclar\wifi_ayarla.bat`.
+
+## 24 Aralık 2026 cevap süresi
+
+Köprü her soruda OpenAI'ye üç yeni bağlantı açıyordu. Artık robot uyanıkken üç bağlantı açık bekliyor ve 15 saniyede bir ücretsiz bir istekle yoklanıyor. Ölçüm gerçek köprü kodu ve gerçek OpenAI kitaplığıyla, telefon hotspot'unun 72 ms gecikmesini taklit eden sahte bir OpenAI sunucusuna karşı yapıldı. **Gerçek OpenAI ile henüz ölçülmedi.**
+
+| Durum | Önce | Şimdi |
+|---|---|---|
+| Sorudan ilk sese (yapay zekânın süresi sabit tutuldu) | 3,90 sn | 3,59 sn |
+| Soru başına yeni bağlantı | 3 | 0–2 |
+| Açık bağlantı tam kullanılırken koptu | | Aynı istek hemen yeni bağlantıdan gider |
+| Ağ haber vermeden kesildi, bağlantılar öldü | 3,9 sn | O soru 6,9 sn, sonrakiler 3,9 sn |
+
+Bir sorun çıkarsa köprü `PITIRCIK_SICAK_BAGLANTI=0` ile eski davranışına döner.
+
+**Hazır ama kapalı: önbellek işareti.** GPT-5.6 ve sonrası yalnız işaretli yeri ya da son iletiye kadar olan bölümü hatırlıyor. Köprünün istekleri her soruda değiştiği için sabit talimat hep baştan işleniyor. `PITIRCIK_ONBELLEK_ISARETI=1` talimatın sonuna işaret koyar. Gerçek OpenAI ile denenmediği için kapalı duruyor. Denerken köprü penceresinde cevabın `tok` bölümüne bak: `onb %0` yerine yüksek bir yüzde görünmeli. OpenAI işareti kabul etmezse köprü bunu açılıştaki ısınmada anlar ve eskisi gibi sorar.
 
 ## 23 Aralık 2026 taklit kart doğrulaması
 
