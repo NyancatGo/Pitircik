@@ -396,6 +396,88 @@ def _openai_tts_16k(client, cumle: str, ton_ipucu: str = "") -> np.ndarray:
     return _tts_model_16k(client, ayarlar.TTS_REALTIME_MODEL, cumle, talimat)
 
 
+# --------------------------------------------------------------------------
+# Sıcak OpenAI bağlantıları
+# --------------------------------------------------------------------------
+_yerel = threading.local()      # yeni: bu iş yeni bağlantı kullansın; tazele: bu iş sıcak bağlantıyı yokluyor
+_sicak = None                   # _http_istemcisi'nin kurduğu istemci; None ise kitaplığın varsayılanı kullanılır
+_sicak_havuz = ThreadPoolExecutor(max_workers=max(1, ayarlar.SICAK_BAGLANTI), thread_name_prefix="sicak")
+
+
+def _http_istemcisi():
+    """OpenAI istemcisinin HTTP katmanı: sorular arasında bağlantıları açık tutar. Kurulamazsa None.
+
+    Açık bağlantı yalnız az önceki yoklamaya cevap verdiyse kullanılır. Ağ değiştiyse, yoklama kaçtıysa ya da istek
+    yavaşlayıp yedeği açıldıysa istek yeni bağlantıdan gider (eski davranış). Açık bağlantı tam kullanılırken koparsa
+    aynı istek hemen yenisinden bir kez daha gider."""
+    global _sicak
+    _sicak = None
+    if ayarlar.SICAK_BAGLANTI <= 0:
+        return None
+    try:
+        from openai import DefaultHttpxClient
+        from openai._constants import DEFAULT_CONNECTION_LIMITS as sinir
+
+        class SicakIstemci(DefaultHttpxClient):
+            def __init__(self):
+                super().__init__(limits=type(sinir)(
+                    max_connections=sinir.max_connections, max_keepalive_connections=sinir.max_keepalive_connections,
+                    keepalive_expiry=float(ayarlar.SICAK_BAGLANTI_OMUR_SN)))
+                self.saglam_an = None           # son başarılı yoklama (time.monotonic); None: kullanma
+                self.yeni = DefaultHttpxClient()
+
+            def send(self, istek, **kw):
+                an = self.saglam_an
+                saglam = an is not None and time.monotonic() - an < ayarlar.SICAK_BAGLANTI_OMUR_SN
+                if getattr(_yerel, "tazele", False):
+                    return super().send(istek, **kw)
+                if not saglam or getattr(_yerel, "yeni", False):
+                    return self.yeni.send(istek, **kw)
+                try:
+                    yanit = super().send(istek, **kw)
+                except Exception as e:
+                    if "Timeout" in type(e).__name__:
+                        raise
+                    self.saglam_an = None
+                    return self.yeni.send(istek, **kw)
+                self.saglam_an = time.monotonic()
+                return yanit
+
+        _sicak = SicakIstemci()
+    except Exception as e:  # noqa: BLE001
+        log(f"  [BAGLANTI] sicak baglanti kurulamadi ({type(e).__name__})")
+    return _sicak
+
+
+def _baglantilari_tazele(client) -> bool:
+    """Boştaki bağlantıları ücretsiz bir istekle (model bilgisi) yoklar, kapananın yerine yenisini açar.
+    İstekler aynı anda gider ki her biri ayrı bağlantı kullansın."""
+    def bir():
+        _yerel.tazele = True
+        try:
+            client.models.retrieve(_llm_modeller[0], timeout=4.0)
+            return True
+        except Exception as e:  # noqa: BLE001
+            return getattr(e, "status_code", None) is not None      # sunucu cevap verdi: bağlantı sağlam
+        finally:
+            _yerel.tazele = False
+    bas = time.monotonic()
+    isler = [_sicak_havuz.submit(bir) for _ in range(ayarlar.SICAK_BAGLANTI)]
+    _sicak.saglam_an = bas if all(g.result() for g in isler) else None
+    return _sicak.saglam_an is not None
+
+
+def _yeni_baglantiyla(fn, *arg):
+    """Yedek istek: ilki ölü bağlantıda takılmış olabilir. Sıcak bağlantılar yeniden yoklanana kadar kullanılmaz."""
+    if _sicak is not None:
+        _sicak.saglam_an = None
+    _yerel.yeni = True
+    try:
+        return fn(*arg)
+    finally:
+        _yerel.yeni = False
+
+
 def _ilk_basarili(gorevler):
     """İlk başarıyla bitenin sonucu. Biri hata verirse diğeri beklenir; ikisi de hata verirse yeniden fırlatılır.
     Kaybeden istek beklenmez."""
@@ -428,7 +510,7 @@ def _yedekli_cagir(fn, esik: float, etiket: str):
         if not adaylar[0].done():
             gecen = time.time() - bas
             log(f"  [{etiket}] yavas ({gecen:.1f} sn) -> yedek istek")
-            adaylar.append(ex.submit(fn))
+            adaylar.append(ex.submit(_yeni_baglantiyla, fn))
         return _ilk_basarili(adaylar)
     finally:
         ex.shutdown(wait=False, cancel_futures=True)
@@ -500,7 +582,7 @@ def tts_cumleleri(cumleler: list, client, bosluk_ms: int = ayarlar.TTS_CUMLE_ARA
                 if not gorev.done():
                     gecen = time.time() - bas
                     log(f"  [TTS] cumle {i + 1} yavas ({gecen:.1f} sn) -> yedek istek")
-                    adaylar.append(ex.submit(_openai_tts_16k, client, cumle, ipucu))
+                    adaylar.append(ex.submit(_yeni_baglantiyla, _openai_tts_16k, client, cumle, ipucu))
             bas_pad = ic_pad_ms if (ic_pad_ms is not None and i > 0) else None
             son_pad = ic_pad_ms if (ic_pad_ms is not None and i < len(cumleler) - 1) else None
             pcm = postprocess_pcm16k(_ilk_basarili(adaylar), ayarlar.NORMALIZE_TARGET_DBFS,
@@ -757,9 +839,30 @@ def _devam_sec(ham) -> bool:
     return ham if isinstance(ham, bool) else False
 
 
+# GPT-5.6 ve sonrası yalnız son iletinin sonunu ve işaretli yerleri önbelleğe alır. Sabit talimatın hemen arkasından her
+# soruda değişen sistem iletisi geldiği için işaretsiz istek hiç eşleşmiyor (20 Aralık: 15 soruda 0 belirteç).
+_ISARETLI_MODEL = re.compile(r"gpt-(5\.([6-9]|\d\d)|[6-9]|\d\d)(\D|$)")
+
+
+def _llm_secenek(model) -> dict:
+    """Modelin çalışan parametreleri; ilk kullanımda varsayılanlar."""
+    return dict(_llm_secenek_onbellek.get(model) or {
+        "rf": "schema", "tok": "max_completion_tokens", "reasoning": ayarlar.LLM_AKIL_SIRASI[0],
+        "isaret": ayarlar.ONBELLEK_ISARETI and bool(_ISARETLI_MODEL.match(model))})
+
+
+def _onbellek_isaretle(mesajlar) -> list:
+    """Sabit talimatın sonuna önbellek işareti koyar: ısınma çağrısı ve bütün sorular aynı öneki paylaşır."""
+    ilk = mesajlar[0] if mesajlar else {}
+    if ilk.get("role") != "system" or ilk.get("content") != ayarlar.SISTEM_TALIMATI_SABIT:
+        return list(mesajlar)
+    parca = {"type": "text", "text": ilk["content"], "prompt_cache_breakpoint": {"mode": "explicit"}}
+    return [{"role": "system", "content": [parca]}, *mesajlar[1:]]
+
+
 def _llm_kw(model, mesajlar, sec, arac_gonder):
     """Tek tamamlanma gövdesi. messages kopyalanır; yedek istek sonraki tura karışmasın."""
-    kw = {"model": model, "messages": list(mesajlar)}
+    kw = {"model": model, "messages": _onbellek_isaretle(mesajlar) if sec.get("isaret") else list(mesajlar)}
     kw[sec["tok"]] = ayarlar.LLM_MAX_TOKENS
     kw["response_format"] = ({"type": "json_schema", "json_schema": _SEMA}
                               if sec["rf"] == "schema" else {"type": "json_object"})
@@ -797,6 +900,10 @@ def _llm_uyar(ex, sec, arac_gitti):
         return "dene"
     if ("response_format" in s or "json_schema" in s) and sec.get("rf") == "schema":
         sec["rf"] = "json_object"
+        return "dene"
+    if sec.get("isaret") and (getattr(ex, "status_code", None) == 400 or "prompt_cache" in s):
+        sec["isaret"] = False                   # ısınma çağrısında anlaşılır ve hatırlanır; sorular beklemez
+        log("  [LLM] onbellek isareti kabul edilmedi -> isaretsiz")
         return "dene"
     return "firlat"
 
@@ -1066,8 +1173,7 @@ def _isinma_yap(client) -> bool:
     if client is None or not _llm_modeller:
         return False
     model = _llm_modeller[0]
-    sec = dict(_llm_secenek_onbellek.get(model) or {
-        "rf": "schema", "tok": "max_completion_tokens", "reasoning": ayarlar.LLM_AKIL_SIRASI[0]})
+    sec = _llm_secenek(model)
     sec["arac"] = True
     mesajlar = [{"role": "system", "content": ayarlar.SISTEM_TALIMATI_SABIT},
                 {"role": "user", "content": "Merhaba"}]
@@ -1081,6 +1187,7 @@ def _isinma_yap(client) -> bool:
                 continue
             log(f"  [ISINMA] atlandi ({type(e).__name__})")
             return False
+        _llm_secenek_onbellek[model] = {k: v for k, v in sec.items() if k != "arac"}
         _llm_basarili_isaretle()
         return True
     return False
@@ -1096,6 +1203,15 @@ def _isinma_gerekli(simdi: float, bas: float) -> bool:
     return simdi - max(bas, _son_soru_an) < float(ayarlar.ISINMA_SURE_SN)
 
 
+def _sicak_gerekli(simdi: float, bas: float) -> bool:
+    """Robot uyanıkken ya da yeni soru sorulduysa True; ISINMA_SURE_SN boyunca hiç soru gelmediyse False.
+    Cevap hazırlanırken bağlantılar zaten kullanılıyor, araya girme."""
+    gecen = simdi - max(bas, _son_soru_an)
+    if _sicak is None or simdi - _son_soru_an < 8 or gecen >= float(ayarlar.ISINMA_SURE_SN):
+        return False
+    return gecen < ayarlar.SICAK_BAGLANTI_SORU_SN or uygulama_api.robot_uyanik_mi()
+
+
 def _isinma_dongusu(bas: float):
     while True:
         try:
@@ -1105,9 +1221,12 @@ def _isinma_dongusu(bas: float):
                     log(f"  [ISINMA] LLM onbellegi tazelendi ({time.time() - t:.1f} sn)")
                 else:
                     _llm_basarili_isaretle()     # hata da olsa bir aralık bekle
+            if _client is not None and _sicak_gerekli(time.monotonic(), bas):
+                _baglantilari_tazele(_client)
         except Exception:  # noqa: BLE001
             pass
-        time.sleep(15)
+        uygulama_api.robot_uyandi.wait(15)       # robot uyanınca beklemeden hazırlan
+        uygulama_api.robot_uyandi.clear()
 
 
 def _arac_cagrilarini_al(mesaj):
@@ -1742,8 +1861,7 @@ def llm_cagri(client, soru: str, m: int, e: int, sicaklik, gecmis=None,
             "sayac_ekrani_destekli": sayac_ekrani_destekli,
             "kalici_alarm": kalici_alarm,
         }
-        sec = dict(_llm_secenek_onbellek.get(model) or {
-            "rf": "schema", "tok": "max_completion_tokens", "reasoning": ayarlar.LLM_AKIL_SIRASI[0]})
+        sec = _llm_secenek(model)
         sec["arac"] = True
         tur = 1 if on_mesajlar else 0
         sema_denendi = False
@@ -2708,11 +2826,11 @@ def baslat():
     if anahtar:
         try:
             from openai import OpenAI, Timeout
-            _client = OpenAI(api_key=anahtar, max_retries=0,
+            _client = OpenAI(api_key=anahtar, max_retries=0, http_client=_http_istemcisi(),
                              timeout=Timeout(ayarlar.OPENAI_CEVAP_SN, connect=ayarlar.OPENAI_BAGLANTI_SN))
             log("OPENAI_API_KEY bulundu (deger yazdirilmaz)")
             modelleri_dogrula()
-            if ayarlar.ISINMA_ACIK:
+            if ayarlar.ISINMA_ACIK or _sicak is not None:
                 threading.Thread(target=_isinma_dongusu, args=(time.monotonic(),), daemon=True).start()
         except Exception as e:  # noqa: BLE001
             _client = None

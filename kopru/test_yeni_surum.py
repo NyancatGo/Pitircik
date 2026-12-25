@@ -1,12 +1,16 @@
 """Çevrimdışı alarm, imza ve yeni API sözleşmesi kontrolleri."""
+import io
 import json
 import os
+import subprocess
+import sys
 import tempfile
 import threading
 import time
 import unittest
 from datetime import datetime, timedelta, timezone
 from email.utils import format_datetime
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -707,6 +711,219 @@ class TelefonMikrofonu(unittest.TestCase):
         self.assertEqual((kod, "çevrilemedi" in govde["hata"]), (502, True))
         with patch.object(K, "_client", None):
             self.assertEqual(self._duy()[0], 502)
+
+
+class OpenaiHizi(unittest.TestCase):
+    """Her soruda yeni TLS bağlantısı açılıyordu. Sabit talimatın önbelleğe girmesi de hazır, açılana kadar istekler eskisi gibi."""
+
+    def setUp(self):
+        self.enterContext(patch.object(K, "log", lambda _m: None))
+        self.enterContext(patch.object(ayarlar, "ONBELLEK_ISARETI", True))
+        self.enterContext(patch.object(K, "_llm_modeller", ["gpt-6-luna", "gpt-5.4-nano"]))
+        self.enterContext(patch.dict(K._llm_secenek_onbellek, clear=True))
+        for ad in ("_sicak", "_son_soru_an", "_son_llm_an"):
+            self.addCleanup(setattr, K, ad, getattr(K, ad))
+
+    def istemci(self, reddet=False):
+        """İstekleri toplayan sahte OpenAI; reddet: önbellek işaretini tanımayan sunucu."""
+        self.istekler = []
+
+        def olustur(**kw):
+            self.istekler.append(kw)
+            if reddet and "prompt_cache_breakpoint" in json.dumps(kw["messages"]):
+                raise _ApiHatasi(400)
+            govde = json.dumps({"duygu": "notr", "jest": "yok", "cevap": "Tamam.", "ekran": "Tamam", "devam_dinle": False})
+            return SimpleNamespace(usage=None, choices=[SimpleNamespace(message=SimpleNamespace(content=govde, tool_calls=None))])
+        return SimpleNamespace(chat=SimpleNamespace(completions=SimpleNamespace(create=olustur)))
+
+    def test_isinma_ve_soru_ayni_isaretli_oneki_yollar(self):
+        c = self.istemci()
+        self.assertTrue(K._isinma_yap(c))
+        K.llm_cagri(c, "PWM nedir?", 50, 50, None)
+        K.llm_cagri(c, "Peki neden?", 10, 90, 27, [("PWM nedir?", "Darbe genişliği.", "notr", "PWM")])
+        isinma, ilk, ikinci = self.istekler
+        for kw in (ilk, ikinci):
+            for alan in ("tools", "response_format", "reasoning_effort"):
+                self.assertEqual(kw[alan], isinma[alan])
+            self.assertEqual(kw["messages"][0], isinma["messages"][0])
+        parca, = isinma["messages"][0]["content"]
+        self.assertEqual((parca["text"], parca["prompt_cache_breakpoint"]), (ayarlar.SISTEM_TALIMATI_SABIT, {"mode": "explicit"}))
+        self.assertNotIn("prompt_cache_breakpoint", json.dumps(ikinci["messages"][1:]))     # değişen kısım işaretlenmez
+
+    def test_isaret_reddedilirse_isinma_ogrenir_soru_beklemez(self):
+        c = self.istemci(reddet=True)
+        self.assertTrue(K._isinma_yap(c))
+        self.assertEqual(len(self.istekler), 2)
+        K.llm_cagri(c, "PWM nedir?", 50, 50, None)
+        self.assertEqual(len(self.istekler), 3)
+        self.assertEqual(self.istekler[2]["messages"][0]["content"], ayarlar.SISTEM_TALIMATI_SABIT)
+
+    def test_eski_modele_isaret_gitmez(self):
+        for model, beklenen in (("gpt-6-luna", True), ("gpt-6.2-sol", True), ("gpt-5.6-terra", True), ("gpt-5.4-nano", False),
+                                ("gpt-5-mini", False), ("gpt-4o-mini", False)):
+            self.assertEqual(K._llm_secenek(model)["isaret"], beklenen, model)
+
+    def test_isaret_kapaliyken_istek_eskisi_gibi(self):
+        with patch.object(ayarlar, "ONBELLEK_ISARETI", False):
+            c = self.istemci()
+            self.assertTrue(K._isinma_yap(c))
+            K.llm_cagri(c, "PWM nedir?", 50, 50, None)
+        for kw in self.istekler:
+            self.assertEqual(kw["messages"][0], {"role": "system", "content": ayarlar.SISTEM_TALIMATI_SABIT})
+        ortam = {k: v for k, v in os.environ.items() if k != "PITIRCIK_ONBELLEK_ISARETI"}
+        for deger, acik in ((None, "False"), ("1", "True"), ("0", "False")):
+            cikti = subprocess.run([sys.executable, "-c", "import ayarlar; print(ayarlar.ONBELLEK_ISARETI)"], text=True, check=True,
+                                   cwd=Path(ayarlar.__file__).parent, capture_output=True,
+                                   env=ortam if deger is None else {**ortam, "PITIRCIK_ONBELLEK_ISARETI": deger}).stdout
+            self.assertEqual(cikti.strip(), acik, deger)
+
+    def sunucu(self):
+        """OpenAI yerine geçen yerel sunucu; açılan bağlantıları ve gelen gövdeleri sayar, istenirse bağlantıyı koparır."""
+        self.baglanti, self.govdeler, self.kopar = 0, [], 0
+        test = self
+
+        class Istek(BaseHTTPRequestHandler):
+            protocol_version = "HTTP/1.1"
+
+            def setup(self):
+                test.baglanti += 1
+                super().setup()
+
+            def do_POST(self):
+                test.govdeler.append(self.rfile.read(int(self.headers["Content-Length"])))
+                if test.kopar:
+                    test.kopar -= 1
+                    self.close_connection = True                        # cevap vermeden kapat
+                    return
+                self.do_GET()
+
+            def do_GET(self):
+                time.sleep(0.05)                # istekler üst üste binsin, her biri kendi bağlantısını kullansın
+                govde = json.dumps({"id": "gpt-6-luna", "object": "model", "created": 1, "owned_by": "x"}).encode()
+                self.send_response(200)
+                self.send_header("Content-Length", str(len(govde)))
+                self.end_headers()
+                self.wfile.write(govde)
+
+            def log_message(self, *_):
+                pass
+        s = ThreadingHTTPServer(("127.0.0.1", 0), Istek)
+        s.daemon_threads = True
+        s.handle_error = lambda *_: None                                # istemci beklemekten vazgeçince ekrana dökmesin
+        threading.Thread(target=s.serve_forever, kwargs={"poll_interval": 0.02}, daemon=True).start()
+        self.addCleanup(s.server_close)
+        self.addCleanup(s.shutdown)
+        from openai import OpenAI
+
+        def kur(http=None):
+            c = OpenAI(api_key="x", base_url=f"http://127.0.0.1:{s.server_port}/v1", max_retries=0, http_client=http)
+            self.addCleanup(c.close)
+            if http is not None:
+                self.addCleanup(http.yeni.close)
+            return c
+        self.enterContext(patch.dict(os.environ, {"NO_PROXY": "127.0.0.1"}))
+        return s, kur
+
+    def test_isaret_kitapliktan_gecip_sunucuya_ulasir(self):
+        _, kur = self.sunucu()
+        self.assertTrue(K._isinma_yap(kur()))
+        govde, = self.govdeler
+        self.assertEqual(json.loads(govde)["messages"][0], {"role": "system", "content": [
+            {"type": "text", "text": ayarlar.SISTEM_TALIMATI_SABIT, "prompt_cache_breakpoint": {"mode": "explicit"}}]})
+
+    def test_baglantilar_sorular_arasinda_acik_kalir(self):
+        _, kur = self.sunucu()
+        eski, c = kur(), kur(K._http_istemcisi())
+        eski.models.retrieve("x")
+        self.assertTrue(K._baglantilari_tazele(c))
+        self.assertEqual(self.baglanti, 4)                              # biri eski düzenin, üçü sıcak
+        time.sleep(5.3)                                                 # kitaplık 5 sn boş kalan bağlantıyı kapatır
+        c.models.retrieve("x")
+        self.assertEqual(self.baglanti, 4)
+        eski.models.retrieve("x")
+        self.assertEqual(self.baglanti, 5)
+
+    def test_suphede_yeni_baglanti_kullanilir(self):
+        from openai import APIConnectionError, APITimeoutError
+        s, kur = self.sunucu()
+        c = kur(K._http_istemcisi())
+        c.models.retrieve("x")                                          # daha yoklanmadı: sıcak sayılmaz
+        self.assertIsNone(K._sicak.saglam_an)
+        self.assertTrue(K._baglantilari_tazele(c))
+        self.assertEqual(self.baglanti, 4)
+        with patch.object(K._sicak, "yeni", SimpleNamespace(send=lambda *_a, **_k: 1 / 0)):
+            c.models.retrieve("x")                                      # sağlamken sıcak bağlantı kullanılır
+            with self.assertRaises(APITimeoutError):                    # yavaş cevap yeniden sorulup iki kat bekletmez
+                c.models.retrieve("x", timeout=0.01)
+            with self.assertRaises((ZeroDivisionError, APIConnectionError)):
+                K._yeni_baglantiyla(c.models.retrieve, "x")             # yedek istek ise asla
+        self.assertIsNone(K._sicak.saglam_an)                           # yavaşlayan istekten sonra yoklanana kadar güvenme
+        self.assertTrue(K._baglantilari_tazele(c))
+        s.shutdown()
+        s.server_close()
+        with patch.object(K._sicak, "saglam_an", None), patch.object(K, "_sicak_havuz", _HemenYap()):
+            c._client.close()
+            self.assertFalse(K._baglantilari_tazele(c))                 # sunucuya ulaşılamadı
+
+    def test_acik_baglanti_kullanilirken_koparsa_ayni_istek_yeniden_gider(self):
+        from openai import APIConnectionError
+        _, kur = self.sunucu()
+        c = kur(K._http_istemcisi())
+        self.assertTrue(K._baglantilari_tazele(c))
+        ses = os.urandom(90_000)
+        self.kopar = 1
+        c.audio.transcriptions.create(model="x", file=("ses.wav", io.BytesIO(ses), "audio/wav"))
+        self.assertEqual(len(self.govdeler), 2)
+        self.assertTrue(all(ses in g for g in self.govdeler))           # kayıt ikinci seferde de eksiksiz
+        self.assertIsNone(K._sicak.saglam_an)
+        self.assertTrue(K._baglantilari_tazele(c))
+        self.kopar = 2
+        with self.assertRaises(APIConnectionError) as hata:             # yeni bağlantı da koparsa bekletmez, hata verir
+            c.audio.transcriptions.create(model="x", file=("ses.wav", io.BytesIO(ses), "audio/wav"))
+        self.assertTrue(K._gecici_hata(hata.exception))
+        self.assertEqual(len(self.govdeler), 4)
+
+    def test_yedek_istek_yeni_baglantidan_gider(self):
+        gorulen = []
+
+        def is_():
+            gorulen.append(getattr(K._yerel, "yeni", False))
+            time.sleep(0.15 if len(gorulen) == 1 else 0)
+            return len(gorulen)
+        self.assertEqual(K._yedekli_cagir(is_, 0.02, "DENEME"), 2)
+        self.assertEqual(gorulen, [False, True])
+
+    def test_ne_zaman_acik_tutulur(self):
+        K._sicak, K._son_soru_an = object(), 0.0
+        with patch.object(U, "robot_uyanik_mi", return_value=False) as uyanik:
+            self.assertTrue(K._sicak_gerekli(1100.0, 1000.0))           # köprü yeni açıldı
+            self.assertFalse(K._sicak_gerekli(1400.0, 1000.0))          # robot uyuyor
+            uyanik.return_value = True
+            self.assertTrue(K._sicak_gerekli(1400.0, 1000.0))
+            self.assertFalse(K._sicak_gerekli(1000.0 + ayarlar.ISINMA_SURE_SN, 1000.0))
+            K._son_soru_an = 1396.0
+            self.assertFalse(K._sicak_gerekli(1400.0, 1000.0))          # cevap hazırlanıyor
+            K._sicak = None
+            self.assertFalse(K._sicak_gerekli(1500.0, 1000.0))
+
+    def test_robot_uyaninca_kopru_hemen_hazirlanir(self):
+        nabiz = {"m": 50, "e": 50, "teslim_baslangic": "abcd1234abcd1234"}
+        with tempfile.TemporaryDirectory() as klasor, patch.object(ayarlar, "KAYIT_KLASORU", Path(klasor)), \
+                patch.dict(os.environ, {"PITIRCIK_ROBOT_ANAHTARI": ""}):
+            c = K.app.test_client()
+            for durum, uyandi in (("SLEEPY", False), ("IDLE", True), ("HAPPY", False), ("SLEEPY", False), ("LISTENING", True)):
+                U.robot_uyandi.clear()
+                self.assertEqual(c.post("/robot/nabiz", json=dict(nabiz, durum=durum)).status_code, 200)
+                self.assertEqual((U.robot_uyandi.is_set(), U.robot_uyanik_mi()), (uyandi, durum != "SLEEPY"), durum)
+
+
+class _HemenYap:
+    """ThreadPoolExecutor yerine: işi çağıranın içinde yapar."""
+
+    @staticmethod
+    def submit(fn):
+        sonuc = fn()
+        return SimpleNamespace(result=lambda: sonuc)
 
 
 if __name__ == "__main__":

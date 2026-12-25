@@ -8,7 +8,7 @@ Bilgisayardaki ajana "`belgeler/SUNUM_GECESI.md` dosyasını uygula" demen yeter
 
 - Önce amfinin, sonra kartın USB kablosunu tak. Seri monitörü ve açık köprü penceresini kapat.
 - Telefonun hotspot'u açık (2,4 GHz). Bilgisayar ve robot ona bağlı, bilgisayarın Mobil etkin noktası **kapalı**. İkisi birden açıkken tek Wi-Fi kartı iki ağ arasında atlıyor, robot ara ara köprüye ulaşamıyor (23 Aralık'ta ölçüldü).
-- Robot başka bir ağdaysa `araclar\wifi_ayarla.bat`. Telefon yeniden başladıysa aynı dosyada iki kez Enter yeter, sonra uygulamada yeni QR'ı okut.
+- Robot başka bir ağdaysa ya da telefon yeniden başladıysa `araclar\wifi_arayuzu.bat` penceresinde **Robotu bağla**, sonra uygulamada yeni QR'ı okut. Pencere açılmazsa yedeği `araclar\wifi_ayarla.bat`: bilinen ağda iki kez Enter yeter.
 - Bilgisayarda indirme olmasın (Steam, Epic, Windows Update). İndirme sürerken cevaplar 10–14 saniyeye çıkıyor.
 
 ```powershell
@@ -49,7 +49,7 @@ Sonra `.\kopru\kopru_baslat.bat` ile köprüyü aç. "zaten bir kopru acik" ders
 | Beklenen | Değilse |
 |:---|:---|
 | `surum=2.5.1` | Yükleme olmamış, port doğru mu? |
-| `WiFi=OK`, `Kopru=OK`, `openai=var` | `araclar\wifi_ayarla.bat` |
+| `WiFi=OK`, `Kopru=OK`, `openai=var` | `araclar\wifi_arayuzu.bat`, yedeği `araclar\wifi_ayarla.bat` |
 | `OLED=ok MPU=ok Mik=ok Amfi=ok` | İlgili parçanın kablosu |
 | `ses=85` | `/ses 85` |
 | `Yigin`: UI 4000, Ag 10000'den fazla. `Heap bos` 150000'den fazla | 2. adımdaki yedeğe dön, çıktıyı sakla |

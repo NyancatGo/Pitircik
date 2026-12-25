@@ -96,7 +96,7 @@ Hepsi gerçek firmware + gerçek köprü kodu + sahte OpenAI ile oynandı. Hopar
 ## Şüpheler (kanıtlanamadı)
 
 - **Telefon soğuk açılışta "Robot çevrimdışı"da kalabilir.** Uygulama ön plana, dinleyici kurulmadan geçerse nabız hiç başlamıyor. Yarış taklit edilince 10 sn'de 0 istek gitti; gerçek telefonda görülmedi (sen de görmemişsin). Tek satırlık eşitleme eklendi, zararsız. `baglanti-test.tsx`
-- **OpenAI önbelleği hiç tutmuyor.** 20 Aralık'ta tek çağrılık 15 sorunun hepsinde önbellekten okunan belirteç 0. Belgelere göre istek başına değişen sistem iletisi, sabit iletinin hemen arkasında olduğu için eşleşme olmuyor. Düzeltilirse ilk ses öne gelebilir. Canlı deneme gerektirir (1–2 sent), karar Baran'ın.
+- **OpenAI önbelleği hiç tutmuyor.** 20 Aralık'ta tek çağrılık 15 sorunun hepsinde önbellekten okunan belirteç 0. Belgelere göre istek başına değişen sistem iletisi, sabit iletinin hemen arkasında olduğu için eşleşme olmuyor. Düzeltilirse ilk ses öne gelebilir. Canlı deneme gerektirir (1–2 sent), karar Baran'ın. 24 Aralık: düzeltme kodda hazır, kapalı duruyor ([nasıl denenir](ROBOT_DOGRULAMA.md#24-aralık-2026-cevap-süresi)).
 - Cevap sürerken Wi-Fi giderse robot 15 sn'ye kadar konuşma yüzünde sessiz kalabilir. Buton 1 keser. Tek seferlik demoda dokunmadım.
 
 ## Robot ekranı için fikirler (yapılmadı)

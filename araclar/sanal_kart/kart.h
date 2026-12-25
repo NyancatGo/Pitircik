@@ -283,7 +283,7 @@ enum wifi_power_t { WIFI_POWER_5dBm = 20, WIFI_POWER_8_5dBm = 34, WIFI_POWER_11d
 #define WIFI_PROTOCOL_11N 4
 inline int esp_wifi_set_protocol(int, int) { return 0; }
 inline int esp_wifi_set_ps(int) { return 0; }
-struct IPAddress { String toString() const { return "127.0.0.1"; } };
+struct IPAddress { std::string ip; String toString() const { return String(ip); } };
 class WiFiClass {
  public:
   wl_status_t status();
@@ -295,7 +295,7 @@ class WiFiClass {
   void disconnect(bool = false);
   void reconnect();
   int RSSI() { return -52; }
-  IPAddress localIP() { return IPAddress(); }
+  IPAddress localIP();
 };
 extern WiFiClass WiFi;
 
