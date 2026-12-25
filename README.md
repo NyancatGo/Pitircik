@@ -46,21 +46,22 @@ Pıtırcık (say *puh-tur-JUHK*) is an open robot built by students at Bartın U
 
 ```bash
 git clone https://github.com/NyancatGo/Pitircik.git && cd Pitircik
-pip install -r kopru/requirements.txt ziglang        # Python 3.11+; ziglang is only a C++ compiler
-arduino-cli lib install --no-deps "ArduinoJson@7.4.3" "eFLL@1.5.1" "Adafruit BusIO@1.17.4" "Adafruit GFX Library@2.0.0" "Adafruit SSD1306@2.5.18" "FluxGarage RoboEyes@1.1.1"
+pip install -r kopru/requirements.txt ziglang   # Python 3.11+, ziglang is a C++ compiler
+arduino-cli lib install --no-deps "ArduinoJson@7.4.3" "eFLL@1.5.1" "FluxGarage RoboEyes@1.1.1"
+arduino-cli lib install --no-deps "Adafruit BusIO@1.17.4" "Adafruit GFX Library@2.0.0" "Adafruit SSD1306@2.5.18"
 python araclar/test_sanal_kart.py demo
 ```
 
 ## How it works
 
 ```mermaid
-flowchart LR
-    R["<b>Robot</b><br/>ESP32-S3, FreeRTOS<br/>eyes, sensors, fuzzy mood,<br/>microphone, speaker"]
-    B["<b>Bridge</b><br/>Python on your PC<br/>tools, memory, alarms"]
-    A["<b>Phone app</b><br/>Expo, React Native"]
-    O["<b>OpenAI</b><br/>speech to text, answer,<br/>text to speech"]
-    R <-->|"audio and mood, Wi-Fi"| B
-    A <-->|"live state, commands"| B
+flowchart TB
+    R["<b>Robot</b><br/>ESP32-S3 with FreeRTOS<br/>eyes, sensors, fuzzy mood,<br/>microphone, speaker"]
+    A["<b>Phone app</b><br/>Expo and React Native<br/>live face, rules, chat"]
+    B["<b>Bridge</b><br/>Python on your computer<br/>tools, memory, alarms"]
+    O["<b>OpenAI</b><br/>speech to text, answer, text to speech"]
+    R <-->|"audio and mood"| B
+    A <-->|"state and commands"| B
     B <--> O
 ```
 
@@ -87,7 +88,7 @@ Four rules fire together (R2 and R7 at 0.50, R3 and R8 at 0.20) and give **happi
 
 ## Build one
 
-You need an ESP32-S3 N16R8 board, an SSD1306 screen, an INMP441 microphone, a MAX98357A amplifier with a speaker, an MPU6050, a TTP223B touch sensor, two buttons, a Windows PC and an OpenAI API key. The [parts and pins](#parçaları) and the [setup steps](#kurulum) are in Turkish; commands and pin numbers read the same in any language, and [an English build guide](https://github.com/NyancatGo/Pitircik/labels/documentation) is an open task.
+You need an ESP32-S3 N16R8 board, an SSD1306 screen, an INMP441 microphone, a MAX98357A amplifier with a speaker, an MPU6050, a TTP223B touch sensor, two buttons, a Windows PC and an OpenAI API key. The [parts and pins](#parçaları) and the [setup steps](#kurulum) are in Turkish; commands and pin numbers read the same in any language, and [an English build guide](https://github.com/NyancatGo/Pitircik/issues/8) is an open task.
 
 ## Status
 
@@ -96,13 +97,13 @@ You need an ESP32-S3 N16R8 board, an SSD1306 screen, an INMP441 microphone, a MA
 | **Versions** | Robot 2.5.2, app 1.5.1 · [changelog](CHANGELOG.md) |
 | **Tried on the real robot** | 2.5.1 on 23 and 24 December 2026: 22 answers in 31 minutes with no crash or restart, first sound a median of 5.3 s after releasing the button. 2.5.2 has only run on the virtual board so far. |
 | **Not measured yet** | Real hand claps, a 30-minute endurance run on the robot |
-| **Coming up** | OpenAI retires the current voice model on 6 January 2027. The bridge switches to its successor by itself; it still needs a listening test on the robot. |
+| **Coming up** | OpenAI retires the current voice model on 6 January 2027. The bridge switches to its successor by itself; it still needs [a listening test on the robot](https://github.com/NyancatGo/Pitircik/issues/15). |
 
 Plans live in the [issues](https://github.com/NyancatGo/Pitircik/issues). Start with a [good first issue](https://github.com/NyancatGo/Pitircik/labels/good%20first%20issue) and the [contributing guide](CONTRIBUTING.md); English is welcome.
 
 ## License
 
-[MIT](LICENSE) © Pıtırcık contributors. The firmware links RoboEyes, which is GPL-3.0, so a *compiled* firmware image must follow the GPL if you share it. See [third-party licenses](THIRD_PARTY_LICENSES.md). The robot's voice is AI-generated. Much of the code was written with AI coding agents, then reviewed and tried on the robot by the team.
+[MIT](LICENSE) © Pıtırcık contributors. The firmware links RoboEyes, which is GPL-3.0, so a *compiled* firmware image must follow the GPL if you share it. See [third-party licenses](THIRD_PARTY.md). The robot's voice is AI-generated. Much of the code was written with AI coding agents, then reviewed and tried on the robot by the team.
 
 ---
 
