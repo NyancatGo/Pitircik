@@ -1,5 +1,5 @@
 # Telefon için Android APK'sını GitHub'da derler.
-# - main veya codex/pitircik-gelisim dalına mobil/ altında bir değişiklik gelince ya da Actions sekmesinden "Run workflow" ile çalışır.
+# - main dalına mobil/ altında bir değişiklik gelince ya da Actions sekmesinden "Run workflow" ile çalışır.
 # - Çıkan APK iki yere konur: bu çalıştırmanın Artifacts kısmına (zip içinde) ve
 #   Releases'teki "apk-son" ön sürümüne (telefondan doğrudan .apk olarak indirilir).
 # İmza: repo gizli anahtarı PITIRCIK_KEYSTORE_B64 (debug.keystore dosyasının base64 hâli,
@@ -9,10 +9,11 @@ name: APK derle
 on:
   workflow_dispatch:
   push:
-    branches: [main, 'codex/pitircik-gelisim']
+    branches: [main]
     paths:
       - 'mobil/**'
       - '.github/workflows/apk.yml'
+      - '.github/apk-son.sh'
 
 permissions:
   contents: write
@@ -109,29 +110,4 @@ jobs:
         if: github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          gh release delete apk-son --cleanup-tag -y || true
-          gh release create apk-son "${{ steps.apk.outputs.ad }}" \
-            --prerelease \
-            --target "$GITHUB_SHA" \
-            --title "Pıtırcık ${{ steps.apk.outputs.surum }} (${{ steps.apk.outputs.kisa }})" \
-            --notes "main dalındaki son hâlden otomatik derlenen APK. Telefondan bu sayfayı açıp .apk dosyasına dokun."
-
-      - name: Geliştirme dalının sürümlü APK paketini yayımla
-        if: github.ref == 'refs/heads/codex/pitircik-gelisim'
-        env:
-          GH_TOKEN: ${{ github.token }}
-          SURUM: ${{ steps.apk.outputs.surum }}
-          AD: ${{ steps.apk.outputs.ad }}
-        run: |
-          TAG="mobil-v$SURUM"
-          if gh release view "$TAG" >/dev/null 2>&1; then
-            echo "Bu sürüm zaten yayımlanmış. Yeni derleme Actions çıktılarında."
-            exit 0
-          fi
-          AD_SABIT="Pitircik-$SURUM-arm64.apk"
-          cp "$AD" "$AD_SABIT"
-          sha256sum "$AD_SABIT" > SHA256.txt
-          gh release create "$TAG" "$AD_SABIT" SHA256.txt --target "$GITHUB_SHA" --prerelease \
-            --title "Pıtırcık Android $SURUM · ARM64" \
-            --notes "Ders gösterimi için debug imzalı Android paketi. Telefonda APK dosyasını indirip aç. Robot olmadan denemek için Örnek modu dene seçeneğini kullan. Canlı kullanım için aynı etiketteki köprüyü çalıştır."
+        run: bash .github/apk-son.sh apk-son "${{ steps.apk.outputs.ad }}" "Pıtırcık ${{ steps.apk.outputs.surum }} (${{ steps.apk.outputs.kisa }})"

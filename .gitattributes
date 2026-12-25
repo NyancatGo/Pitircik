@@ -1,0 +1,7 @@
+# Üretilmiş ses verisi ve kilit dosyası: GitHub'ın dil oranını ve farkları bozmasın.
+firmware/pitircik_ana/phrases.h linguist-generated=true -diff
+firmware/pitircik_ana/ek_sesler.h linguist-generated=true -diff
+mobil/package-lock.json linguist-generated=true
+belgeler/** linguist-documentation
+
+*.sh text eol=lf

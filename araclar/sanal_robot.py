@@ -3,7 +3,7 @@
 Köprüyü, protokolü ve telefon uygulamasını robot olmadan sınamak içindir. Yüz, bulanık mantık, ses ve Wi-Fi
 sınanmaz; bunlar için araclar/test_sanal_kart.py (gerçek firmware) ve fiziksel prova gerekir.
 
-    python araclar/kabul_koprusu.py --kayit-klasoru ciktilar/aday/deneme --port 5055      # 1. pencere
+    python araclar/kabul_koprusu.py --kayit-klasoru kayitlar/deneme --port 5055      # 1. pencere
     python araclar/sanal_robot.py --port 5055                                             # 2. pencere
 
 Komut satırında: d dokun · s <soru> · k koptu/geldi · y yeniden başla · q çık. Gerçek köprüye (5000) bağlanmaz.
