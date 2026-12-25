@@ -1,4 +1,4 @@
-import { adresiNormalizeEt } from './istasyon';
+import { adresiNormalizeEt, GirdiHatasi } from './istasyon';
 import type {
   Alarm,
   BaglantiBilgisi,
@@ -287,5 +287,6 @@ export function hataYazisi(hata: unknown): string {
     if (hata.tur === 'baglanti') return 'Köprüye ulaşılamadı.';
     return hata.message;
   }
+  if (hata instanceof GirdiHatasi) return hata.message;
   return 'Beklenmeyen bir hata oluştu.';
 }

@@ -2,7 +2,7 @@
   "expo": {
     "name": "Pıtırcık",
     "slug": "pitircik-mobil",
-    "version": "1.5.0",
+    "version": "1.5.1",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
     "scheme": "pitircik",
@@ -10,7 +10,7 @@
     "ios": {
       "supportsTablet": true,
       "bundleIdentifier": "com.pitircik.mobil",
-      "buildNumber": "10",
+      "buildNumber": "11",
       "infoPlist": {
         "NSAppTransportSecurity": {
           "NSAllowsLocalNetworking": true
@@ -24,7 +24,7 @@
     },
     "android": {
       "package": "com.pitircik.mobil",
-      "versionCode": 10,
+      "versionCode": 11,
       "blockedPermissions": [
         "android.permission.READ_EXTERNAL_STORAGE",
         "android.permission.WRITE_EXTERNAL_STORAGE",

@@ -8,6 +8,13 @@ beforeEach(() => {
   jest.restoreAllMocks();
 });
 
+test('yanlış QR ve adreste genel hata yerine nedeni yazar', () => {
+  const yazi = (is: () => unknown) => { try { is(); return ''; } catch (e) { return hataYazisi(e); } };
+  expect(yazi(() => eslestirmeCoz('https://ornek.com'))).toBe('QR kod Pıtırcık eşleştirmesi değil.');
+  expect(yazi(() => adresiNormalizeEt('ftp://ornek'))).toBe('Köprü adresi geçersiz.');
+  expect(hataYazisi(new Error('iç ayrıntı'))).toBe('Beklenmeyen bir hata oluştu.');
+});
+
 test('adres normalize edilir ve yanlış adres reddedilir', () => {
   expect(adresiNormalizeEt(' 192.168.137.1:5000/ ')).toBe('http://192.168.137.1:5000');
   expect(() => adresiNormalizeEt('')).toThrow();

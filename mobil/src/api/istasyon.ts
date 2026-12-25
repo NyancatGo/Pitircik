@@ -1,15 +1,18 @@
+/** Kullanıcının yazdığı ya da okuttuğu bilgi hatalı; mesajı olduğu gibi gösterilir. */
+export class GirdiHatasi extends Error {}
+
 export function adresiNormalizeEt(girdi: string): string {
   let adres = girdi.trim().replace(/\/+$/, '');
-  if (!adres) throw new Error('Köprü adresi boş olamaz.');
+  if (!adres) throw new GirdiHatasi('Köprü adresi boş olamaz.');
   if (!/^https?:\/\//i.test(adres)) adres = `http://${adres}`;
-  if (!/^https?:\/\/[^/?#@\\\s]+$/i.test(adres)) throw new Error('Köprü adresi geçersiz.');
+  if (!/^https?:\/\/[^/?#@\\\s]+$/i.test(adres)) throw new GirdiHatasi('Köprü adresi geçersiz.');
   try {
     const url = new URL(adres);
     if (url.hostname && url.port !== '0') return url.origin;
   } catch {
     // Adres ayrıştırıcısının hatasını kullanıcı diline çevir.
   }
-  throw new Error('Köprü adresi geçersiz.');
+  throw new GirdiHatasi('Köprü adresi geçersiz.');
 }
 
 function sorguDegeri(sorgu: string, ad: string): string {
@@ -33,11 +36,11 @@ function sorguDegeri(sorgu: string, ad: string): string {
  */
 export function eslestirmeCoz(veri: string): { adres: string; anahtar: string } {
   const eslesme = /^pitircik:\/\/eslestir\/?\?([^#\s]*)$/i.exec(veri.trim());
-  if (!eslesme) throw new Error('QR kod Pıtırcık eşleştirmesi değil.');
+  if (!eslesme) throw new GirdiHatasi('QR kod Pıtırcık eşleştirmesi değil.');
   const adres = sorguDegeri(eslesme[1], 'adres');
   const anahtar = sorguDegeri(eslesme[1], 'anahtar');
   if (!adres || !/^[A-Za-z0-9_-]{20,128}$/.test(anahtar)) {
-    throw new Error('Eşleştirme bilgileri eksik veya geçersiz.');
+    throw new GirdiHatasi('Eşleştirme bilgileri eksik veya geçersiz.');
   }
   return { adres: adresiNormalizeEt(adres), anahtar };
 }
