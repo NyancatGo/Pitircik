@@ -42,7 +42,7 @@ Pıtırcık (say *puh-tur-JUHK*) is an open robot built by students at Bartın U
 
 **On a phone, one minute.** Download the [Android app](https://github.com/NyancatGo/Pitircik/releases/tag/apk-son) (`.apk`, Android 7+, ARM64), open it and choose **Örnek modu dene** (demo mode). Every screen works with sample data.
 
-**On a computer, about five minutes.** This compiles the robot's firmware for your machine and plays the demo against the real bridge. OpenAI is faked, so you need no key.
+**On a computer, five to ten minutes.** This compiles the robot's firmware for your machine and plays the demo against the real bridge. OpenAI is faked, so you need no key.
 
 ```bash
 git clone https://github.com/NyancatGo/Pitircik.git && cd Pitircik
