@@ -24,9 +24,9 @@ jobs:
     env:
       ESP: https://espressif.github.io/arduino-esp32/package_esp32_index.json
     steps:
-      - uses: actions/checkout@v4
-      - uses: arduino/setup-arduino-cli@v2
-      - uses: actions/cache@v4
+      - uses: actions/checkout@v7
+      - uses: arduino/setup-arduino-cli@b3cda96fddef6af6c56b4c5efb5c47e2357935db # v2.1.0
+      - uses: actions/cache@v6
         with:
           path: ~/.arduino15
           key: arduino-esp32-4.0.0

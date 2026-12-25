@@ -35,7 +35,7 @@ Pıtırcık (say *puh-tur-JUHK*) is an open robot built by students at Bartın U
 ## Why it is interesting
 
 - **A mood you can inspect.** Once a second the robot turns touch, shaking and neglect into happiness and energy with 12 fuzzy rules. Press a button and its screen lists the rules firing at that moment. The app plots the same engine next to a classic threshold model.
-- **The real firmware runs in CI, without a board.** The unmodified `.ino` is compiled for a PC, connected to the real bridge, and then pressed, petted, shaken, spoken to and unplugged by a test. That is 62 of the project's 1,002 automated checks.
+- **The real firmware runs in CI, without a board.** The unmodified `.ino` is compiled for a PC, connected to the real bridge, and then pressed, petted, shaken, spoken to and unplugged by a test. That is 64 of the project's 1,023 automated checks. [How it works](araclar/sanal_kart/README.md).
 - **A complete voice assistant in Turkish.** Speech in, speech out, tools for weather, alarms, timers and lists, and a memory of the last ten turns. The API key never leaves your computer. When the internet is down, the robot still talks with phrases stored in flash.
 
 ## Try it without hardware
@@ -47,10 +47,13 @@ Pıtırcık (say *puh-tur-JUHK*) is an open robot built by students at Bartın U
 ```bash
 git clone https://github.com/NyancatGo/Pitircik.git && cd Pitircik
 pip install -r kopru/requirements.txt ziglang   # Python 3.11+, ziglang is a C++ compiler
-arduino-cli lib install --no-deps "ArduinoJson@7.4.3" "eFLL@1.5.1" "FluxGarage RoboEyes@1.1.1"
-arduino-cli lib install --no-deps "Adafruit BusIO@1.17.4" "Adafruit GFX Library@2.0.0" "Adafruit SSD1306@2.5.18"
+arduino-cli lib install --no-deps "ArduinoJson@7.4.3" "eFLL@1.5.1" "Adafruit BusIO@1.17.4"
+arduino-cli lib install --no-deps "Adafruit GFX Library@2.0.0" "Adafruit SSD1306@2.5.18"
+arduino-cli lib install --no-deps "FluxGarage RoboEyes@1.1.1"
 python araclar/test_sanal_kart.py demo
 ```
+
+[The virtual board](araclar/sanal_kart/README.md) can also be driven from a few lines of Python: tap it, shake it, read its screen.
 
 ## How it works
 
@@ -67,10 +70,10 @@ flowchart TB
 
 | Folder | What is inside |
 |:---|:---|
-| [`firmware/`](firmware/pitircik_ana) | The robot: three FreeRTOS tasks for the face and mood, the network and audio, and short sounds |
+| [`firmware/`](firmware/pitircik_ana) | The robot: FreeRTOS tasks for buttons and touch, the face and mood, the network and audio, and short sounds |
 | [`kopru/`](kopru) | The bridge: streaming answers sentence by sentence, 23 tools, alarms, the phone API |
 | [`mobil/`](mobil) | The app: live face, rule view, 3D control surface, chat, alarms |
-| [`araclar/`](araclar) | Virtual board, Wi-Fi setup window, endurance test |
+| [`araclar/`](araclar) | [Virtual board](araclar/sanal_kart/README.md), Wi-Fi setup window, endurance test |
 
 The robot keeps its own mood, timers and face. If the bridge disappears, it carries on and reconnects by itself.
 
@@ -86,6 +89,29 @@ Mamdani inference with min, max and centroid. It runs on the board with [eFLL](h
 
 Four rules fire together (R2 and R7 at 0.50, R3 and R8 at 0.20) and give **happiness 73.3** and **energy 73.3**. Above 65 the eyes smile, below 35 they look tired. In a sweep of 100 small steps per input, the largest jump between neighbouring results is 3.41 points; the threshold model we compare it with jumps 35 to 70. [All 12 rules and the sets](#12-kural) · [method](belgeler/DENEY_VE_KARAKTER.md) (Turkish)
 
+## The app
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="belgeler/gorseller/mobil-1.4.1/ana-koyu.webp">
+    <img src="belgeler/gorseller/mobil-1.4.1/ana-acik.webp" width="160" alt="Home screen: the robot's face with happiness, energy and temperature">
+  </picture>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="belgeler/gorseller/mobil-1.4.1/beyin-koyu.webp">
+    <img src="belgeler/gorseller/mobil-1.4.1/beyin-acik.webp" width="160" alt="Rule view: three sliders for affection, shaking and neglect, and the rules they fire">
+  </picture>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="belgeler/gorseller/mobil-1.4.1/deney-koyu.webp">
+    <img src="belgeler/gorseller/mobil-1.4.1/deney-acik.webp" width="160" alt="Experiment: a 3D control surface next to the classic threshold model">
+  </picture>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="belgeler/gorseller/mobil-1.4.1/karakter-koyu.webp">
+    <img src="belgeler/gorseller/mobil-1.4.1/karakter-acik.webp" width="160" alt="Character: heart eyes with bond, trust and affection scores">
+  </picture>
+</p>
+
+Live face, the rules as they fire, a 3D control surface, chat, alarms and games. The interface is in Turkish. Screens are from version 1.4.1 in demo mode, with sample values.
+
 ## Build one
 
 You need an ESP32-S3 N16R8 board, an SSD1306 screen, an INMP441 microphone, a MAX98357A amplifier with a speaker, an MPU6050, a TTP223B touch sensor, two buttons, a Windows PC and an OpenAI API key. The [parts and pins](#parçaları) and the [setup steps](#kurulum) are in Turkish; commands and pin numbers read the same in any language, and [an English build guide](https://github.com/NyancatGo/Pitircik/issues/8) is an open task.
@@ -95,9 +121,9 @@ You need an ESP32-S3 N16R8 board, an SSD1306 screen, an INMP441 microphone, a MA
 | | |
 |:---|:---|
 | **Versions** | Robot 2.5.2, app 1.5.1 · [changelog](CHANGELOG.md) |
-| **Tried on the real robot** | 2.5.1 on 23 and 24 December 2026: 22 answers in 31 minutes with no crash or restart, first sound a median of 5.3 s after releasing the button. 2.5.2 has only run on the virtual board so far. |
+| **Tried on the real robot** | 2.5.1 on 23 December 2026: 22 answers in 31 minutes with no crash or restart, first sound a median of 5.3 s after releasing the button. 2.5.2 has only run on the virtual board so far. |
 | **Not measured yet** | Real hand claps, a 30-minute endurance run on the robot |
-| **Coming up** | OpenAI retires the current voice model on 6 January 2027. The bridge switches to its successor by itself; it still needs [a listening test on the robot](https://github.com/NyancatGo/Pitircik/issues/15). |
+| **Coming up** | OpenAI retires the current voice model on 6 January 2027. The bridge switches to its successor by itself. By keeping the connection open it now makes a sentence in 1.1 s, against 4.1 s before and 1.5 s with the old model (median of 10). It still needs [a listening test on the robot](https://github.com/NyancatGo/Pitircik/issues/15). |
 
 Plans live in the [issues](https://github.com/NyancatGo/Pitircik/issues). Start with a [good first issue](https://github.com/NyancatGo/Pitircik/labels/good%20first%20issue) and the [contributing guide](CONTRIBUTING.md); English is welcome.
 
@@ -192,7 +218,7 @@ flowchart TB
 - **Köprü** bilgisayarda çalışır. Sesi OpenAI'ye gönderir, cevabı ve seslendirmesini alır, hava ve haber gibi araçları kullanır. İlk cümle çalarken sonraki cümle hazırlanır.
 - **Telefon** robota değil köprüye bağlanır. Robotu izler, komutlarını köprü üzerinden gönderir.
 
-Kartta FreeRTOS ile üç ana görev paralel çalışır: `uiTask` gözlere, sensörlere ve bulanık mantığa, `netTask` Wi-Fi'a, mikrofona ve hoparlöre, `hmmTask` kısa tepki seslerine bakar. Robotun o an ne yaptığını bir durum makinesi belirler:
+Kartta FreeRTOS ile üç ana görev ve düğmeleri örnekleyen küçük bir görev paralel çalışır: `uiTask` gözlere, sensörlere ve bulanık mantığa, `netTask` Wi-Fi'a, mikrofona ve hoparlöre, `hmmTask` kısa tepki seslerine bakar. Robotun o an ne yaptığını bir durum makinesi belirler:
 
 ```mermaid
 stateDiagram-v2
@@ -476,14 +502,14 @@ Fazlası [takım kılavuzunun 8. bölümünde](belgeler/README_TAKIM.md#8-sık-s
 
 ## Testler ve güncel durum
 
-Güncel sürümler robot **2.5.2** ve uygulama **1.5.1**. 1.002 otomatik kontrol var ve [her pull request'te çalışıyor](https://github.com/NyancatGo/Pitircik/actions/workflows/test.yml):
+Güncel sürümler robot **2.5.2** ve uygulama **1.5.1**. 1.023 otomatik kontrol var ve [her pull request'te çalışıyor](https://github.com/NyancatGo/Pitircik/actions/workflows/test.yml):
 
 | Ne deneniyor? | Kontrol |
 |:---|---:|
-| Köprü | 561 kontrol, 56 protokol, alarm, hız ve hata testi, 18 karakter testi |
+| Köprü | 561 kontrol, 75 protokol, alarm, ses ve hata testi, 18 karakter testi |
 | Asistan araçları | 57 |
 | Telefon uygulaması | 120 test, TypeScript ve ESLint |
-| Robotun gerçek yazılımı, bilgisayardaki sanal kartta | 62 |
+| Robotun gerçek yazılımı, bilgisayardaki [sanal kartta](araclar/sanal_kart/README.md) | 64 |
 | Köprü protokolü, sanal robotla | 13 |
 | Dayanıklılık aracı, sahte sunucuyla | 28 |
 | Alkış, butonsuz dinleme ve duruş algılama | 31 |
@@ -530,6 +556,7 @@ npm test
 - Köprü yalnız izinli yerel ağlardan istek kabul eder. Telefon ayrıca eşleştirme anahtarı ister.
 - Sorduğun soru cevap için OpenAI'ye gider. Köprü ses kaydını saklamaz, soru ve cevap metnini yalnız bilgisayardaki `kayitlar/` klasörüne yazar. Bu klasör depoya girmez.
 - Günde 300 istek ve soru başına 6 saniyelik kayıt sınırı bütçeyi korur.
+- Robotun sesi yapay zekâyla üretilir, bir insanın kaydı değildir.
 
 ## Depoda ne nerede?
 

@@ -38,7 +38,7 @@ import asistan_araclari  # noqa: E402
 import dogru_saat  # noqa: E402
 import robot_kimlik  # noqa: E402
 import uygulama_api  # noqa: E402
-from tts_realtime import realtime_pcm_24k  # noqa: E402
+from tts_realtime import realtime_hazirla, realtime_pcm_24k  # noqa: E402
 from tts_windows import windows_pcm16k  # noqa: E402
 
 app = Flask(__name__)
@@ -345,6 +345,24 @@ def _tts_realtime_mi(client) -> bool:
         return ayarlar.TTS_REALTIME_ONCELIKLI or (client is not None and _tts_realtime_istemcisi is client)
 
 
+def _ses_yolu_sec(client, bugun, mevcut=None):
+    """Açılışta: Speech modeli kapandıysa ilk soruda hata beklenmesin, doğrudan Realtime seçilsin.
+    mevcut: hesabın gördüğü modeller; alınamadıysa None (o zaman yalnız tarihe bakılır)."""
+    global _tts_realtime_istemcisi
+    if ayarlar.TTS_SPEECH_ZORLA or (mevcut and ayarlar.TTS_REALTIME_MODEL not in mevcut):
+        return
+    if bugun >= ayarlar.TTS_MODEL_KAPANIS or (mevcut and ayarlar.TTS_MODEL not in mevcut):
+        with _tts_sabit_kilit:
+            _tts_realtime_istemcisi = client
+
+
+def _ses_hazirla():
+    """Realtime ses kullanılıyorsa bağlantılarını şimdiden aç: soru yazıya çevrilip cevaplanırken hazır olurlar."""
+    if _client is not None and _tts_realtime_mi(_client):
+        realtime_hazirla(_client, ayarlar.TTS_REALTIME_MODEL, ayarlar.TTS_SES, ayarlar.TTS_HIZ, ayarlar.TTS_ZAMAN_ASIMI,
+                         min(2, ayarlar.SICAK_BAGLANTI), ayarlar.SICAK_BAGLANTI_SORU_SN)
+
+
 def _tts_model_16k(client, model: str, cumle: str, talimat: str) -> np.ndarray:
     ses, hiz = ayarlar.TTS_SES, ayarlar.TTS_HIZ
     anahtar = (id(client), model, ses, hiz, talimat, cumle) if cumle in _TTS_SABIT_METINLER else None
@@ -357,7 +375,8 @@ def _tts_model_16k(client, model: str, cumle: str, talimat: str) -> np.ndarray:
     for deneme in range(2):
         try:
             if model == ayarlar.TTS_REALTIME_MODEL:
-                ham = realtime_pcm_24k(client, model, cumle, ses, hiz, talimat, ayarlar.TTS_ZAMAN_ASIMI)
+                ham = realtime_pcm_24k(client, model, cumle, ses, hiz, talimat, ayarlar.TTS_ZAMAN_ASIMI,
+                                       acik=ayarlar.SICAK_BAGLANTI, bosta_sn=ayarlar.SICAK_BAGLANTI_SORU_SN)
             else:
                 r = client.audio.speech.create(
                     model=model, voice=ses, input=cumle,
@@ -630,8 +649,11 @@ def _model_yok(exc) -> bool:
 
 def _sona_at(liste, model):
     """Bulunamayan modeli listenin sonuna at; sonraki isteklerde gecikme olmasin."""
-    if model in liste and len(liste) > 1:
-        liste.remove(model)
+    if len(liste) > 1:
+        try:
+            liste.remove(model)
+        except ValueError:          # yok, ya da aynı anda başka bir istek de taşıyor
+            return
         liste.append(model)
 
 
@@ -1223,6 +1245,7 @@ def _isinma_dongusu(bas: float):
                     _llm_basarili_isaretle()     # hata da olsa bir aralık bekle
             if _client is not None and _sicak_gerekli(time.monotonic(), bas):
                 _baglantilari_tazele(_client)
+                _ses_hazirla()
         except Exception:  # noqa: BLE001
             pass
         uygulama_api.robot_uyandi.wait(15)       # robot uyanınca beklemeden hazırlan
@@ -2107,10 +2130,11 @@ class SesParcalari:
                 return None, False, "eksik"
             return None, False, "yok"
 
-    def hepsi(self, zaman_asimi: float) -> bytes:
+    def hepsi(self, zaman_asimi: float):
+        """(ses, bitti mi, eksik mi): üçü aynı andan. Ayrı okunursa yarım ses tamam sanılabilir."""
         with self.kosul:
             self.kosul.wait_for(lambda: self.bitti, timeout=zaman_asimi)
-            return b"".join(self.parcalar)
+            return b"".join(self.parcalar), self.bitti, self.eksik
 
 
 _AUDIO_TAZE_SN = 60.0
@@ -2476,6 +2500,7 @@ def _on_kontrol():
         return jsonify({"hata": "Günlük sayaç dosyası okunamadı veya yazılamadı."}), 503
     if not izin:
         return jsonify({"hata": "gunluk sinir asildi"}), 429
+    _ses_hazirla()
     return None
 
 
@@ -2552,8 +2577,8 @@ def ask():
 @app.route("/ask_text", methods=["POST"])
 def ask_text():
     t0 = time.time()
-    veri = request.get_json(silent=True) or {}
-    soru = str(veri.get("soru", "")).strip()
+    veri = uygulama_api._istek_nesnesi()
+    soru = str(veri.get("soru") or "").strip()
     if not soru:
         return jsonify({"hata": "soru bos"}), 400
     on = _on_kontrol()
@@ -2601,8 +2626,8 @@ def _duygu_sec(ham, varsayilan="notr"):
 def soyle():
     """Sayaç/hatırlatma çalınca robot hazır metni sesletir. LLM yok, hafızaya yazılmaz."""
     t0 = time.time()
-    veri = request.get_json(silent=True) or {}
-    metin = str(veri.get("metin", "")).strip()
+    veri = uygulama_api._istek_nesnesi()
+    metin = str(veri.get("metin") or "").strip()
     if not metin:
         return jsonify({"hata": "metin bos"}), 400
     if len(metin) > _SOYLE_MAX:
@@ -2747,10 +2772,10 @@ def audio(kimlik):
         uygulama_api.robot_sesi(True, len(kayit) / (2 * ayarlar.SAMPLE_RATE_ESP))
         return _pcm_cevabi(kayit)
     if p is None:                                   # parçalı kaydın tamamı (hata ayıklama için)
-        pcm = kayit.hepsi(2 * ayarlar.PARCA_BEKLEME_SN)
-        if not kayit.bitti:
+        pcm, bitti, eksik = kayit.hepsi(2 * ayarlar.PARCA_BEKLEME_SN)
+        if not bitti:
             return jsonify({"hata": "parca zaman asimi"}), 504
-        if kayit.eksik:
+        if eksik:
             with _audio_lock:
                 _cache_cikar_kilitli(kimlik)
             return jsonify({"hata": "ses uretimi yarida kesildi"}), 502
@@ -2817,7 +2842,10 @@ def modelleri_dogrula():
         mevcut = {m.id for m in _client.models.list()}
     except Exception as e:  # noqa: BLE001
         log(f"  [MODEL] liste alinamadi ({type(e).__name__}); istek aninda yedege gecilecek")
+        _ses_yolu_sec(_client, dogru_saat.simdi().date())
         return
+    _ses_yolu_sec(_client, dogru_saat.simdi().date(), mevcut)
+    log(f"  [MODEL] TTS: {ayarlar.TTS_REALTIME_MODEL if _tts_realtime_mi(_client) else ayarlar.TTS_MODEL}")
     for ad, liste in (("STT", "_stt_modeller"), ("LLM", "_llm_modeller")):
         mevcut_liste = [m for m in globals()[liste] if m in mevcut]
         if mevcut_liste:

@@ -287,7 +287,9 @@ def kos(a):
     kayit.mkdir(parents=True, exist_ok=True)
     bas_zaman = datetime.now()
     bas_gun = bas_zaman.date()
-    bas_satirlar = {bas_gun: jsonl_satir_sayisi(kayit, bas_gun)}
+    # Köprü günlüğü internetten denetlenen tarihle yazar; laptop saati yanlışsa bir gün oynayabilir.
+    bir_gun = timedelta(days=1)
+    bas_satirlar = {gun: jsonl_satir_sayisi(kayit, gun) for gun in (bas_gun - bir_gun, bas_gun, bas_gun + bir_gun)}
     csv_yol = kayit / f"dayaniklilik_{bas_zaman:%Y%m%d_%H%M%S}.csv"
 
     toplam_sn = a.sure_dk * 60.0
@@ -383,7 +385,7 @@ def kos(a):
         yaz("test_bitti")
 
     bitis_gun = datetime.now().date()
-    yeni = test_kayitlarini_sec(jsonl_yeni_kayitlar(kayit, bas_gun, bitis_gun, bas_satirlar), kabul_edilen_sorular)
+    yeni = test_kayitlarini_sec(jsonl_yeni_kayitlar(kayit, bas_gun - bir_gun, bitis_gun + bir_gun, bas_satirlar), kabul_edilen_sorular)
     ozet = ozet_hesapla(ornekler, gonderilen, yeni)
     _, nedenler = t15_karar(ozet, hedef_soru)
     for durum, sayi in ara_sonuclar.items():

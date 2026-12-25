@@ -46,13 +46,13 @@ def oku():
 def _yaz(veri):
     yol = _yol()
     yol.parent.mkdir(parents=True, exist_ok=True)
-    with tempfile.NamedTemporaryFile("w", encoding="utf-8", dir=yol.parent, delete=False) as f:
-        try:
+    f = tempfile.NamedTemporaryFile("w", encoding="utf-8", dir=yol.parent, delete=False)
+    try:
+        with f:                             # Windows açık dosyayı ne taşır ne siler: önce kapansın
             json.dump(veri, f, ensure_ascii=False)
-            f.close()
-            os.replace(f.name, yol)
-        finally:
-            Path(f.name).unlink(missing_ok=True)
+        os.replace(f.name, yol)
+    finally:
+        Path(f.name).unlink(missing_ok=True)
 
 
 def ayarla(veri, *, surumu_denetle=False, silme_revizyonu=None):
