@@ -15,6 +15,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import adpcm  # noqa: E402
 import pitircik_cumleler as P  # noqa: E402
 from pitircik_kopru import resample_24k_to_16k  # noqa: E402  (pitircik_cumleler kopru yolunu ekler)
+from tts_realtime import cumle_24k  # noqa: E402
 import ayarlar  # noqa: E402
 
 CIKTI = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "firmware", "pitircik_ana", "ek_sesler.h")
@@ -63,10 +64,8 @@ SESLER = [
 
 
 def sentez(client, metin: str, ek_talimat: str) -> bytes:
-    r = client.audio.speech.create(model=ayarlar.TTS_MODEL, voice=ayarlar.TTS_SES, input=metin,
-                                   instructions=f"{ayarlar.TTS_TALIMAT} {ek_talimat}", speed=ayarlar.TTS_HIZ,
-                                   response_format="pcm")
-    return P.isle(resample_24k_to_16k(r.content))       # 16 kHz s16le, hazır cümlelerle aynı seviye
+    ham = cumle_24k(client, metin, f"{ayarlar.TTS_TALIMAT} {ek_talimat}")
+    return P.isle(resample_24k_to_16k(ham))       # 16 kHz s16le, hazır cümlelerle aynı seviye
 
 
 def c_dizi(ad: str, veri: bytes, ornek: int) -> str:

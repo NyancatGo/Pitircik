@@ -7,7 +7,7 @@ dengeleyici), 16 kHz / 16-bit / mono yapar ve ESP32'ye gömülecek phrases.h dos
 Ses yüksekliği, köprü sesinin ESP32'de /ses 85 ile çalındığı hâline eşitlenir (cümleler ses çarpanından geçmez).
 
 Modlar:
-  --openai   (varsayılan) köprüyle AYNI ses: OpenAI gpt-4o-mini-tts, OPENAI_API_KEY ortam değişkeni gerekir
+  --openai   (varsayılan) köprüyle AYNI ses: OpenAI, OPENAI_API_KEY ortam değişkeni gerekir
   --edge     yedek: Edge-TTS tr-TR-EmelNeural -> ffmpeg
   --mp3-dir  hazır ses dosyalarından (ffmpeg gerekir)
 
@@ -30,6 +30,7 @@ AYIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "kopru")
 sys.path.insert(0, os.path.abspath(AYIR))
 import ayarlar  # noqa: E402
 from pitircik_kopru import postprocess_pcm16k, resample_24k_to_16k  # noqa: E402  (köprüyle aynı ses işleme)
+from tts_realtime import cumle_24k  # noqa: E402
 
 SAMPLE_RATE = 16000
 # Köprü sesi NORMALIZE_TARGET_DBFS tepesinde üretilir ve ESP32'de /ses ESP_SES ile çalınır.
@@ -76,9 +77,7 @@ def sentez_edge(metin: str, ses: str, tmp: str, i: int) -> np.ndarray:
 
 
 def sentez_openai(client, metin: str) -> np.ndarray:
-    r = client.audio.speech.create(model=ayarlar.TTS_MODEL, voice=ayarlar.TTS_SES, input=metin,
-                                   instructions=ayarlar.TTS_TALIMAT, speed=ayarlar.TTS_HIZ, response_format="pcm")
-    return resample_24k_to_16k(r.content)
+    return resample_24k_to_16k(cumle_24k(client, metin, ayarlar.TTS_TALIMAT))
 
 
 def c_dizi(veri: bytes, ad: str) -> str:

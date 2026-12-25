@@ -1,4 +1,5 @@
 """Çevrimdışı alarm, imza ve yeni API sözleşmesi kontrolleri."""
+import asyncio
 import io
 import json
 import os
@@ -8,6 +9,7 @@ import tempfile
 import threading
 import time
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from email.utils import format_datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -23,6 +25,7 @@ import ayarlar
 import dogru_saat
 import pitircik_kopru as K
 import robot_kimlik as R
+import tts_realtime as T
 import uygulama_api as U
 
 
@@ -1016,6 +1019,200 @@ class Duzeltmeler252(unittest.TestCase):
         for ifade, sonuc in (("round(10/3,2)", 3.33), ("round(10/3, 2)", 3.33), ("round(3,14159,2)", 3.14), ("round(3,6)", 4),
                              ("round((1+2)/7,3)", 0.429), ("3,5+1", 4.5)):
             self.assertEqual(K.asistan_araclari._hesapla({"ifade": ifade}, {})[0].get("deger"), sonuc, ifade)
+
+
+class _SahteRealtime:
+    """openai.AsyncOpenAI yerine. Her cümlenin sesi kendi metnidir; davranis(kaçıncı bağlantı, metin) bozukluk seçer."""
+
+    def __init__(self, davranis=lambda no, metin: None, acilis_sn=0.0):
+        self.davranis, self.acilis_sn = davranis, acilis_sn
+        self.acilan = self.kapanan = 0
+        self.kilit = threading.Lock()
+
+    def __call__(self, **_):
+        return self
+
+    async def __aenter__(self):
+        return SimpleNamespace(realtime=SimpleNamespace(connect=lambda **_: self._Hat(self)))
+
+    async def __aexit__(self, *_):
+        pass
+
+    @staticmethod
+    def ses(metin):
+        ham = metin.encode()
+        return ham + b" " * (len(ham) % 2)
+
+    class _Hat:
+        def __init__(self, ust):
+            self.ust, self.olaylar = ust, asyncio.Queue()
+            self.session = SimpleNamespace(update=self._bos)
+            self.response = SimpleNamespace(create=self._iste)
+
+        async def __aenter__(self):
+            await asyncio.sleep(self.ust.acilis_sn)
+            with self.ust.kilit:
+                self.ust.acilan += 1
+                self.no = self.ust.acilan
+            if self.ust.davranis(self.no, None) == "acilmaz":
+                raise ConnectionError("ağ yok")
+            return self
+
+        async def __aexit__(self, *_):
+            with self.ust.kilit:
+                self.ust.kapanan += 1
+
+        async def _bos(self, **_):
+            self.olaylar.put_nowait(SimpleNamespace(type="session.updated"))
+
+        async def _iste(self, *, response):
+            metin = response["input"][0]["content"][0]["text"]
+            d = self.ust.davranis(self.no, metin)
+            if d == "kopuk":
+                raise ConnectionError("hat kopuk")
+            if d == "sessiz":
+                return
+            bekle = d if isinstance(d, float) else 0.0
+            asyncio.get_running_loop().call_later(bekle, self._cevapla, metin)
+
+        def _cevapla(self, metin):
+            import base64
+            self.olaylar.put_nowait(SimpleNamespace(type="response.created"))
+            self.olaylar.put_nowait(SimpleNamespace(type="response.output_audio.delta", delta=base64.b64encode(self.ust.ses(metin)).decode()))
+            self.olaylar.put_nowait(SimpleNamespace(type="response.done", response=SimpleNamespace(status="completed")))
+            self.olaylar.put_nowait(SimpleNamespace(type="rate_limits.updated"))         # cevaptan sonra gelen bilgi olayı
+
+        def __aiter__(self):
+            return self
+
+        async def __anext__(self):
+            return await self.olaylar.get()
+
+
+class RealtimeHavuzu(unittest.TestCase):
+    """6 Ocak 2027'den sonraki ses yolu: bağlantı açık kalır, kopunca yenilenir, cümleler karışmaz."""
+
+    def kur(self, **k):
+        s = _SahteRealtime(**k)
+        self.enterContext(patch("openai.AsyncOpenAI", s))
+        self.enterContext(patch.object(T, "_havuz", T._Havuz()))
+        self.enterContext(patch.object(T, "_ILK_OLAY_SN", 0.3))
+        self.c = SimpleNamespace(api_key="x", base_url=None, websocket_base_url=None, organization=None, project=None)
+        return s
+
+    def soyle(self, metin, acik=3, sinir=3, bosta=300):
+        return T.realtime_pcm_24k(self.c, "m", metin, "sage", 1.15, "Doğal.", sinir, acik=acik, bosta_sn=bosta)
+
+    def bekle(self, kosul):
+        son = time.monotonic() + 3
+        while not kosul() and time.monotonic() < son:
+            time.sleep(0.01)
+        self.assertTrue(kosul())
+
+    def test_ikinci_cumle_ayni_baglantidan(self):
+        s = self.kur()
+        for m in ("Merhaba.", "Nasılsın?", "Görüşürüz."):
+            self.assertEqual(self.soyle(m), s.ses(m))
+        self.assertEqual((s.acilan, s.kapanan), (1, 0))
+
+    def test_kapaliyken_eski_davranis(self):
+        s = self.kur()
+        self.soyle("Bir."), self.soyle("İki.")
+        self.assertEqual(s.acilan, 1)
+        s = self.kur()
+        self.soyle("Bir.", acik=0), self.soyle("İki.", acik=0)
+        self.bekle(lambda: (s.acilan, s.kapanan) == (2, 2))
+
+    def test_paralel_cumleler_karismaz_ve_havuz_sinirli(self):
+        s = self.kur(davranis=lambda no, m: 0.05)
+        metinler = [f"Cümle {i}." for i in range(6)]
+        with ThreadPoolExecutor(6) as ex:
+            self.assertEqual(list(ex.map(self.soyle, metinler)), [s.ses(m) for m in metinler])
+        self.assertEqual(s.acilan, 6)
+        self.bekle(lambda: s.kapanan == 3)                          # 3'ü açık bekler
+        self.soyle("Yedi.")
+        self.assertEqual(s.acilan, 6)
+
+    def test_kopan_baglanti_ayni_cumleyi_yenisinden_ister(self):
+        for bozuk in ("kopuk", "sessiz"):
+            s = self.kur(davranis=lambda no, m, b=bozuk: b if no == 1 and m == "İki." else None)
+            self.soyle("Bir.")
+            bas = time.monotonic()
+            self.assertEqual(self.soyle("İki."), s.ses("İki."))
+            self.assertLess(time.monotonic() - bas, 1.5)
+            self.assertEqual(s.acilan, 2)
+            self.bekle(lambda: s.kapanan == 1)
+
+    def test_yeni_baglantinin_hatasi_gizlenmez(self):
+        self.kur(davranis=lambda no, m: "acilmaz")
+        with self.assertRaises(ConnectionError):
+            self.soyle("Bir.")
+        s = self.kur(davranis=lambda no, m: "sessiz" if m == "Bir." else None)
+        with self.assertRaises(TimeoutError):
+            self.soyle("Bir.", sinir=0.3)
+        self.assertEqual(self.soyle("İki."), s.ses("İki."))         # zaman aşan bağlantı yeniden kullanılmaz
+        self.assertEqual(s.acilan, 2)
+
+    def test_gec_kalan_cevap_sonrakine_karismaz(self):
+        s = self.kur(davranis=lambda no, m: 0.6 if m == "Yavaş." else None)
+        with self.assertRaises(TimeoutError):
+            self.soyle("Yavaş.", sinir=0.2)
+        time.sleep(0.6)
+        self.assertEqual(self.soyle("Hızlı."), s.ses("Hızlı."))
+
+    def test_soru_gelince_hazirlanan_baglanti_kullanilir(self):
+        s = self.kur(acilis_sn=0.4)
+        T.realtime_hazirla(self.c, "m", "sage", 1.15, 3, 2)
+        time.sleep(0.15)                                            # daha açılıyorlar: yenisi açılmaz, beklenir
+        bas = time.monotonic()
+        with ThreadPoolExecutor(2) as ex:
+            self.assertEqual(list(ex.map(self.soyle, ("Bir.", "İki."))), [s.ses("Bir."), s.ses("İki.")])
+        self.assertLess(time.monotonic() - bas, 0.38)
+        self.assertEqual(s.acilan, 2)
+        T.realtime_hazirla(self.c, "m", "sage", 1.15, 3, 2)         # ikisi de açık: yenisi gerekmez
+        time.sleep(0.5)
+        self.assertEqual(s.acilan, 2)
+
+    def test_hazirlik_basarisizsa_soru_yine_cevaplanir(self):
+        s = self.kur(davranis=lambda no, m: "acilmaz" if no == 1 else None)
+        T.realtime_hazirla(self.c, "m", "sage", 1.15, 3, 1)
+        time.sleep(0.1)
+        self.assertEqual(self.soyle("Bir."), s.ses("Bir."))
+
+    def test_bosta_kalan_baglanti_kapanir(self):
+        s = self.kur()
+        self.soyle("Bir.", bosta=0.05)
+        self.bekle(lambda: s.kapanan == 1)
+        self.soyle("İki.", bosta=0.05)
+        self.assertEqual(s.acilan, 2)
+
+    def test_kapanis_gunu_dogrudan_yeni_ses(self):
+        gun, hepsi = ayarlar.TTS_MODEL_KAPANIS, {ayarlar.TTS_MODEL, ayarlar.TTS_REALTIME_MODEL}
+        for bugun, mevcut, zorla, yeni in ((gun - timedelta(days=1), hepsi, False, False), (gun, hepsi, False, True), (gun, None, False, True),
+                                           (gun - timedelta(days=9), hepsi - {ayarlar.TTS_MODEL}, False, True),
+                                           (gun, {ayarlar.TTS_MODEL}, False, False), (gun, hepsi, True, False)):
+            c = object()
+            with patch.object(K, "_tts_realtime_istemcisi", None), patch.object(ayarlar, "TTS_REALTIME_ONCELIKLI", False), \
+                    patch.object(ayarlar, "TTS_SPEECH_ZORLA", zorla):
+                K._ses_yolu_sec(c, bugun, mevcut)
+                self.assertEqual(K._tts_realtime_mi(c), yeni, (bugun, mevcut, zorla))
+
+    def test_soru_gelince_yalniz_yeni_seste_hazirlanir(self):
+        c = object()
+        for oncelikli in (False, True):
+            with patch.object(K, "_client", c), patch.object(ayarlar, "TTS_REALTIME_ONCELIKLI", oncelikli), \
+                    patch.object(K, "sayac_kontrol_ve_artir", return_value=True), patch.object(K, "realtime_hazirla") as h:
+                self.assertIsNone(K._on_kontrol())
+                self.assertEqual(h.call_count, int(oncelikli))
+
+    def test_hazir_cumle_araci_kapanistan_sonra_da_calisir(self):
+        speech = SimpleNamespace(create=lambda **_: SimpleNamespace(content=b"eski"))
+        c = SimpleNamespace(audio=SimpleNamespace(speech=speech))
+        gun = ayarlar.TTS_MODEL_KAPANIS
+        with patch.object(ayarlar, "TTS_REALTIME_ONCELIKLI", False), patch.object(ayarlar, "TTS_SPEECH_ZORLA", False), \
+                patch.object(T, "realtime_pcm_24k", return_value=b"yeni"):
+            self.assertEqual(T.cumle_24k(c, "Merhaba.", "", gun - timedelta(days=1)), b"eski")
+            self.assertEqual(T.cumle_24k(c, "Merhaba.", "", gun), b"yeni")
 
 
 class _HemenYap:

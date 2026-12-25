@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 """Pıtırcık köprüsü ayarları. API anahtarı BURADA YOKTUR (yalnızca OPENAI_API_KEY ortam değişkeni)."""
 import os
+from datetime import date
 from pathlib import Path
 
 import dogru_saat
@@ -37,9 +38,11 @@ LLM_MODELLER = ["gpt-6-luna", "gpt-5.4-nano"]
 HIZLI_YOL = os.getenv("PITIRCIK_HIZLI_YOL", "1").strip() != "0"
 # Standart USD/milyon token: giriş, önbellek okuma, çıkış.
 LLM_FIYATLARI = {"gpt-6-luna": (0.10, 0.01, 0.50), "gpt-5.4-nano": (0.20, 0.02, 1.25)}
-TTS_MODEL = "gpt-4o-mini-tts"   # 6 Ocak 2027'de kapanacak; demo öncesi kullanılır
+TTS_MODEL = "gpt-4o-mini-tts"
+TTS_MODEL_KAPANIS = date(2027, 1, 6)    # OpenAI bu gün kapatıyor: köprü o günden sonra doğrudan Realtime ile açılır
 TTS_REALTIME_MODEL = "gpt-realtime-2.1-mini"
 TTS_REALTIME_ONCELIKLI = os.getenv("PITIRCIK_TTS_SAGLAYICI", "").strip().lower() == "realtime"
+TTS_SPEECH_ZORLA = os.getenv("PITIRCIK_TTS_SAGLAYICI", "").strip().lower() == "speech"      # tarih gelse de eskisini dene
 TTS_SES = "sage"
 TTS_HIZ = 1.15
 TTS_ALTERNATIF_SESLER = ["coral", "nova", "shimmer", "sage"]
@@ -106,6 +109,7 @@ ISINMA_SURE_SN = 7200
 # Açık tutulan OpenAI bağlantısı sayısı. İstemci 5 sn boş kalan bağlantıyı kapatıyordu: her soruda yazıya çevirme ve ilk
 # cümlenin sesi yeni bağlantının el sıkışmasını beklerdi (telefon internetinde soru başına ~0,3 sn). Robot uyanıkken
 # boştaki bağlantılar 15 sn'de bir ücretsiz bir istekle (model bilgisi) açık tutulur. PITIRCIK_SICAK_BAGLANTI=0 kapatır.
+# Realtime sesin bağlantıları da aynı sayıda ve aynı süreyle açık kalır (tts_realtime.py); açık durmak ücretsizdir.
 SICAK_BAGLANTI = 0 if os.getenv("PITIRCIK_SICAK_BAGLANTI", "1").strip() == "0" else 3
 SICAK_BAGLANTI_OMUR_SN = 45     # tazeleme aralığından uzun, operatörün boş bağlantıyı düşürme süresinden kısa
 SICAK_BAGLANTI_SORU_SN = 300    # robot uyusa da son sorudan sonra bu kadar açık kalır

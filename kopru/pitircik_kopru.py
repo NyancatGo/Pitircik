@@ -38,7 +38,7 @@ import asistan_araclari  # noqa: E402
 import dogru_saat  # noqa: E402
 import robot_kimlik  # noqa: E402
 import uygulama_api  # noqa: E402
-from tts_realtime import realtime_pcm_24k  # noqa: E402
+from tts_realtime import realtime_hazirla, realtime_pcm_24k  # noqa: E402
 from tts_windows import windows_pcm16k  # noqa: E402
 
 app = Flask(__name__)
@@ -345,6 +345,24 @@ def _tts_realtime_mi(client) -> bool:
         return ayarlar.TTS_REALTIME_ONCELIKLI or (client is not None and _tts_realtime_istemcisi is client)
 
 
+def _ses_yolu_sec(client, bugun, mevcut=None):
+    """Açılışta: Speech modeli kapandıysa ilk soruda hata beklenmesin, doğrudan Realtime seçilsin.
+    mevcut: hesabın gördüğü modeller; alınamadıysa None (o zaman yalnız tarihe bakılır)."""
+    global _tts_realtime_istemcisi
+    if ayarlar.TTS_SPEECH_ZORLA or (mevcut and ayarlar.TTS_REALTIME_MODEL not in mevcut):
+        return
+    if bugun >= ayarlar.TTS_MODEL_KAPANIS or (mevcut and ayarlar.TTS_MODEL not in mevcut):
+        with _tts_sabit_kilit:
+            _tts_realtime_istemcisi = client
+
+
+def _ses_hazirla():
+    """Realtime ses kullanılıyorsa bağlantılarını şimdiden aç: soru yazıya çevrilip cevaplanırken hazır olurlar."""
+    if _client is not None and _tts_realtime_mi(_client):
+        realtime_hazirla(_client, ayarlar.TTS_REALTIME_MODEL, ayarlar.TTS_SES, ayarlar.TTS_HIZ, ayarlar.TTS_ZAMAN_ASIMI,
+                         min(2, ayarlar.SICAK_BAGLANTI), ayarlar.SICAK_BAGLANTI_SORU_SN)
+
+
 def _tts_model_16k(client, model: str, cumle: str, talimat: str) -> np.ndarray:
     ses, hiz = ayarlar.TTS_SES, ayarlar.TTS_HIZ
     anahtar = (id(client), model, ses, hiz, talimat, cumle) if cumle in _TTS_SABIT_METINLER else None
@@ -357,7 +375,8 @@ def _tts_model_16k(client, model: str, cumle: str, talimat: str) -> np.ndarray:
     for deneme in range(2):
         try:
             if model == ayarlar.TTS_REALTIME_MODEL:
-                ham = realtime_pcm_24k(client, model, cumle, ses, hiz, talimat, ayarlar.TTS_ZAMAN_ASIMI)
+                ham = realtime_pcm_24k(client, model, cumle, ses, hiz, talimat, ayarlar.TTS_ZAMAN_ASIMI,
+                                       acik=ayarlar.SICAK_BAGLANTI, bosta_sn=ayarlar.SICAK_BAGLANTI_SORU_SN)
             else:
                 r = client.audio.speech.create(
                     model=model, voice=ses, input=cumle,
@@ -1223,6 +1242,7 @@ def _isinma_dongusu(bas: float):
                     _llm_basarili_isaretle()     # hata da olsa bir aralık bekle
             if _client is not None and _sicak_gerekli(time.monotonic(), bas):
                 _baglantilari_tazele(_client)
+                _ses_hazirla()
         except Exception:  # noqa: BLE001
             pass
         uygulama_api.robot_uyandi.wait(15)       # robot uyanınca beklemeden hazırlan
@@ -2476,6 +2496,7 @@ def _on_kontrol():
         return jsonify({"hata": "Günlük sayaç dosyası okunamadı veya yazılamadı."}), 503
     if not izin:
         return jsonify({"hata": "gunluk sinir asildi"}), 429
+    _ses_hazirla()
     return None
 
 
@@ -2817,7 +2838,10 @@ def modelleri_dogrula():
         mevcut = {m.id for m in _client.models.list()}
     except Exception as e:  # noqa: BLE001
         log(f"  [MODEL] liste alinamadi ({type(e).__name__}); istek aninda yedege gecilecek")
+        _ses_yolu_sec(_client, dogru_saat.simdi().date())
         return
+    _ses_yolu_sec(_client, dogru_saat.simdi().date(), mevcut)
+    log(f"  [MODEL] TTS: {ayarlar.TTS_REALTIME_MODEL if _tts_realtime_mi(_client) else ayarlar.TTS_MODEL}")
     for ad, liste in (("STT", "_stt_modeller"), ("LLM", "_llm_modeller")):
         mevcut_liste = [m for m in globals()[liste] if m in mevcut]
         if mevcut_liste:
