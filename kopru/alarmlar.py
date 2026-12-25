@@ -105,8 +105,11 @@ def kur(saat, yarin=None, her_gun=False, simdi=None, mesaj=None):
         row = db.execute("""
             SELECT * FROM alarm WHERE hedef=? AND her_gun=? AND durum IN ('bekliyor','gonderildi','kuruldu')
         """, (sonuc, her_gun)).fetchone()
-        if row:
+        if row and mesaj in (None, row["mesaj"]):
             return _gorunum(row)
+        if row:     # aynı saat, yeni mesaj: robot aynı olay kimliğindeki metni yenilemez, eskisini kaldırıp yenisini kur
+            db.execute("UPDATE alarm SET durum=? WHERE id=?",
+                       ("iptal" if row["durum"] == "bekliyor" else "iptal_bekliyor", row["id"]))
         if db.execute("SELECT COUNT(*) FROM alarm WHERE durum IN ('bekliyor','gonderildi','kuruldu','iptal_bekliyor')").fetchone()[0] >= 32:
             raise ValueError("En fazla 32 açık alarm saklanabilir.")
         kimlik = db.execute(
@@ -194,7 +197,7 @@ def nabiz(simdi, kurulu, basladi, denendi):
                 _bitir(db, row, "belirsiz", simdi)
             elif row["durum"] == "iptal_bekliyor" and olay != kurulu:
                 _bitir(db, row, "iptal", simdi)
-            elif row["durum"] == "kuruldu" and olay != kurulu:
+            elif row["durum"] in ("gonderildi", "kuruldu") and olay != kurulu:
                 db.execute("UPDATE alarm SET durum='bekliyor' WHERE id=?", (row["id"],))
             elif row["durum"] == "gonderildi" and olay == kurulu:
                 db.execute("UPDATE alarm SET durum='kuruldu' WHERE id=?", (row["id"],))
