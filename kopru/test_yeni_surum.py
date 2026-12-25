@@ -1015,6 +1015,22 @@ class Duzeltmeler252(unittest.TestCase):
         self.assertEqual(self.c.post("/uygulama/anahtar_yenile", headers={"Origin": "http://127.0.0.1:5000"}, **yerel).status_code, 200)
         self.assertNotEqual(U.anahtar_al(), ilk)
 
+    def test_elle_verilen_adres_yalniz_gecerli_ip(self):
+        yerel = {"base_url": "http://127.0.0.1:5000"}
+        self.assertIn("<code>10.0.0.7:5000</code>", self.c.get("/uygulama/eslestir?adres=10.0.0.7", **yerel).get_data(as_text=True))
+        for kotu in ("999.1.1.1", "<script>alert(1)</script>", "1.2.3.4<b>", "\u0661.\u0662.\u0663.\u0664"):
+            sayfa = self.c.get("/uygulama/eslestir", query_string={"adres": kotu}, **yerel).get_data(as_text=True)
+            self.assertNotIn(kotu, sayfa)
+            self.assertNotIn("Seçilen adres", sayfa)
+
+    def test_alarm_saati_uzun_metinde_takilmaz(self):
+        self.assertEqual(A.hedef_saat(" 8.05 ", True, self.simdi).strftime("%H:%M"), "08:05")
+        bas = time.monotonic()
+        for kotu in (" " * 200_000 + "x", "\u0668:\u0660\u0660", "24:00", "8:5"):
+            with self.assertRaises(ValueError):
+                A.hedef_saat(kotu, None, self.simdi)
+        self.assertLess(time.monotonic() - bas, 1)
+
     def test_yuvarlama_virgulu(self):
         for ifade, sonuc in (("round(10/3,2)", 3.33), ("round(10/3, 2)", 3.33), ("round(3,14159,2)", 3.14), ("round(3,6)", 4),
                              ("round((1+2)/7,3)", 0.429), ("3,5+1", 4.5)):

@@ -17,11 +17,11 @@ ONCEDEN_KUR_SN = 12 * 3600
 MESAJ_EN_UZUN = 80          # robot tamponu 200 bayt; "Saat 08:00. " + 80 Türkçe karakter sığar
 _GUN_SN = 86400
 _TURKIYE = timezone(timedelta(hours=3))
-_SAAT = re.compile(r"\s*([01]?\d|2[0-3])[:.]([0-5]\d)\s*")
+_SAAT = re.compile(r"([01]?[0-9]|2[0-3])[:.]([0-5][0-9])")
 
 
 def hedef_saat(saat, yarin, simdi):
-    eslesme = _SAAT.fullmatch(str(saat or ""))
+    eslesme = _SAAT.fullmatch(str(saat or "").strip())
     if not eslesme:
         raise ValueError("Saat HH:MM biçiminde olmalı (ör. 08:00).")
     if yarin is not None and type(yarin) is not bool:

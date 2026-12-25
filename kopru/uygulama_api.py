@@ -27,6 +27,7 @@ import time
 from collections import deque
 from contextlib import contextmanager
 from datetime import timedelta
+from html import escape
 from pathlib import Path
 from statistics import median
 from urllib.parse import quote, urlsplit
@@ -993,9 +994,17 @@ def uygulama_istatistik():
 # --------------------------------------------------------------------------
 # Eşleştirme (yalnız 127.0.0.1)
 # --------------------------------------------------------------------------
+def _istenen_adres():
+    """Elle verilen ?adres=; geçerli bir IPv4 değilse None. Dönen metin sayfaya ve QR'a yazılır."""
+    try:
+        return str(ipaddress.IPv4Address(request.args.get("adres", "").strip()))
+    except ValueError:
+        return None
+
+
 def _eslestirme_adresi():
-    istenen = request.args.get("adres", "").strip()
-    if re.fullmatch(r"\d{1,3}(?:\.\d{1,3}){3}", istenen):
+    istenen = _istenen_adres()
+    if istenen:
         return f"{istenen}:{ayarlar.PORT}"
     if _kopru is not None:
         try:
@@ -1047,9 +1056,8 @@ def _tailscale_ip():
 
 def _eslestirme_secenekleri():
     """[(başlık, açıklama, adres)]. Elle ?adres= verilirse yalnız o; Tailscale açıksa önce o."""
-    istenen = request.args.get("adres", "").strip()
     yerel = _eslestirme_adresi()
-    if re.fullmatch(r"\d{1,3}(?:\.\d{1,3}){3}", istenen):
+    if _istenen_adres():
         return [("Seçilen adres", "Elle seçilen köprü adresi.", yerel)]
     secenekler = []
     ts = _tailscale_ip()
@@ -1117,7 +1125,7 @@ def uygulama_eslestir():
             qr = _qr_svg(icerik)
         except Exception:
             qr = "<p>QR üretilemedi; adresi elle gir.</p>"
-        bloklar.append(_ESLESIR_BLOK.format(baslik=baslik, aciklama=aciklama, qr=qr, adres=adres))
+        bloklar.append(_ESLESIR_BLOK.format(baslik=baslik, aciklama=aciklama, qr=qr, adres=escape(adres)))
     tailscale_var = any(b.startswith("Her yerden") for b, _, _ in secenekler)
     elle_secildi = len(secenekler) == 1 and secenekler[0][0] == "Seçilen adres"
     ipucu = "" if (tailscale_var or elle_secildi) else _ESLESIR_TAILSCALE_IPUCU

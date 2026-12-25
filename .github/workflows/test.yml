@@ -77,7 +77,7 @@ jobs:
           python-version: '3.11'
           cache: pip
           cache-dependency-path: kopru/requirements.txt
-      - uses: arduino/setup-arduino-cli@v2
+      - uses: arduino/setup-arduino-cli@b3cda96fddef6af6c56b4c5efb5c47e2357935db # v2.1.0
       - name: Arduino libraries
         run: arduino-cli lib install --no-deps "ArduinoJson@7.4.3" "eFLL@1.5.1" "Adafruit BusIO@1.17.4" "Adafruit GFX Library@2.0.0" "Adafruit SSD1306@2.5.18" "FluxGarage RoboEyes@1.1.1"
       - run: python -m pip install -r kopru/requirements.txt
