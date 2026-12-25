@@ -8,6 +8,8 @@ updates:
   - package-ecosystem: pip
     directory: /kopru
     schedule: {interval: monthly}
+    # requirements.txt alt sınır yazar. Sınırı yalnız gerekince yükselt: yoksa Python 3.11'de kurulmayan sürüm istenir.
+    versioning-strategy: increase-if-necessary
     groups: {python: {patterns: ["*"]}}
   # Expo her SDK'da paket sürümlerini birlikte sabitler; tek tek yükseltmek uygulamayı bozar.
   # 0 sınırı düzenli güncellemeyi kapatır, güvenlik güncellemeleri yine gelir.
