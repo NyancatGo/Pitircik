@@ -180,10 +180,13 @@ static inline AlkisOlay alkisGuncelle(AlkisDet &d, float tepeDb, float rmsDb, fl
     return ALKIS_YOK;
   }
 
-  if (d.alkisBekleBitis != 0u && (int32_t)(now - d.alkisBekleBitis) < 0) {
-    alkisTabanGuncelle(d, tepeDb, rmsDb);
-    alkisGecmisEkle(d, rmsDb);
-    return ALKIS_YOK;
+  if (d.alkisBekleBitis != 0u) {
+    if ((int32_t)(now - d.alkisBekleBitis) < 0) {
+      alkisTabanGuncelle(d, tepeDb, rmsDb);
+      alkisGecmisEkle(d, rmsDb);
+      return ALKIS_YOK;
+    }
+    d.alkisBekleBitis = 0u;            // kalirsa 24,8 gun sonra isaret tasar, algilama susar
   }
 
   if (d.ilkDarbeMs != 0u && (uint32_t)(now - d.ilkDarbeMs) > ALKIS_ARA_MAX_MS) {

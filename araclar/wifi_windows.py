@@ -327,6 +327,9 @@ def pencere_ac(adres):
 
 def ac(hedef):
     """Dosyayı, web adresini ya da Windows ayar sayfasını çift tıklanmış gibi açar."""
+    if str(hedef).lower().endswith(".bat"):     # startfile, C:\\Users\\Public\\Desktop yolunu kullanıcının masaüstüne çeviriyor
+        subprocess.Popen(["cmd.exe", "/c", str(hedef)], creationflags=subprocess.CREATE_NEW_CONSOLE, cwd=os.path.dirname(hedef))
+        return
     os.startfile(hedef)
 
 

@@ -51,7 +51,7 @@ class SahteRobot:
         self.kopru, self.openai, self.bagli_an, self.yeniden_basla = False, True, saat.t, None
         self.ping_an = 0.0
         if acilis:
-            self._soyle("ESP-ROM:esp32s3-20210327", "Pitircik aciliyor (2.5.1)...")
+            self._soyle("ESP-ROM:esp32s3-20210327", "Pitircik aciliyor (2.5.2)...")
             self.cikti.append((self.acik, "Pitircik hazir"))
 
     def _soyle(self, *satirlar, an=None):
@@ -80,12 +80,12 @@ class SahteRobot:
                 continue
             if self.yeniden_basla and satir.startswith(self.yeniden_basla):      # tam bu komutta kart yeniden başlar
                 self.yeniden_basla, self.acik = None, self.saat.t + 8
-                self._soyle("Pitircik aciliyor (2.5.1)...")
+                self._soyle("Pitircik aciliyor (2.5.2)...")
                 continue
             komut, _, arg = satir.partition(" ")
             ag = self._ag()
             if komut == "/durum":
-                self._soyle("[Durum] IDLE | M=50.00", f"[Durum] surum=2.5.1 WiFi={'OK' if ag else 'YOK'} IP={ag[1] if ag else '-'} "
+                self._soyle("[Durum] IDLE | M=50.00", f"[Durum] surum=2.5.2 WiFi={'OK' if ag else 'YOK'} IP={ag[1] if ag else '-'} "
                             f"RSSI={-52 if ag else 0} | Kopru={'OK' if ag and self.kopru and self.saat.t >= self.ping_an else 'YOK'} "
                             f"openai={'var' if self.openai else 'yok'} | ses=85")
             elif komut == "/kopru":
@@ -465,6 +465,23 @@ class Sunucu(unittest.TestCase):
         self.assertEqual(json.loads(self.iste("/bagla", {"ad": TELEFON, "sifre": "kisa"})[1])["hata"], "sifre_kisa")
         self.assertEqual(json.loads(self.iste("/durum")[1])["usb"], "COM5")
 
+    def test_port_mesgulse_calisan_robotun_agi_silinmez(self):
+        dosya = Path(self.m.kayit) / "robot_agi.txt"
+        dosya.write_text("10.9.9.1/24", encoding="utf-8")
+        self.m.laptop.SeriPort = lambda _port: (_ for _ in ()).throw(PermissionError(13, "Arduino açık"))
+        self.assertIsNone(self.m.bagla(TELEFON, SIFRE))
+        son = time.monotonic() + 5
+        while self.m._mesgul() and time.monotonic() < son:
+            time.sleep(0.01)
+        self.assertEqual(self.m.is_["sonuc"]["kod"], "port_mesgul")
+        self.assertEqual(dosya.read_text(encoding="utf-8"), "10.9.9.1/24")
+
+    def test_genis_agda_robota_dokunulmaz(self):
+        self.m.laptop.kart = [*SahteLaptop.SANAL, dict(SahteLaptop.WIFI, ip="10.20.33.44", onek=16)]
+        self.m.laptopa_bak()
+        self.assertEqual(self.m.bagla(TELEFON, SIFRE), "genis")
+        self.assertIsNone(self.m.is_)
+
     def test_pencere_kapaninca_program_kapanir(self):
         self.iste("/kapandi", b"yanlis", anahtar=False)
         self.assertFalse(self.m.kapandi)
@@ -609,7 +626,7 @@ class GercekYazilim(unittest.TestCase):
             time.sleep(0.1)
             self.m.kopruye_bak()
         d = self.m.durum()
-        self.assertEqual((d["canli"]["ag"], d["canli"]["surum"], d["kopru"]), (TELEFON, "2.5.1", {"acik": True, "openai": True, "gorur": True}))
+        self.assertEqual((d["canli"]["ag"], d["canli"]["surum"], d["kopru"]), (TELEFON, "2.5.2", {"acik": True, "openai": True, "gorur": True}))
 
     def test_port_acilinca_kart_yeniden_baslasa_da_baglanir(self):
         self.acinca_baslar = True

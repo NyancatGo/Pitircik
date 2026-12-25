@@ -735,6 +735,16 @@ static void kontrolDinle(int port) {
   }
 }
 
+// sanal_kart.py ASCII disi harfleri %XX yollar (Windows komut satiri UTF-8 tasimaz).
+static std::string yuzdeCoz(const std::string &s) {
+  std::string c;
+  for (size_t i = 0; i < s.size(); i++) {
+    if (s[i] == '%' && i + 2 < s.size()) { c += (char)strtoul(s.substr(i + 1, 2).c_str(), nullptr, 16); i += 2; }
+    else c += s[i];
+  }
+  return c;
+}
+
 void setup();
 void loop();
 int main(int argc, char **argv) {
@@ -756,12 +766,12 @@ int main(int argc, char **argv) {
     else if (a == "--hiz") gHiz = atof(d.c_str());
     else if (a == "--bas-ms") gBasMs = (uint32_t)strtoul(d.c_str(), nullptr, 10);
     else if (a == "--tercih-dosyasi") gTercihYolu = d;
-    else if (a == "--tercih") tercih.push_back(d);
+    else if (a == "--tercih") tercih.push_back(yuzdeCoz(d));
     else if (a == "--gunluk") gGunlukYolu = d;
     else if (a == "--tohum") gRas.seed((uint32_t)strtoul(d.c_str(), nullptr, 10));
     else if (a == "--psram-hata") gPsramHata.push_back(atoi(d.c_str()));
     else if (a == "--ag") gAgVar = d != "0";
-    else if (a == "--erisim") komut("erisim " + d);
+    else if (a == "--erisim") komut("erisim " + yuzdeCoz(d));
     else if (a == "--mik") gMikVar = d != "0";
     else if (a == "--amfi") gAmpVar = d != "0";
   }

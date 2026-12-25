@@ -11,6 +11,7 @@ metni döndürür (köprünün kendi stt_cagri işleviyle; günlük kotadan bir 
 gitmez; /uygulama/sor yalnızca robotun mevcut /sor -> /ask_text yolunu tetikleyen bir seri komut kuyruğa ekler.
 Komut ve eylem kuyrukları kilitlidir.
 """
+import functools
 import hmac
 import io
 import ipaddress
@@ -28,7 +29,7 @@ from contextlib import contextmanager
 from datetime import timedelta
 from pathlib import Path
 from statistics import median
-from urllib.parse import quote
+from urllib.parse import quote, urlsplit
 
 from flask import Blueprint, Response, jsonify, request
 
@@ -138,27 +139,49 @@ def _anahtar_yaz(anahtar):
         raise
 
 
+_anahtar_kilit = threading.Lock()
+_anahtar_bellek = {}            # dosya yolu -> (son geçerli anahtar, dosyaya yazılabildi mi)
+
+
 def anahtar_al():
-    """Var olan anahtarı okur; yoksa/bozuksa yeni üretir. Değer loglanmaz."""
+    """Var olan anahtarı okur; yoksa/bozuksa yeni üretir. Değer loglanmaz.
+    Dosya bir an okunamaz ya da yazılamazsa bellekteki anahtar geçerlidir: eşleşmiş telefon düşmesin."""
     yol = _anahtar_yolu()
-    try:
-        anahtar = yol.read_text(encoding="ascii").strip()
-    except (OSError, UnicodeDecodeError):
-        anahtar = ""
-    if not re.fullmatch(r"[A-Za-z0-9_-]{20,128}", anahtar):
-        anahtar = secrets.token_urlsafe(24)
+    with _anahtar_kilit:
+        bellek, yazildi = _anahtar_bellek.get(yol, ("", True))
         try:
-            _anahtar_yaz(anahtar)
+            anahtar = yol.read_text(encoding="ascii").strip()
+        except (FileNotFoundError, UnicodeDecodeError):
+            anahtar = ""
         except OSError:
-            pass            # dosya yazılamazsa bu oturumda bellekteki anahtar kullanılır
-    return anahtar
+            if not bellek:
+                raise       # köprü yeni açıldı ve dosya kilitli: yenisini yazıp eşleşmeyi silme
+            return bellek
+        yazildi_simdi = True
+        if not re.fullmatch(r"[A-Za-z0-9_-]{20,128}", anahtar):
+            anahtar = bellek if bellek and not yazildi else secrets.token_urlsafe(24)
+            try:
+                _anahtar_yaz(anahtar)
+            except OSError:
+                yazildi_simdi = False
+        _anahtar_bellek[yol] = (anahtar, yazildi_simdi)
+        return anahtar
+
+
+def _yerel_ad(ad):
+    try:
+        return ad == "localhost" or ipaddress.ip_address(ad or "").is_loopback
+    except ValueError:
+        return False
 
 
 def _yerel_mi():
-    try:
-        return ipaddress.ip_address(request.remote_addr or "").is_loopback
-    except ValueError:
+    """Bu bilgisayardan, doğrudan açılan sayfa mı? Tarayıcıdaki başka bir site de 127.0.0.1'e istek atabilir:
+    adres çubuğundaki ad (Host) ve isteği yapan sayfa (Origin) da yerel olmalı."""
+    if not _yerel_ad(request.remote_addr) or not _yerel_ad(urlsplit("//" + request.host).hostname):
         return False
+    kaynak = request.headers.get("Origin")
+    return kaynak is None or _yerel_ad(urlsplit(kaynak).hostname)
 
 
 @bp.before_request
@@ -862,7 +885,19 @@ def uygulama_alarm_iptal(kimlik):
 # --------------------------------------------------------------------------
 # Yapılacaklar (asistan_araclari ile aynı dosya, aynı kilit)
 # --------------------------------------------------------------------------
+def _liste_korumali(uc):
+    """Dosya okunamıyor ya da yazılamıyorsa telefon HTML 500 yerine nedeni görsün."""
+    @functools.wraps(uc)
+    def sarili(*a, **k):
+        try:
+            return uc(*a, **k)
+        except OSError:
+            return _hata("Yapılacaklar dosyasına erişilemedi. Biraz sonra yeniden dene.", 502)
+    return sarili
+
+
 @bp.route("/uygulama/yapilacaklar", methods=["GET"])
+@_liste_korumali
 def yapilacaklar_liste():
     with A._yapilacak_kilit:
         maddeler = A._yapilacak_oku()
@@ -870,6 +905,7 @@ def yapilacaklar_liste():
 
 
 @bp.route("/uygulama/yapilacaklar", methods=["POST"])
+@_liste_korumali
 def yapilacaklar_ekle():
     metin = metin_temizle(_istek_nesnesi().get("metin"), 200)
     if not metin:
@@ -881,6 +917,7 @@ def yapilacaklar_ekle():
 
 
 @bp.route("/uygulama/yapilacaklar", methods=["DELETE"])
+@_liste_korumali
 def yapilacaklar_sil():
     if "id" in request.args:
         kalan = A.kimlikle_tamamla(request.args["id"])

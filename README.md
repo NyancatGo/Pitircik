@@ -249,7 +249,7 @@ OpenAI anahtarını Windows ortam değişkeni olarak ekle: *Başlat → "Hesabı
 
 ### 2. Robota yazılımı yükle
 
-Kartta zaten 2.5.1 varsa bu adımı atla. Yüklemeden önce seri monitörü kapat.
+Kartta zaten 2.5.2 varsa bu adımı atla. Yüklemeden önce seri monitörü kapat.
 
 ```powershell
 $fqbn = 'esp32:esp32:esp32s3:FlashMode=qio,FlashSize=16M,PSRAM=opi,PartitionScheme=app3M_fat9M_16MB,USBMode=hwcdc,CDCOnBoot=cdc'
@@ -291,7 +291,7 @@ arduino-cli lib install --no-deps "ArduinoJson@7.4.3" "eFLL@1.5.1" "Adafruit Bus
 
 [`araclar/wifi_ayarla.bat`](araclar/wifi_ayarla.bat) aynı işi siyah pencerede yapar. Ağ adını ve köprü adresini kendisi bulur, şifreyi gizli sorar. Robot bu ağı zaten biliyorsa iki kez Enter yeter.
 
-Sonucu seri monitörde de görebilirsin: 115200 baud, `/durum`. `surum=2.5.1`, `WiFi=OK`, `Kopru=OK` ve `openai=var` yazmalı.
+Sonucu seri monitörde de görebilirsin: 115200 baud, `/durum`. `surum=2.5.2`, `WiFi=OK`, `Kopru=OK` ve `openai=var` yazmalı.
 
 </details>
 
@@ -371,7 +371,7 @@ Fazlası [takım kılavuzunun 8. bölümünde](belgeler/README_TAKIM.md#8-sık-s
 
 ## Testler ve güncel durum
 
-Güncel sürümler robot **2.5.1** ve uygulama **1.5.0**. 24 Aralık 2026'da 968 kontrolün hepsi geçti:
+Güncel sürümler robot **2.5.2** ve uygulama **1.5.1**. 24 Aralık 2026'da 968 kontrolün hepsi geçti:
 
 | Ne denendi? | Sonuç |
 |:---|:---|

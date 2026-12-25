@@ -96,6 +96,7 @@ _US_TAVAN = 1000
 _SONUC_TAVAN = 10 ** 12
 _X_RE = re.compile(r"(?i)(?<![A-Za-z])x(?![A-Za-z])")
 _VIRGUL_RE = re.compile(r"(\d),(\d)")
+_YUVARLA_RE = re.compile(r"(?i)\bround\(((?:[^()]|\([^()]*\))*),\s*(\d{1,2})\s*\)")
 
 # kategori -> kod -> SI çarpanı (sıcaklık ayrı)
 _CARPAN = {
@@ -309,6 +310,15 @@ def _tam_sayi(deger, alt, ust, ad):
     if n < alt or n > ust:
         return None, f"{ad} {alt} ile {ust} arasında olmalı."
     return n, None
+
+
+def _bayt_kirp(metin, bayt=199):
+    """Robotun metin yuvası 200 bayttır, Türkçe harf 2 bayt tutar. Sığmazsa kelime sonundan kırpar."""
+    ham = metin.encode("utf-8")
+    if len(ham) <= bayt:
+        return metin
+    kisa = ham[:bayt - 3].decode("utf-8", "ignore")
+    return (kisa.rsplit(" ", 1)[0] if " " in kisa[-40:] else kisa).rstrip(" .,;:") + "…"
 
 
 def _kisa(metin, tavan):
@@ -618,7 +628,7 @@ def _hatirlatici_kur(arg, baglam):
     mesaj = _kisa(arg.get("mesaj"), 180)
     if not mesaj:
         return _hata("Hatırlatma mesajı boş.")
-    metin = f"Hatırlatma: {mesaj}"
+    metin = _bayt_kirp(f"Hatırlatma: {mesaj}")
     eylem = {"tur": "hatirlatma", "sn": sn, "metin": metin}
     return {"tamam": True, "sn": sn, "metin": metin}, [eylem]
 
@@ -656,11 +666,15 @@ def _yapilacak_yol():
 
 
 def _yapilacak_oku():
+    """Dosya yoksa boş liste. Okunamıyorsa OSError: boş sanıp üstüne yazmak bütün listeyi silerdi."""
     yol = _yapilacak_yol()
     try:
         with open(yol, "r", encoding="utf-8") as f:
             veri = json.load(f)
-    except (OSError, ValueError):
+    except FileNotFoundError:
+        return []
+    except ValueError:                      # bozuk dosya: kenara al, yeni liste açılsın
+        os.replace(yol, yol.with_suffix(".bozuk"))
         return []
     ham = veri.get("maddeler") if isinstance(veri, dict) else veri
     if not isinstance(ham, list):
@@ -812,6 +826,8 @@ def _ifade_norm(ham):
     if not s or len(s) > 200:
         raise ValueError("İfade boş ya da çok uzun.")
     s = s.replace("×", "*").replace("÷", "/").replace("·", "*")
+    # round(10/3,2): buradaki virgül ondalık değil, basamak ayırıcı. round(3,14) ise 3,14'tür.
+    s = _YUVARLA_RE.sub(lambda e: f"round({e[1]}, {e[2]})" if re.search(r"[^\d\s]", e[1]) else e[0], s)
     s = _VIRGUL_RE.sub(r"\1.\2", s)
     s = _X_RE.sub("*", s)
     s = re.sub(r"\s+", " ", s).strip()
@@ -1360,7 +1376,7 @@ def _alarm_kur(arg, baglam, simdi=None):
     mesaj = _kisa(arg.get("mesaj"), 160)
     if not mesaj:
         mesaj = "Günaydın, kalkma vakti!" if 4 <= saat < 11 else "Alarm zamanı geldi!"
-    metin = f"Saat {saat:02d}:{dakika:02d}. {mesaj}"
+    metin = _bayt_kirp(f"Saat {saat:02d}:{dakika:02d}. {mesaj}")
     gun = "bugün" if hedef.date() == simdi.date() else "yarın"
     eylem = {"tur": "hatirlatma", "sn": sn, "metin": metin}
     return {"tamam": True, "saat": f"{saat:02d}:{dakika:02d}", "gun": gun, "kalan_dk": round(sn / 60),

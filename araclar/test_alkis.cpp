@@ -321,6 +321,27 @@ int main() {
     kontrol("uc el cirpma -> 1 tetik", a == 1);
   }
 
+  // 15) Ilk alkistan 25 gun sonra: bekleme zamani isaret degistirip algilamayi susturmasin
+  {
+    AlkisDet d;
+    uint32_t now = 1000u;
+    alkisTamSifirla(d, now);
+    int a = 0, irk = 0;
+    auto cift = [&]() {
+      gurultuKosu(d, 400u, now, true, a, irk);
+      for (int i = 0; i < 2; i++) {
+        adimBesle(d, alkisKaresi(-10.0f), now, true, a, irk);
+        adimBesle(d, alkisKaresi(-18.0f), now, true, a, irk);
+        gurultuKosu(d, 300u, now, true, a, irk);
+      }
+      gurultuKosu(d, 7000u, now, true, a, irk);
+    };
+    cift();
+    now += 25u * 24u * 3600u * 1000u;
+    cift();
+    kontrol("25 gun sonra da cift alkis algilanir", a == 2);
+  }
+
   std::printf("\nSONUC: %d/%d PASS\n", gGecen, gToplam);
   return (gGecen == gToplam) ? 0 : 1;
 }

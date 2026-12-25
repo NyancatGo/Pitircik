@@ -917,6 +917,107 @@ class OpenaiHizi(unittest.TestCase):
                 self.assertEqual((U.robot_uyandi.is_set(), U.robot_uyanik_mi()), (uyandi, durum != "SLEEPY"), durum)
 
 
+class Duzeltmeler252(unittest.TestCase):
+    """2.5.2: 25 Aralık incelemesinde bulunan hatalar geri gelmesin."""
+
+    def setUp(self):
+        self.klasor = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.enterContext(patch.multiple(ayarlar, KAYIT_KLASORU=self.klasor, YAPILACAKLAR_DOSYASI=self.klasor / "yapilacaklar.json"))
+        self.enterContext(patch.dict(os.environ, {"PITIRCIK_ROBOT_ANAHTARI": ""}))
+        self.simdi = datetime(2026, 12, 25, 19, 0, tzinfo=timezone.utc)
+        self.an = int(self.simdi.timestamp())
+        self.c = K.app.test_client()
+
+    def _tur(self, arac, arg, soru):
+        """Model aracı çağırır, sonraki bütün model istekleri düşer."""
+        cagri = SimpleNamespace(id="x1", type="function", function=SimpleNamespace(name=arac, arguments=json.dumps(arg)))
+        cevaplar = [(SimpleNamespace(content=None, tool_calls=[cagri]), "tamam", None, None)]
+
+        def model(*_a, **_k):
+            if cevaplar:
+                return cevaplar.pop()
+            raise TimeoutError("ağ")
+        with patch.object(K, "_llm_mesaj_iste", model), patch.object(ayarlar, "HIZLI_YOL", False):
+            return K.llm_cagri(object(), soru, 50, 50, None, kalici_alarm=True)
+
+    def test_yapilan_is_icin_tekrar_sor_denmez(self):
+        veri, _, _, _ = self._tur("alarm_kur", {"saat": "09:15", "yarin": True}, "Yarın sabah dokuzu çeyrek geçe alarm kur")
+        self.assertEqual(veri["cevap"], K._ARAC_YAPILDI_CEVAP)
+        self.assertEqual([a["saat"] for a in A.liste()], ["09:15"])
+        veri, _, eylemler, _ = self._tur("zamanlayici_kur", {"dakika": 5}, "Beş dakika için bir zamanlayıcı kur")
+        self.assertEqual((veri["cevap"], len(eylemler)), (K._ARAC_YAPILDI_CEVAP, 1))
+        veri, _, _, _ = self._tur("alarm_kur", {"saat": "olmaz"}, "Yarın alarm kur")
+        self.assertEqual(veri["cevap"], K._ARAC_YEDEK_CEVAP)
+
+    def test_ayni_saate_yeni_mesaj_kaybolmaz(self):
+        ilk = A.kur("08:00", True, simdi=self.simdi)
+        olay = A.nabiz(self.an, "", "", "")["olay"]
+        A.nabiz(self.an + 1, olay, "", "")
+        self.assertEqual(A.kur("08:00", True, simdi=self.simdi)["id"], ilk["id"])           # mesajsız tekrar: aynı alarm
+        yeni = A.kur("08:00", True, simdi=self.simdi, mesaj="İlacını iç.")
+        self.assertNotEqual(yeni["id"], ilk["id"])
+        verilen = A.nabiz(self.an + 2, olay, "", "")
+        self.assertEqual(verilen["metin"], "Saat 08:00. İlacını iç.")
+        A.nabiz(self.an + 3, verilen["olay"], "", "")
+        self.assertEqual({a["id"]: a["durum"] for a in A.liste(self.an + 4)}, {ilk["id"]: "iptal", yeni["id"]: "kuruldu"})
+
+    def test_araya_erken_alarm_girince_sira_bozulmaz(self):
+        gec = A.kur("07:00", True, simdi=self.simdi)
+        A.nabiz(self.an, "", "", "")                                                        # cevap yolda kayboldu
+        erken = A.kur("06:00", True, simdi=self.simdi)
+        olay = A.nabiz(self.an + 2, "", "", "")["olay"]
+        A.nabiz(self.an + 3, olay, "", "")
+        self.assertEqual({a["id"]: a["durum"] for a in A.liste(self.an + 4)}, {erken["id"]: "kuruldu", gec["id"]: "bekliyor"})
+
+    def test_uzun_turkce_hatirlatma_robotun_yuvasina_sigar(self):
+        for mesaj in ("a" + "ş" * 170, "ığüşöç " * 28, "kısa"):
+            _, eylemler = K.asistan_araclari._hatirlatici_kur({"dakika": 5, "mesaj": mesaj}, {})
+            metin = eylemler[0]["metin"]
+            self.assertLessEqual(len(metin.encode()), 199)
+            self.assertNotIn("\ufffd", metin)
+        self.assertEqual(metin, "Hatırlatma: kısa")
+
+    def test_okunamayan_liste_silinmez(self):
+        ekle = K.asistan_araclari._yapilacak_ekle
+        for m in ("süt", "ekmek"):
+            ekle({"madde": m}, {})
+        with patch("asistan_araclari.open", side_effect=PermissionError(13, "kilitli"), create=True):
+            self.assertIn("hata", K.asistan_araclari.arac_calistir("yapilacak_ekle", {"madde": "yeni"})[0])
+            r = self.c.get("/uygulama/yapilacaklar", headers={"X-Uygulama-Anahtari": U.anahtar_al()})
+            self.assertEqual((r.status_code, "erişilemedi" in r.get_json()["hata"]), (502, True))
+        self.assertEqual([m["metin"] for m in K.asistan_araclari._yapilacak_oku()], ["süt", "ekmek"])
+        (self.klasor / "yapilacaklar.json").write_text("{yarım", encoding="utf-8")
+        ekle({"madde": "yeni"}, {})
+        self.assertEqual((self.klasor / "yapilacaklar.bozuk").read_text(encoding="utf-8"), "{yarım")
+
+    def test_eslesme_anahtari_gecici_hatada_degismez(self):
+        ilk = U.anahtar_al()
+        with patch.object(Path, "read_text", side_effect=PermissionError(13, "kilitli")):
+            self.assertEqual(U.anahtar_al(), ilk)
+        self.assertEqual(U.anahtar_al(), ilk)
+        (self.klasor / "uygulama_anahtari.txt").unlink()
+        with patch.object(U, "_anahtar_yaz", side_effect=OSError("disk dolu")):
+            yeni = U.anahtar_al()
+            self.assertNotEqual(yeni, ilk)                                                  # dosya silindi: eski eşleşme biter
+            self.assertEqual(U.anahtar_al(), yeni)
+
+    def test_baska_site_eslestirmeye_dokunamaz(self):
+        yerel = {"base_url": "http://127.0.0.1:5000"}
+        self.assertEqual(self.c.get("/uygulama/eslestir", **yerel).status_code, 200)
+        self.assertEqual(self.c.get("/uygulama/eslestir", base_url="http://kotu.example:5000").status_code, 403)
+        ilk = U.anahtar_al()
+        for kaynak in ("https://kotu.example", "null"):
+            self.assertEqual(self.c.post("/uygulama/anahtar_yenile", headers={"Origin": kaynak}, **yerel).status_code, 403)
+        self.assertEqual(U.anahtar_al(), ilk)
+        self.assertEqual(self.c.post("/uygulama/anahtar_yenile", headers={"Origin": "http://127.0.0.1:5000"}, **yerel).status_code, 200)
+        self.assertNotEqual(U.anahtar_al(), ilk)
+
+    def test_yuvarlama_virgulu(self):
+        for ifade, sonuc in (("round(10/3,2)", 3.33), ("round(10/3, 2)", 3.33), ("round(3,14159,2)", 3.14), ("round(3,6)", 4),
+                             ("round((1+2)/7,3)", 0.429), ("3,5+1", 4.5)):
+            self.assertEqual(K.asistan_araclari._hesapla({"ifade": ifade}, {})[0].get("deger"), sonuc, ifade)
+
+
 class _HemenYap:
     """ThreadPoolExecutor yerine: işi çağıranın içinde yapar."""
 

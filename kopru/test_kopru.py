@@ -2464,28 +2464,28 @@ def sertlestirme_testleri(c, gecici):
         r = c.post("/ask_text", json={"soru": "Uc dakika cay"})
         j = r.get_json() or {}
         kontrol("araçtan sonra ağ hatası 200 yedek, eylem durur",
-                r.status_code == 200 and j.get("cevap") == K._ARAC_YEDEK_CEVAP
-                and j.get("duygu") == "uzgun" and j.get("jest") == "yok"
+                r.status_code == 200 and j.get("cevap") == K._ARAC_YAPILDI_CEVAP
+                and j.get("duygu") == "mutlu" and j.get("jest") == "yok"
                 and j.get("eylemler") and j["eylemler"][0]["tur"] == "zamanlayici"
                 and s.arac_n == 1, f"HTTP {r.status_code} {j.get('cevap')!r}")
         s = _hazir_model(IlkArac(sonra="kopuk"))
         r = c.post("/ask_text", json={"soru": "Yine cay"})
         j = r.get_json() or {}
         kontrol("bozuk final JSON 200 yedek",
-                r.status_code == 200 and j.get("cevap") == K._ARAC_YEDEK_CEVAP and j.get("duygu") == "uzgun"
+                r.status_code == 200 and j.get("cevap") == K._ARAC_YAPILDI_CEVAP and j.get("duygu") == "mutlu"
                 and j.get("jest") == "yok" and j.get("eylemler"))
         s = _hazir_model(IlkArac(sonra="bos"))
         r = c.post("/ask_text", json={"soru": "Bos final"})
         j = r.get_json() or {}
         kontrol("boş final cevap 200 yedek",
-                r.status_code == 200 and j.get("cevap") == K._ARAC_YEDEK_CEVAP and j.get("eylemler"))
+                r.status_code == 200 and j.get("cevap") == K._ARAC_YAPILDI_CEVAP and j.get("eylemler"))
         ayarlar.ARAC_SURE_BUTCE_SN = 0
         s = _hazir_model(IlkArac(sonra="json", metin="Olmamali."))
         r = c.post("/ask_text", json={"soru": "Butce sifir"})
         j = r.get_json() or {}
         llm_n = len(_llm_kayitlari(s))
         kontrol("süre bütçesi dolunca ikinci çağrı yok, 200",
-                r.status_code == 200 and j.get("cevap") == K._ARAC_YEDEK_CEVAP
+                r.status_code == 200 and j.get("cevap") == K._ARAC_YAPILDI_CEVAP
                 and s.arac_n == 1 and llm_n == 1 and j.get("eylemler"),
                 f"arac={s.arac_n} llm={llm_n}")
         ayarlar.ARAC_SURE_BUTCE_SN = 12

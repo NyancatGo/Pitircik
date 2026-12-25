@@ -12,6 +12,7 @@ import { KlavyeKacin } from '@/src/components/KlavyeKacin';
 import { sayiKlavyesi } from '@/src/components/KlavyeBitti';
 import { useTema } from '@/src/tema/useTema';
 import { duyguYazisi } from '@/src/types/robot';
+import { ruhCubuklari } from '@/src/veri/ruh';
 import { surumYazisi } from '@/src/veri/surum';
 
 export default function AyarlarEkrani() {
@@ -175,11 +176,12 @@ export default function AyarlarEkrani() {
 }
 
 function RuhGrafigi({ noktalar, renk }: { noktalar: { sn: number; m: number; e: number }[]; renk: string }) {
-  const enFazla = Math.max(1, ...noktalar.map((n) => n.m));
+  const cubuklar = ruhCubuklari(noktalar);
+  const enFazla = Math.max(1, ...cubuklar);
   return (
-    <View style={styles.grafik} accessibilityLabel="Son bir saatlik mutluluk grafiği">
-      {noktalar.map((n, i) => (
-        <View key={`${n.sn}-${i}`} style={[styles.cubuk, { height: Math.max(4, (n.m / enFazla) * 80), backgroundColor: renk }]} />
+    <View style={styles.grafik} accessibilityLabel="Son 24 saatin mutluluk grafiği">
+      {cubuklar.map((m, i) => (
+        <View key={i} style={[styles.cubuk, { height: Math.max(4, (m / enFazla) * 80), backgroundColor: renk }]} />
       ))}
     </View>
   );

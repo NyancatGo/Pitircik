@@ -30,6 +30,7 @@ PCM = b"\x00\x08\x00\xf8" * 12000            # 1,5 sn
 class Protokol(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
+        os.environ.pop("PITIRCIK_ROBOT_ANAHTARI", None)     # sanal robot da imzasız olsun
         with socket.socket() as s:
             s.bind(("127.0.0.1", 0))
             cls.port = s.getsockname()[1]

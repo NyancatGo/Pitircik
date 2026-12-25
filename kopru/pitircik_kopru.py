@@ -1405,6 +1405,7 @@ def _hafiza_json(cevap, duygu, ekran, jest, devam_dinle) -> str:
 
 
 _ARAC_YEDEK_CEVAP = "Şu an bunu bulamadım, biraz sonra tekrar sorar mısın?"
+_ARAC_YAPILDI_CEVAP = "Tamam, isteğini yaptım!"
 _ARAMA_ARAC = frozenset({"vikipedi_ara", "haber_ara"})
 _YAN_ETKI_KELIME = {
     "yapilacak_ekle": ("ekle", "listeme"),
@@ -1431,10 +1432,11 @@ def _soru_yan_etki(soru, ad) -> bool:
     return any(anahtar in ham for anahtar in anahtarlar)
 
 
-def _arac_yedek_govde():
+def _arac_yedek_govde(yapildi=False):
+    """Araç çalıştı ama son cümle üretilemedi. İş yapıldıysa "tekrar sor" deme: ikinci sayaç ya da kayıt oluşur."""
     return {
-        "cevap": _ARAC_YEDEK_CEVAP,
-        "duygu": "uzgun",
+        "cevap": _ARAC_YAPILDI_CEVAP if yapildi else _ARAC_YEDEK_CEVAP,
+        "duygu": "mutlu" if yapildi else "uzgun",
         "ekran": "",
         "jest": "yok",
         "devam_dinle": False,
@@ -1848,10 +1850,11 @@ def llm_cagri(client, soru: str, m: int, e: int, sicaklik, gecmis=None,
     butce_bas = time.monotonic()
     alarm_isleme_alindi = False
     tek_sefer = set()                             # bu turda bir kez yapılan araçlar
+    yapildi = False                               # kalıcı bir değişiklik yapıldı (alarm, yapılacak...)
 
     def _yedek(model, eylemler):
         log("  [LLM] arac turu cevapsiz -> kisa yedek")
-        return _arac_yedek_govde(), model, eylemler, arac_iz
+        return _arac_yedek_govde(bool(eylemler) or yapildi), model, eylemler, arac_iz
 
     for model in list(_llm_modeller):
         mesajlar = list(temel) + on_mesajlar
@@ -1952,6 +1955,8 @@ def llm_cagri(client, soru: str, m: int, e: int, sicaklik, gecmis=None,
                         log(f"  [ARAC] {ad}({_arac_ozet(ad, arg)}) {time.time() - t_arac:.1f} sn")
                     if ad in _ARAMA_ARAC and isinstance(sonuc, dict) and "hata" not in sonuc:
                         arama_verisi = True
+                    if ad in _YAN_ETKI_KELIME and sonuc.get("tamam") is True:
+                        yapildi = True
                     if yeni:
                         eylemler.extend(e for e in yeni if isinstance(e, dict))
                         _baglam_sayac_uygula(baglam, yeni)
@@ -1978,7 +1983,7 @@ def llm_cagri(client, soru: str, m: int, e: int, sicaklik, gecmis=None,
                 son_hata = ValueError("LLM JSON gecersiz")
                 sonraki = True
                 break
-            if arac_calisti and not str(veri.get("cevap", "")).strip():
+            if arac_calisti and not str(veri.get("cevap") or "").strip():
                 if gonder and not _arac_butcesi_doldu(butce_bas):
                     zorla_aracsiz = True
                     continue
@@ -2437,7 +2442,7 @@ def isle(duyulan: str, stt_s: float, stt_model, m, e, sic, t0: float, parcali: b
             sayac_ekrani_destekli=sayac_ekrani_destekli, kalici_alarm=kalici_alarm,
             ilk_cumle_cb=on_ses.baslat if on_ses is not None else None)
         llm_s = time.time() - t
-        ham_cevap = str(veri.get("cevap", "")).strip()
+        ham_cevap = str(veri.get("cevap") or "").strip()
         cevap = ham_cevap or "Hmm, bir an düşündüm ama söyleyemedim."
         duygu = veri.get("duygu", "notr")
         if duygu not in ("mutlu", "uzgun", "saskin", "notr"):
@@ -2448,7 +2453,7 @@ def isle(duyulan: str, stt_s: float, stt_model, m, e, sic, t0: float, parcali: b
         if isinstance(hava, dict) and "hata" not in hava:
             # Hava yüzü yalnızca duyguyu değiştirir; jest ve devam_dinle aynı kalır.
             duygu = _hava_yuzu(duyulan, cevap, duygu, hava)
-        ekran = ekran_temizle(str(veri.get("ekran", "")) or cevap) or ekran_temizle(cevap)
+        ekran = ekran_temizle(str(veri.get("ekran") or "") or cevap) or ekran_temizle(cevap)
         if ham_cevap:
             hafiza_ekle(oturum, duyulan, cevap, duygu, ekran, jest, devam_dinle)
             try:
@@ -2630,10 +2635,10 @@ def selam():
             _client, _selam_istegi(), m, e, sic, None, sevilme, sallanma, ilgisizlik,
             sayaclar=sayaclar, arac_kullan=False)
         llm_s = time.time() - t
-        ham = str(veri.get("cevap", "")).strip()
+        ham = str(veri.get("cevap") or "").strip()
         cevap = ham or "Merhaba!"
         duygu = _duygu_sec(veri.get("duygu"))
-        ekran = ekran_temizle(str(veri.get("ekran", "")) or cevap) or ekran_temizle(cevap)
+        ekran = ekran_temizle(str(veri.get("ekran") or "") or cevap) or ekran_temizle(cevap)
         tokenler = _iz.get("tokenler") if isinstance(_iz, dict) else None
         # /selam: modelin jest / devam_dinle değeri yok sayılır.
         return _ses_cevabi("", cevap, duygu, ekran, 0.0, llm_s, None, llm_model, t0, _parcali_mi(), 0, [],

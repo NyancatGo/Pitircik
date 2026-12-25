@@ -458,6 +458,67 @@ def t_telefon():
                 f"{sum(not c for _, _, c in iz)}/{len(iz)} çevrimdışı")
 
 
+def t_surum_252():
+    """2.5.2: kesilen kural satırı, uykuda reddedilen melodi, kaybolan /soyle metni, bozuk UTF-8, görünmeyen esneme ve kalp."""
+    def ozel_goz(r):
+        """Konuşma yüzünün gözleri dolu bloktur; esneme ("> <") ve kalp gözde sol gözün üst ortası boştur."""
+        _, p = r.ekran()
+        return sum(p[y][x] for y in range(8, 11) for x in range(28, 40)) < 18
+
+    with Sahne(hiz=1.0) as (_, r):
+        for _i in range(5):
+            r.dokun(0.1)
+            r.uyu(0.6)
+        r.uyu(2.2)
+        t = r.d["t"]
+        r.salla(130, 3.0, 1.72)
+        r.uyu(1.2)
+        r.seri("/durum")
+        r.uyu(0.1)
+        r.bas(S.DUGME_2, 0.1)
+        r.uyu(0.6)
+        satir = r.ekran()[0].split("Kurallar:")[1].strip().split("\n")[0]
+        gercek = [s.split("Kurallar: ")[1].split(" |")[0] for z, s in r.gunluk() if z >= t and "Kurallar: " in s][-1]
+        kontrol("MOD ekranında 7 kural da kesilmeden yazar",
+                len(gercek) > 21 and satir.split() == gercek.replace("R", "").split(), f"{satir!r} / {gercek!r}")
+
+    with Sahne(hiz=2.0, tercih={"uyku_sn": 10}) as (k, r):
+        r.bekle_durum("SLEEPY", sn=40)
+        r.uyu(3)
+        _, j = k.uygulama("/uygulama/melodi", {"ad": "neseli"})
+        r.bekle(lambda: k.uygulama("/uygulama/teslim/" + j["teslim_id"])[1].get("durum") != "bekliyor", 14, "melodi cevabı")
+        kontrol("uyuyan robot telefondan melodi çalar",
+                k.uygulama("/uygulama/teslim/" + j["teslim_id"])[1]["durum"] == "uygulandi" and r.durum() == "IDLE")
+        r.uyu(8)
+        # Uykudan önceki esneme: bazen onun yerine kısa bir söz söyler, on dakika içinde ikinci kez söylemez.
+        for _i in range(3):
+            t = r.d["t"]
+            r.dokun()
+            r.bekle(lambda t=t: r.yazdi("[Esneme]", t) or r.yazdi("kendiliginden", t), 40, "esneme")
+            if r.yazdi("[Esneme]", t):
+                break
+            r.bekle_durum("SLEEPY", sn=15)
+        goz = []
+        while r.durum() == "IDLE" and len(goz) < 12:
+            goz.append(ozel_goz(r))
+            r.uyu(0.2)
+        kontrol("esnerken kapalı gözler görünür", len(goz) > 5 and sum(goz[:10]) >= 0.8 * len(goz[:10]), goz)
+
+    with Sahne(hiz=2.0) as (k, r):
+        r.seri("/cevrimdisi")
+        r.uyu(1)
+        r.seri("/soyle Çok güzel bir gün")
+        r.bekle(lambda: "Cok guzel bir gun" in r.ekran()[0].replace("\n", " "), 12, "/soyle metni ekranda")
+        kontrol("/soyle sesi alamazsa ekranda kendi metni yazar", True)
+        r.seri("/cevrimici")
+        r.bekle(lambda: r.d["kopru"], 20, "köprü")
+        _bosalsin(r)
+        n, t = len(k.okunan), r.d["t"]
+        r.seri("/soyle a" + "ş" * 140)                 # seri satır robotun 256 baytlık yuvasından uzun
+        r.bekle(lambda: len(k.okunan) > n or r.yazdi("/soyle HTTP", t), 20, "uzun Türkçe metin")
+        kontrol("yuvaya sığmayan Türkçe metin harf ortasından kesilmez", len(k.okunan) > n and "\ufffd" not in k.okunan[-1])
+
+
 def t_bellek_ve_ses_hatasi():
     from demo_koprusu import K, sor
     for no, ad in ((3, "ikinci ses tamponu"), (4, "ham kayıt tamponu")):
