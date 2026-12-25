@@ -519,6 +519,32 @@ def t_surum_252():
         kontrol("yuvaya sığmayan Türkçe metin harf ortasından kesilmez", len(k.okunan) > n and "\ufffd" not in k.okunan[-1])
 
 
+def t_kutlama():
+    """Liste maddesi bitince kalp gözler; cevap soruyla biterse robot önce kutlar, sonra dinler."""
+    import demo_koprusu as D
+    asil = D.K._ses_cevabi
+
+    def kutlayan(*a, **kw):
+        a = list(a)
+        a[12] = True                                    # kutlama: gerçekte silinen madde olunca
+        return asil(*a, **kw)
+    with Sahne(hiz=1.0) as (k, r):
+        k.cevaplar["Sütü aldım, listeden sil."] = ("notr", "yok", "Harika! Sırada ne var?", True)
+        D.K._ses_cevabi = kutlayan
+        try:
+            t = r.d["t"]
+            r.seri("/sor Sütü aldım, listeden sil.")
+            r.bekle_durum("TALKING", sn=15)
+            r.bekle(lambda: r.durum() != "TALKING", 15)
+            r.uyu(1.2)
+            kontrol("liste bitince robot önce sevinir", r.durum() == "HAPPY" and r.yazdi("[Kutlama]", t), r.durum())
+            r.bekle(lambda: r.yazdi("butonsuz dinliyorum", t), 8, "dinleme")
+            sure = (r.yazdi("butonsuz dinliyorum", t)[0] - r.yazdi("[Kutlama]", t)[0]) / 1000
+            kontrol("kutlamadan sonra soruyu dinler", 2.3 < sure < 5, f"{sure:.1f} sn")
+        finally:
+            D.K._ses_cevabi = asil
+
+
 def t_bellek_ve_ses_hatasi():
     from demo_koprusu import K, sor
     for no, ad in ((3, "ikinci ses tamponu"), (4, "ham kayıt tamponu")):

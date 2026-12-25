@@ -649,8 +649,11 @@ def _model_yok(exc) -> bool:
 
 def _sona_at(liste, model):
     """Bulunamayan modeli listenin sonuna at; sonraki isteklerde gecikme olmasin."""
-    if model in liste and len(liste) > 1:
-        liste.remove(model)
+    if len(liste) > 1:
+        try:
+            liste.remove(model)
+        except ValueError:          # yok, ya da aynı anda başka bir istek de taşıyor
+            return
         liste.append(model)
 
 
@@ -2127,10 +2130,11 @@ class SesParcalari:
                 return None, False, "eksik"
             return None, False, "yok"
 
-    def hepsi(self, zaman_asimi: float) -> bytes:
+    def hepsi(self, zaman_asimi: float):
+        """(ses, bitti mi, eksik mi): üçü aynı andan. Ayrı okunursa yarım ses tamam sanılabilir."""
         with self.kosul:
             self.kosul.wait_for(lambda: self.bitti, timeout=zaman_asimi)
-            return b"".join(self.parcalar)
+            return b"".join(self.parcalar), self.bitti, self.eksik
 
 
 _AUDIO_TAZE_SN = 60.0
@@ -2573,8 +2577,8 @@ def ask():
 @app.route("/ask_text", methods=["POST"])
 def ask_text():
     t0 = time.time()
-    veri = request.get_json(silent=True) or {}
-    soru = str(veri.get("soru", "")).strip()
+    veri = uygulama_api._istek_nesnesi()
+    soru = str(veri.get("soru") or "").strip()
     if not soru:
         return jsonify({"hata": "soru bos"}), 400
     on = _on_kontrol()
@@ -2622,8 +2626,8 @@ def _duygu_sec(ham, varsayilan="notr"):
 def soyle():
     """Sayaç/hatırlatma çalınca robot hazır metni sesletir. LLM yok, hafızaya yazılmaz."""
     t0 = time.time()
-    veri = request.get_json(silent=True) or {}
-    metin = str(veri.get("metin", "")).strip()
+    veri = uygulama_api._istek_nesnesi()
+    metin = str(veri.get("metin") or "").strip()
     if not metin:
         return jsonify({"hata": "metin bos"}), 400
     if len(metin) > _SOYLE_MAX:
@@ -2768,10 +2772,10 @@ def audio(kimlik):
         uygulama_api.robot_sesi(True, len(kayit) / (2 * ayarlar.SAMPLE_RATE_ESP))
         return _pcm_cevabi(kayit)
     if p is None:                                   # parçalı kaydın tamamı (hata ayıklama için)
-        pcm = kayit.hepsi(2 * ayarlar.PARCA_BEKLEME_SN)
-        if not kayit.bitti:
+        pcm, bitti, eksik = kayit.hepsi(2 * ayarlar.PARCA_BEKLEME_SN)
+        if not bitti:
             return jsonify({"hata": "parca zaman asimi"}), 504
-        if kayit.eksik:
+        if eksik:
             with _audio_lock:
                 _cache_cikar_kilitli(kimlik)
             return jsonify({"hata": "ses uretimi yarida kesildi"}), 502

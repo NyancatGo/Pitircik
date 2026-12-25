@@ -403,7 +403,7 @@ static volatile uint32_t gActiveReqId = 0;
 // kaciyor, cift tik cogu zaman sayilmiyordu. Ornekleyici kesinlesen degisimleri sayar, UI sirayla isler.
 struct Girdi {
   uint8_t pin;
-  bool kararli;                  // yalniz ornekleyici: son kesin seviye (true = HIGH)
+  volatile bool kararli;         // yalniz ornekleyici: son kesin seviye (true = HIGH)
   uint8_t say;                   // yalniz ornekleyici: art arda farkli ornek
   volatile uint32_t degisim;     // ornekleyici artirir
   uint32_t islenen;              // yalniz UI
@@ -533,7 +533,13 @@ static bool girdiDegisti(Girdi &g, bool &seviye) {
 // Acilis animasyonu surerken (UI dongusu yokken) basilip birakilanlar sonradan islenmesin.
 // Dongu baslarken hala basili olan tus tek degisim olarak kalir: basili tutan yine dinlenir.
 static void girdiBasla(Girdi &g, bool seviye) {
-  g.islenen = g.degisim - (g.kararli != seviye ? 1u : 0u);
+  uint32_t degisim;
+  bool kararli;
+  do {                               // ornekleyici araya girerse ikisi farkli andan okunur, tus ters calisir
+    degisim = g.degisim;
+    kararli = g.kararli;
+  } while (degisim != g.degisim);
+  g.islenen = degisim - (kararli != seviye ? 1u : 0u);
 }
 
 static void initFuzzy() {
@@ -2986,9 +2992,9 @@ static size_t finishMic(size_t count, bool doTrim, bool atLimit, bool withNoise)
 static void kutlamaYap(const Answer &a, uint32_t reqId) {
   if (!a.real || !a.kutlama || reqId != gActiveReqId) return;
   Serial.println("[Kutlama] yapilacak tamamlandi");
+  sendEvt(EVT_KUTLAMA, 0, reqId);       // sesten once: arpej 490 ms surer, butonsuz dinleme 350 ms'de baslar
   sfxPlay(SFX_KUTLAMA);
   tatliSesIste(KLIP_KUTLA);             // kuyruk doluysa arpej yeter
-  sendEvt(EVT_KUTLAMA, 0, reqId);
 }
 
 // Cevap bittikten sonra melodi: UI dans yuzu gosterir. Buton 1 (istek degisirse) keser.
@@ -5366,6 +5372,11 @@ static void uiTask(void *pv) {
         ozel = OY_KALP;
         ozelBas = now;
         ozelSure = 2500;
+        if (otoZaman != 0) {                 // cevap soruyla bittiyse once kutla, sonra dinle
+          otoZaman = now + ozelSure;
+          if (otoZaman == 0) otoZaman = 1;
+          otoIcin = now;
+        }
       } else if (ev.type == EVT_SESSIZ && gState == ST_THINKING) {
         otoSayac = 0;
         if (ozel == OY_MESGUL) ozel = OY_YOK;

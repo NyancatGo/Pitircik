@@ -21,14 +21,15 @@ def eslestir(port):
         if not isinstance(anahtar, str) or not re.fullmatch(r"[0-9a-f]{64}", anahtar):
             print("Windows'taki robot anahtarı geçersiz.")
             return False
-        with serial.Serial(port, 115200, timeout=0.4, write_timeout=2) as hat:
-            hat.dtr = False
-            hat.rts = False
-            time.sleep(2)
-            hat.reset_input_buffer()
-            hat.write(f"\n/robotanahtar {anahtar}\n".encode("ascii"))
-            son = time.monotonic() + 20
+        # DTR ve RTS kapalı açılır: açıkken port açmak kartı yeniden başlatır ve komut açılışta kaybolurdu.
+        with serial.Serial(None, 115200, timeout=0.4, write_timeout=2) as hat:
+            hat.port, hat.dtr, hat.rts = port, False, False
+            hat.open()
+            son, yaz = time.monotonic() + 40, 0.0       # kart yine de açılıyorsa (~15 sn) beklenir
             while time.monotonic() < son:
+                if time.monotonic() >= yaz:
+                    hat.write(f"\n/robotanahtar {anahtar}\n".encode("ascii"))
+                    yaz = time.monotonic() + 5
                 if b"Robot anahtari kaydedildi." in hat.readline():
                     winreg.SetValueEx(ortam, ORTAM_ANAHTARI, 0, winreg.REG_SZ, anahtar)
                     print("Robot ve Windows için nabız anahtarı kaydedildi.")

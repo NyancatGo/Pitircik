@@ -1015,6 +1015,81 @@ class Duzeltmeler252(unittest.TestCase):
         self.assertEqual(self.c.post("/uygulama/anahtar_yenile", headers={"Origin": "http://127.0.0.1:5000"}, **yerel).status_code, 200)
         self.assertNotEqual(U.anahtar_al(), ilk)
 
+    def test_nesne_olmayan_json_400(self):
+        with patch.object(K, "_client", object()), patch.object(K, "sayac_kontrol_ve_artir", return_value=True):
+            for yol in ("/ask_text", "/soyle"):
+                for govde in ([1], "metin", 5, {"soru": None, "metin": None}):
+                    self.assertEqual(self.c.post(yol, json=govde).status_code, 400, (yol, govde))
+
+    def test_model_sirasi_ayni_anda_degisirse_patlamaz(self):
+        class Yaris(list):
+            def remove(self, x):
+                super().remove(x)
+                super().remove(x)                   # başka istek de aynı modeli taşımış gibi
+        K._sona_at(Yaris(["a", "b"]), "a")
+        liste = ["a", "b", "c"]
+        K._sona_at(liste, "a")
+        self.assertEqual(liste, ["b", "c", "a"])
+
+    def test_profil_yazilamazsa_eskisi_kalir_artik_dosya_olmaz(self):
+        import karakter
+        karakter.ayarla({"ad": "Ada", "favori": "müzik", "otonom": False, "uyku": False})
+        once = sorted(p.name for p in self.klasor.iterdir())
+        with patch.object(karakter.json, "dump", side_effect=OSError("disk dolu")), self.assertRaisesRegex(OSError, "disk dolu"):
+            karakter._yaz({"ad": "Can"})
+        self.assertEqual(sorted(p.name for p in self.klasor.iterdir()), once)
+
+    def test_ses_tam_mi_ayni_andan_okunur(self):
+        kayit = K.SesParcalari(2)
+        kayit.ekle(b"ab")
+        self.assertEqual(kayit.hepsi(0.01), (b"ab", False, False))
+        kayit.ekle(b"cd")
+        kayit.bitir()
+        self.assertEqual(kayit.hepsi(0.01), (b"abcd", True, False))
+
+    @unittest.skipUnless(os.name == "nt", "Windows kayıt defteri")
+    def test_robot_eslestirme_karti_yeniden_baslatmaz(self):
+        olay = []
+
+        class Seri:
+            def __init__(self, port, *_a, **_k):
+                self.dtr = self.rts = True
+                olay.append(("kur", port))
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *_):
+                pass
+
+            def open(self):
+                olay.append(("ac", self.port, self.dtr, self.rts))
+
+            def write(self, veri):
+                olay.append(("yaz", veri))
+
+            def readline(self):
+                return b"Robot anahtari kaydedildi.\r\n" if sum(o[0] == "yaz" for o in olay) == 2 else b""
+        kayit = {}
+        sahte_reg = SimpleNamespace(OpenKey=lambda *_a: self.enterContext(tempfile.TemporaryFile()), HKEY_CURRENT_USER=0, KEY_QUERY_VALUE=1,
+                                    KEY_SET_VALUE=2, REG_SZ=1, QueryValueEx=lambda *_a: (_ for _ in ()).throw(FileNotFoundError()),
+                                    SetValueEx=lambda _o, ad, _r, _t, deger: kayit.__setitem__(ad, deger))
+        saat = [0.0]
+
+        def an():
+            saat[0] += 1.0
+            return saat[0]
+        yol = str(Path(K.__file__).parents[1] / "araclar")
+        with patch.dict(sys.modules, {"serial": SimpleNamespace(Serial=Seri, SerialException=OSError), "winreg": sahte_reg}), \
+                patch.object(sys, "path", [yol, *sys.path]):
+            sys.modules.pop("robot_eslestir", None)
+            import robot_eslestir
+            with patch.object(robot_eslestir, "time", SimpleNamespace(monotonic=an)), patch("builtins.print"):
+                self.assertTrue(robot_eslestir.eslestir("COM9"))
+            sys.modules.pop("robot_eslestir", None)
+        self.assertEqual(olay[:2], [("kur", None), ("ac", "COM9", False, False)])
+        self.assertRegex(kayit["PITIRCIK_ROBOT_ANAHTARI"], r"^[0-9a-f]{64}$")
+
     def test_elle_verilen_adres_yalniz_gecerli_ip(self):
         yerel = {"base_url": "http://127.0.0.1:5000"}
         self.assertIn("<code>10.0.0.7:5000</code>", self.c.get("/uygulama/eslestir?adres=10.0.0.7", **yerel).get_data(as_text=True))
