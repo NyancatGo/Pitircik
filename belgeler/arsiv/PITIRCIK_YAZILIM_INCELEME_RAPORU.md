@@ -55,7 +55,7 @@ Köprü sanal ortamının kurulum aracı `setuptools` **84.2.1** sürümüne gü
 
 **10 Aralık Android bağımlılıkları.** `dc1ec88`, `react-native-svg` altında kullanılan CSS seçiciyi `css-select 7.0.0` ve `css-what 8.1.0` sürümlerine yükseltti. Yerel seçici denemesi, **28/28 Jest**, tip ve lint kontrolleri ve **20/20 Expo Doctor** geçti. Tam npm taraması bilinen açık bulmadı. Telefon gerektiren Jest senaryosu atlandı. [Güncel npm güvenlik kaydı](https://github.com/advisories/GHSA-2xp8-p559-r942)
 
-**10 Aralık Android kurulum paketi.** `com.pitircik.mobil` **1.0.0** sürümü, minimum Android 7.0 ve ARM64 için yerel test sertifikasıyla imzalandı. Güncel **39.888.286 baytlık** APK, onarılan Gradle ortamında `:app:assembleRelease` ile doğrudan üretildi. `807e079` ile eski depolama ve ekran üstü çizim izinleri kaldırıldı. Kamera ve ağ izinleri, ZIP paket bütünlüğü, 16 KB hizalama, Hermes kodu, DEX ve v2 imzası doğrulandı. Telefon kurulumu ve canlı eşleşme fiziksel cihazla doğrulanacak. [Android APK](<C:/Users/baran/.codex/worktrees/sunum-24-aralik/Pitircik/kayitlar/sunum_2f10a2d/Pitircik-Android-arm64.apk>)
+**10 Aralık Android kurulum paketi.** `com.pitircik.mobil` **1.0.0** sürümü, minimum Android 7.0 ve ARM64 için yerel test sertifikasıyla imzalandı. Güncel **39.888.286 baytlık** APK, onarılan Gradle ortamında `:app:assembleRelease` ile doğrudan üretildi. `807e079` ile eski depolama ve ekran üstü çizim izinleri kaldırıldı. Kamera ve ağ izinleri, ZIP paket bütünlüğü, 16 KB hizalama, Hermes kodu, DEX ve v2 imzası doğrulandı. Telefon kurulumu ve canlı eşleşme fiziksel cihazla doğrulanacak. Android APK
 
 APK SHA-256 `6B4CAFBCA0813975AD9AD5A262FB530EE5BB440711C4E097A8E82B254E88C688`.
 
@@ -77,10 +77,10 @@ Yazılım üç klasörde duruyor. Mobil uygulama ile son robot geliştirmeleri f
 
 ## 1. Donanım ile yazılımın bağlantısı
 
-- **Kart ve bellek.** ESP32-S3 N16R8, 16 MB flash ve 8 MB OPI PSRAM. Uygulama bölümü yaklaşık 3 MB. Uzun ses tamponları PSRAM’de, hazır klipler flash’ta. Kurulu Arduino ESP32 çekirdeği 4.0.0. [Donanım iş dosyası](Pitircik/belgeler/referans/PITIRCIK_IS_DOSYASI.md)
-- **Görüntü ve hareket.** SSD1306 128×64 OLED `0x3C` ve MPU-6050 `0x68` aynı I²C hattında, SDA 41 ve SCL 42. Firmware MPU’yu doğrudan `Wire` ile okuyor. Ekran durum makinesi ve RoboEyes; hareket, uyku, jest ve menü çizimleriyle birlikte çalışıyor. Sıcaklık alanı MPU sensöründen geliyor ve gövde içindeki ölçümü yansıtıyor. [Ana firmware](Pitircik/firmware/pitircik_ana/pitircik_ana.ino)
-- **Fiziksel etkileşim.** TTP223B GPIO 47’de, bas-konuş GPIO 40’ta, mod/çift tıklama GPIO 39’da. eFLL, sevilme, sallanma ve ilgisizlikten 12 kuralla mutluluk ve enerji hesaplıyor. Buton 2, bu girdileri ve ateşlenen kuralları gösteriyor. [Donanım iş dosyası](Pitircik/belgeler/referans/PITIRCIK_IS_DOSYASI.md)
-- **Ses.** INMP441 mikrofon I²S girişinde WS 4, SCK 5 ve SD 6’yı kullanıyor. MAX98357A amfi I²S çıkışında DIN 7, BCLK 15 ve LRC 16’yı kullanıyor. Amfi ayrı 5 V beslemeli ve SD ucu VIN’e bağlı. Arduino taslaklarında geçen GPIO 17, güncel devrede boşta. Robotun ses akışı 16 kHz mono PCM. [Güncel kablolama](Pitircik/belgeler/referans/PITIRCIK_IS_DOSYASI.md)
+- **Kart ve bellek.** ESP32-S3 N16R8, 16 MB flash ve 8 MB OPI PSRAM. Uygulama bölümü yaklaşık 3 MB. Uzun ses tamponları PSRAM’de, hazır klipler flash’ta. Kurulu Arduino ESP32 çekirdeği 4.0.0. Donanım iş dosyası
+- **Görüntü ve hareket.** SSD1306 128×64 OLED `0x3C` ve MPU-6050 `0x68` aynı I²C hattında, SDA 41 ve SCL 42. Firmware MPU’yu doğrudan `Wire` ile okuyor. Ekran durum makinesi ve RoboEyes; hareket, uyku, jest ve menü çizimleriyle birlikte çalışıyor. Sıcaklık alanı MPU sensöründen geliyor ve gövde içindeki ölçümü yansıtıyor. Ana firmware
+- **Fiziksel etkileşim.** TTP223B GPIO 47’de, bas-konuş GPIO 40’ta, mod/çift tıklama GPIO 39’da. eFLL, sevilme, sallanma ve ilgisizlikten 12 kuralla mutluluk ve enerji hesaplıyor. Buton 2, bu girdileri ve ateşlenen kuralları gösteriyor. Donanım iş dosyası
+- **Ses.** INMP441 mikrofon I²S girişinde WS 4, SCK 5 ve SD 6’yı kullanıyor. MAX98357A amfi I²S çıkışında DIN 7, BCLK 15 ve LRC 16’yı kullanıyor. Amfi ayrı 5 V beslemeli ve SD ucu VIN’e bağlı. Arduino taslaklarında geçen GPIO 17, güncel devrede boşta. Robotun ses akışı 16 kHz mono PCM. Güncel kablolama
 
 ## 2. Yazılım mimarisi ve iş akışları
 
@@ -88,7 +88,7 @@ Yazılım üç klasörde duruyor. Mobil uygulama ile son robot geliştirmeleri f
 
 `uiTask` butonları, dokunmayı, hareketi, sayacı, seri komutları ve OLED’i yönetiyor. `netTask` Wi-Fi, HTTP, I²S mikrofon ve yanıt sesini işliyor. `hmmTask` kısa efektleri ve ADPCM tepki seslerini amfi kilidiyle çalıyor. Görevler kuyruklarla haberleşiyor. Kullanıcı yeni bir bas-konuş isteği başlattığında istek kimliği değişiyor ve eski yanıt bırakılabiliyor.
 
-Bas-konuşta kayıt yaklaşık 0,5–6 saniye aralığında. Mikrofon seviyeleniyor, ses 16-bit PCM olarak köprüye gidiyor. Yanıt bir takip sorusu içeriyorsa ses etkinliği algılama ile butonsuz dinleme açılabiliyor. OLED durumları arasında IDLE, LISTENING, THINKING, TALKING ve SLEEPY var. Uyku, sayacın bitmesi ve sensör tepkileri yerelde yürütülüyor. Ağ kesilince hazır cümle ve efektler flash’tan çalınabiliyor. [Ana firmware](Pitircik/firmware/pitircik_ana/pitircik_ana.ino) · [Robot geliştirme bağlamı](Pitircik-robot/belgeler/ROBOT_GELISTIRME_BAGLAM.md)
+Bas-konuşta kayıt yaklaşık 0,5–6 saniye aralığında. Mikrofon seviyeleniyor, ses 16-bit PCM olarak köprüye gidiyor. Yanıt bir takip sorusu içeriyorsa ses etkinliği algılama ile butonsuz dinleme açılabiliyor. OLED durumları arasında IDLE, LISTENING, THINKING, TALKING ve SLEEPY var. Uyku, sayacın bitmesi ve sensör tepkileri yerelde yürütülüyor. Ağ kesilince hazır cümle ve efektler flash’tan çalınabiliyor. Ana firmware · Robot geliştirme bağlamı
 
 ### Python/Flask köprüsü
 
@@ -96,13 +96,13 @@ Bas-konuşta kayıt yaklaşık 0,5–6 saniye aralığında. Mikrofon seviyeleni
 
 Araçlar hava durumu, haber ve Vikipedi, tarih/kur/dünya saati, hesaplama ve birim dönüşümü, Pomodoro, hatırlatma, yapılacaklar ve oyunları kapsıyor. Sayaçlar robotta ilerliyor, yapılacaklar laptopta saklanıyor. Son 10 konuşma turu oturum bazında RAM’de tutuluyor. OpenAI anahtarı laptop ortamında, mobil eşleştirme anahtarı ayrı.
 
-[Köprü](Pitircik/kopru/pitircik_kopru.py) · [Model ve ses ayarları](Pitircik/kopru/ayarlar.py) · [Asistan araçları](Pitircik/kopru/asistan_araclari.py)
+Köprü · Model ve ses ayarları · Asistan araçları
 
 ### Mobil uygulama
 
 Expo 58.1.1, React Native 0.88.1 ve Expo Router. Pıtırcık, Sohbet, Asistan, Ayarlar ve Bağlantı ekranları var. Örnek mod yerel veriyle açılabiliyor. Gerçek modda telefon Wi-Fi üzerinden Flask API’ye ulaşıyor, kamera ile eşleştirme QR’ı okunabiliyor ve anahtar Android/iOS’ta SecureStore’da tutuluyor.
 
-Robot `POST /robot/nabiz` ile durum, ruh hâli, sayaç, ses ayarı ve bağlantı ölçülerini bildiriyor. Telefon `GET /uygulama/durum` ile bunları okuyor. Telefonun gönderdiği soru `/uygulama/sor` üzerinden sıraya alınıyor. Robot bir sonraki uygun nabızda komutu alıp kendi `/ask_text` yolundan yanıt üretiyor ve hoparlöründen çalıyor. Bu akışta telefon kumanda ve canlı gösterge görevinde. [Mobil API](Pitircik/kopru/uygulama_api.py) · [Mobil bağlantı sağlayıcısı](Pitircik/mobil/src/baglanti/BaglantiContext.tsx) · [Android devir notu](Pitircik/belgeler/MOBIL_EXPO_DEVIR.md)
+Robot `POST /robot/nabiz` ile durum, ruh hâli, sayaç, ses ayarı ve bağlantı ölçülerini bildiriyor. Telefon `GET /uygulama/durum` ile bunları okuyor. Telefonun gönderdiği soru `/uygulama/sor` üzerinden sıraya alınıyor. Robot bir sonraki uygun nabızda komutu alıp kendi `/ask_text` yolundan yanıt üretiyor ve hoparlöründen çalıyor. Bu akışta telefon kumanda ve canlı gösterge görevinde. Mobil API · Mobil bağlantı sağlayıcısı · Android devir notu
 
 ## 3. Depo durumu ve entegrasyon
 
@@ -112,7 +112,7 @@ Robot `POST /robot/nabiz` ile durum, ruh hâli, sayaç, ses ayarı ve bağlantı
 - **Taşıma sonrası eski yollar.** İki bağlı çalışma kopyasının Git dosyaları eski mutlak klasöre bakıyor. Ana deponun içindeki Git bilgisiyle okununca iki kopya da temiz görünüyor. Robot kopyasındaki `.venv` ve `kayitlar` bağlantıları da eski hedefe bakıyor. Bu nedenle robotun köprü testi geçici bir kopya ve ana kopyadaki Python ile çalıştırıldı.
 - **Birleşme provası.** İki dalın commit’lenmiş uçları Git’in içerik birleştirme denemesinde otomatik birleşti. Sonra yerel değişiklikleri geçici kopyaya uygulama kontrolünde `pitircik_ana.ino` çakıştı. Nabız, durum ve komut akışları ortak noktaya dokunuyor. Bu kısımları iki taraftaki davranışları inceleyerek elle bir araya getirmek gerekiyor.
 
-[Mobil çalışma kopyası devir notu](Pitircik/belgeler/MOBIL_EXPO_DEVIR.md) · [Robot geliştirme görevi](Pitircik-robot/belgeler/ROBOT_GELISTIRME_GOREV.md)
+Mobil çalışma kopyası devir notu · Robot geliştirme görevi
 
 ## 4. Doğrulamalar ve kayıt ölçümleri
 
@@ -127,7 +127,7 @@ Robot `POST /robot/nabiz` ile durum, ruh hâli, sayaç, ses ayarı ve bağlantı
 
 Mobilin standart `npm run lint` komutu `node_modules` içindeki dosyalara da girip hata veriyor. Uygulamanın kendi kaynakları temiz. `eslint.config.js` kapsamını düzeltip proje geneli komutunu yeşil hâle getirmek birleşik sürüm işine dahil.
 
-[Köprü testleri](Pitircik/kopru/test_kopru.py) · [Alkış testleri](Pitircik-robot/araclar/test_alkis.cpp) · [Dayanıklılık aracı testleri](Pitircik-robot/araclar/test_dayaniklilik.py)
+Köprü testleri · Alkış testleri · Dayanıklılık aracı testleri
 
 ### T8 · Gerçek konuşmayı anlama ve ilk ses
 
@@ -143,15 +143,15 @@ Seçim, `stt > 0`, dolu `duyulan` ve sayısal `ilk_ses` alanı olan eski kayıtl
 
 En uzun mevcut kayıt **8 Aralık 19.33.40–19.50.07**, yani **16 dk 27 sn**. 97 durum örneğinde yeniden başlama gözlenmedi. Boş heap başlangıç/en düşük/son ölçümü **193.800 / 193.660 / 193.788 bayt**. 15 soru köprü sırasına alındı, günlükte bunların **14’üyle** eşleşen yanıt görüldü. Bu 14 yanıtta köprüde ortalama ilk ses **10,29 sn**. Aracın 35 saniyelik erişim tanımına göre örneklerin **96/97’si** erişilebilir, en eski nabız **39,2 sn**. Kullanıcı arayüzündeki çevrimiçi bayrağı ise 97 örneğin **52’sinde** açık. Nabız duraksaması ile fiziksel kopmayı ayırmak için iki ölçüm de önemli.
 
-Tam **30 dakikalık** koşu kaydı bulunmadı. Buradaki soru eşleşmeleri köprü günlüklerinden geliyor. Hoparlörün her yanıtı bitirdiği ve ara komutların uygulandığı, robot tarafından ayrıca doğrulanmalı. [T15 ölçüm ve karar kodu](Pitircik-robot/araclar/dayaniklilik.py)
+Tam **30 dakikalık** koşu kaydı bulunmadı. Buradaki soru eşleşmeleri köprü günlüklerinden geliyor. Hoparlörün her yanıtı bitirdiği ve ara komutların uygulandığı, robot tarafından ayrıca doğrulanmalı. T15 ölçüm ve karar kodu
 
 ## 5. Kodda kalan somut işler
 
-1. **Nabız ve komut onayı.** Telefonun aldığı HTTP 200, köprünün komutu kuyruğa aldığını gösteriyor. Köprü öğeyi nabız cevabına koyarken kuyruktan çıkarıyor. Bağlantı cevabı kaybolursa veya firmware kuyruğu doluysa komut sessizce kaybolabilir. Ayarlar ekranı da HTTP sonucunu başarı kabul ediyor. Önce ayarları yeni robot nabzında gelen gerçek değerle doğrula. 3 saniye içinde onay yoksa durumu ekrana yansıt. Sayaç ve soru gibi tekrarı etkili işlemlerde komut kimliğiyle teslim/uygulama onayı ve tekrar engelleme ekle. İlk hedef ses ayarı, çevrimdışı anahtarı, sayaç ve soru. [Mobil şartname](Pitircik/belgeler/MOBIL_UYGULAMA_BAGLAM.md) · [Kuyruk uygulaması](Pitircik/kopru/uygulama_api.py)
-2. **Uzun ses sırasında durum güncellemesi.** Firmware’de nabız, ses ve HTTP işleri aynı ağ görevini paylaşıyor. Son mobil değişiklikler bazı geçişlerde ek nabız gönderiyor ve köprü bazı ses isteklerinde son görülmeyi güncelliyor. Uzun bir STT/LLM/TTS beklemesinde yeni robot durum paketi hâlâ gecikebilir. Birleştirmede 1 saniyelik boşta nabzı, ses sırasında işin sürüyor bilgisini ve alkışın ikinci darbeyi beklediği pencereyi birlikte doğrula. Aynı turda telefonu arka plana alıp geri dönme, eşleşmeyi değiştirme ve gecikmiş eski yanıt davranışını da dene. [Firmware ağ görevi](Pitircik/firmware/pitircik_ana/pitircik_ana.ino) · [Nabız durumu](Pitircik/mobil/src/baglanti/nabiz.ts)
-3. **Alkış ve canlılık ayarlarının uçtan uca tamamlanması.** Robot dalında `/alkis` ve `/canli` seri ve firmware uzak izin listesinde var. Köprünün mobil komut çevirisi ve telefonun ayarlar ekranı bu alanları sunmuyor. Mobilde kullanıcıya açılacaksa komut, nabız alanı ve ayar denetimini aynı değişiklikte ekle. Gerçek cihaz kabulü, 10 çift alkışta en az 8 tetik ve 2 dakikalık gürültü testinde en fazla 1 yanlış tetik. Bas-konuşu ve 25 FPS hedefini de aynı sürümde kontrol et. [Alkış algılayıcı](Pitircik-robot/firmware/pitircik_ana/alkis.h) · [Robot geliştirme görevi](Pitircik-robot/belgeler/ROBOT_GELISTIRME_GOREV.md)
+1. **Nabız ve komut onayı.** Telefonun aldığı HTTP 200, köprünün komutu kuyruğa aldığını gösteriyor. Köprü öğeyi nabız cevabına koyarken kuyruktan çıkarıyor. Bağlantı cevabı kaybolursa veya firmware kuyruğu doluysa komut sessizce kaybolabilir. Ayarlar ekranı da HTTP sonucunu başarı kabul ediyor. Önce ayarları yeni robot nabzında gelen gerçek değerle doğrula. 3 saniye içinde onay yoksa durumu ekrana yansıt. Sayaç ve soru gibi tekrarı etkili işlemlerde komut kimliğiyle teslim/uygulama onayı ve tekrar engelleme ekle. İlk hedef ses ayarı, çevrimdışı anahtarı, sayaç ve soru. Mobil şartname · Kuyruk uygulaması
+2. **Uzun ses sırasında durum güncellemesi.** Firmware’de nabız, ses ve HTTP işleri aynı ağ görevini paylaşıyor. Son mobil değişiklikler bazı geçişlerde ek nabız gönderiyor ve köprü bazı ses isteklerinde son görülmeyi güncelliyor. Uzun bir STT/LLM/TTS beklemesinde yeni robot durum paketi hâlâ gecikebilir. Birleştirmede 1 saniyelik boşta nabzı, ses sırasında işin sürüyor bilgisini ve alkışın ikinci darbeyi beklediği pencereyi birlikte doğrula. Aynı turda telefonu arka plana alıp geri dönme, eşleşmeyi değiştirme ve gecikmiş eski yanıt davranışını da dene. Firmware ağ görevi · Nabız durumu
+3. **Alkış ve canlılık ayarlarının uçtan uca tamamlanması.** Robot dalında `/alkis` ve `/canli` seri ve firmware uzak izin listesinde var. Köprünün mobil komut çevirisi ve telefonun ayarlar ekranı bu alanları sunmuyor. Mobilde kullanıcıya açılacaksa komut, nabız alanı ve ayar denetimini aynı değişiklikte ekle. Gerçek cihaz kabulü, 10 çift alkışta en az 8 tetik ve 2 dakikalık gürültü testinde en fazla 1 yanlış tetik. Bas-konuşu ve 25 FPS hedefini de aynı sürümde kontrol et. Alkış algılayıcı · Robot geliştirme görevi
 4. **Gecikme ve ses sağlayıcısı.** Token ölçümü ve sabit sistem talimatı robot dalında var. İncelenen yerel günlüklerde `tokenler` alanı bulunmadı. Aynı sorularla kontrollü bir ölçüm yapıp model, STT/LLM/TTS süreleri, hazırlanan ve duyulan ilk ses, yedek istek sayısı ve önbellek oranını kıyasla. OpenAI, aktif `gpt-4o-mini-tts` modelini **6 Ocak 2027**’de kapatacak ve `gpt-realtime-2.1-mini` modelini öneriyor. Köprüde sağlayıcı adaptörünü ayrı dene. Çıkış sözleşmesi 16 kHz mono PCM, Türkçe telaffuz, parça sırası, kesilebilirlik ve Edge yedeğini kapsasın. STT’nin ana modeli `gpt-transcribe`; `gpt-4o-mini-transcribe` yedeği için **26 Şubat 2027** tarihi ayrıca izlenmeli. [OpenAI kapanış takvimi](https://developers.openai.com/api/docs/deprecations) · [Prompt caching](https://developers.openai.com/api/docs/guides/prompt-caching)
-5. **Demo ayarı ve belgeler.** Görevde istenen `/demo` komutu kaynakta bulunmadı. Çalışan seri komutlarla prova akışı hazırlanabilir. Tek tuş istenirse komut, ses seviyesi, hafıza, sayaçlar, sohbet modu ve öz-test durumunu belirleyen ortak bir firmware yolu olmalı. Ses seviyesini sunum ortamında seç; devir notunda test için düşürülmüş bir ayar da var. Takım kılavuzu ve mobil çalıştırma belgesinde taşınmış dizinleri, gerçek nabız sürelerini ve cihazda alınan son kanıtı güncelle. [Demo senaryosu](Pitircik/belgeler/DEMO_SENARYOSU.md) · [Robot geliştirme görevi](Pitircik-robot/belgeler/ROBOT_GELISTIRME_GOREV.md)
+5. **Demo ayarı ve belgeler.** Görevde istenen `/demo` komutu kaynakta bulunmadı. Çalışan seri komutlarla prova akışı hazırlanabilir. Tek tuş istenirse komut, ses seviyesi, hafıza, sayaçlar, sohbet modu ve öz-test durumunu belirleyen ortak bir firmware yolu olmalı. Ses seviyesini sunum ortamında seç; devir notunda test için düşürülmüş bir ayar da var. Takım kılavuzu ve mobil çalıştırma belgesinde taşınmış dizinleri, gerçek nabız sürelerini ve cihazda alınan son kanıtı güncelle. Demo senaryosu · Robot geliştirme görevi
 
 ## 6. Uygulama sırası ve kabul ölçütleri
 
@@ -171,7 +171,7 @@ esp32:esp32:esp32s3:FlashMode=qio,FlashSize=16M,PSRAM=opi,PartitionScheme=app3M_
 
 Uygulama örnek modda açıldıktan sonra **5000** portundaki Flask köprüsünü doğrula. Laptopta yerel eşleştirme ekranını aç, uygulamanın içinden Pıtırcık QR’ını okut. **Bitti ölçütü:** telefonda canlı yüz ve sayaç, uygulamadan gönderilen soruya robotun sesli yanıtı, nabızla doğrulanan ses ayarı, yapılacak ekleme ve bağlantı kesilip gelince toparlanma.
 
-[Android devir notu](Pitircik/belgeler/MOBIL_EXPO_DEVIR.md) · [Expo LAN bağlantısı](https://docs.expo.dev/troubleshooting/development-server-connection/) · [Expo Go SDK uyumu](https://docs.expo.dev/troubleshooting/expo-go-version-mismatch/)
+Android devir notu · [Expo LAN bağlantısı](https://docs.expo.dev/troubleshooting/development-server-connection/) · [Expo Go SDK uyumu](https://docs.expo.dev/troubleshooting/expo-go-version-mismatch/)
 
 ### Aşama 3 · Cihaz kabulü ve ölçüm
 
@@ -180,7 +180,7 @@ Uygulama örnek modda açıldıktan sonra **5000** portundaki Flask köprüsün�
 - **T15:** Tam 30 dakika, 15 soru ve 10 saniyede bir durum örneği. Araçtaki ölçütler en az 14 yanıt, sıfır reset, en az %90 erişilebilir örnek, en fazla 60 saniye son görülme boşluğu, en düşük 100.000 bayt boş heap ve başlangıca göre en fazla 20.000 bayt net düşüş. Son rapora robot/firmware sürümünü, çalıştırma süresini, uygulanan komutları ve gözlenen sesi ekle.
 - **Regresyon:** Açılış, dokunma, sallama, uyku, kısa/uzun basma, söz kesme, otomatik dinleme, sayaç anonsu, Wi-Fi geri gelmesi ve internet kapalıyken yerel ses. Önceki devirde T1–T7 ve T9–T14 geçti. Sonuçlar birleşik sürüme aktarılmadan önce hızlı tekrar yapılmalı.
 
-[Ana kabul şartnamesi](Pitircik/belgeler/referans/PITIRCIK_IS_DOSYASI.md) · [Robot geliştirme görevi](Pitircik-robot/belgeler/ROBOT_GELISTIRME_GOREV.md)
+Ana kabul şartnamesi · Robot geliştirme görevi
 
 ### Aşama 4 · Sunum provası ve devam planı
 

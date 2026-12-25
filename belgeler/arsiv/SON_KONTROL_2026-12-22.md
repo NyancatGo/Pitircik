@@ -96,7 +96,7 @@ Hepsi gerçek firmware + gerçek köprü kodu + sahte OpenAI ile oynandı. Hopar
 ## Şüpheler (kanıtlanamadı)
 
 - **Telefon soğuk açılışta "Robot çevrimdışı"da kalabilir.** Uygulama ön plana, dinleyici kurulmadan geçerse nabız hiç başlamıyor. Yarış taklit edilince 10 sn'de 0 istek gitti; gerçek telefonda görülmedi (sen de görmemişsin). Tek satırlık eşitleme eklendi, zararsız. `baglanti-test.tsx`
-- **OpenAI önbelleği hiç tutmuyor.** 20 Aralık'ta tek çağrılık 15 sorunun hepsinde önbellekten okunan belirteç 0. Belgelere göre istek başına değişen sistem iletisi, sabit iletinin hemen arkasında olduğu için eşleşme olmuyor. Düzeltilirse ilk ses öne gelebilir. Canlı deneme gerektirir (1–2 sent), karar Baran'ın. 24 Aralık: düzeltme kodda hazır, kapalı duruyor ([nasıl denenir](ROBOT_DOGRULAMA.md#24-aralık-2026-cevap-süresi)).
+- **OpenAI önbelleği hiç tutmuyor.** 20 Aralık'ta tek çağrılık 15 sorunun hepsinde önbellekten okunan belirteç 0. Belgelere göre istek başına değişen sistem iletisi, sabit iletinin hemen arkasında olduğu için eşleşme olmuyor. Düzeltilirse ilk ses öne gelebilir. Canlı deneme gerektirir (1–2 sent), karar Baran'ın. 24 Aralık: düzeltme kodda hazır, kapalı duruyor ([nasıl denenir](../ROBOT_DOGRULAMA.md#24-aralık-2026-cevap-süresi)).
 - Cevap sürerken Wi-Fi giderse robot 15 sn'ye kadar konuşma yüzünde sessiz kalabilir. Buton 1 keser. Tek seferlik demoda dokunmadım.
 
 ## Robot ekranı için fikirler (yapılmadı)
@@ -143,7 +143,7 @@ arduino-cli upload -p COM5 --fqbn $fqbn --input-dir ciktilar\firmware\son-kontro
 
 ## İş 2: telefon animasyonları (dal `telefon-animasyon`, 1.4.2, sürüm kodu 9)
 
-![Örnek modda dokuz yüz](gorseller/mobil-1.4.2/yuzler.jpg)
+![Örnek modda dokuz yüz](../gorseller/mobil-1.4.2/yuzler.jpg)
 
 - **Yüz:** bir yüzden ötekine göz kırparak geçiyor. Kalp göz (3+ dokunuş, mutluluk 60+), dönen sarmal, uyku yayları ve süzülen z'ler, gözyaşı, gülümseme ve yanaklar, hece gibi oynayan ağız. Bakış ve kırpma rastgele aralıklı. Konuşurken ağzın gözlere yapışması ve göz çevresindeki ince çizgi gitti.
 - **Ana sahne:** ışık, dalga, yıldız, kulak ve gölge robotun durumuna göre renk ve hız değiştiriyor. Açılışta robot uyanıyor. Robota dokununca ezilip göz kırpıyor (robota komut gitmez). Mutluluk ve enerji akarak değişiyor.
@@ -158,7 +158,7 @@ arduino-cli upload -p COM5 --fqbn $fqbn --input-dir ciktilar\firmware\son-kontro
 
 ## İş 3: sohbette mikrofon (dal `telefon-mikrofon`, 1.5.0, sürüm kodu 10)
 
-![Sohbette mikrofon](gorseller/mobil-1.5.0/mikrofon.jpg)
+![Sohbette mikrofon](../gorseller/mobil-1.5.0/mikrofon.jpg)
 
 - **Kullanım:** yazı kutusu boşken sağdaki tuş mikrofondur. Basılı tut, konuş, bırak. Söylediğin soru balonu olarak çıkar, kendiliğinden gider, cevabı robot söyler. En az 0,5 sn, en fazla 6 sn (altıncı saniyede kendisi bitirir).
 - **Yol:** `expo-audio` `useAudioStream` ile 16 kHz, 16 bit, tek kanal ham ses. Cihaz başka hız verirse 16 kHz'e çevrilir. Ses köprünün yeni `/uygulama/duy` ucuna gider, `stt_cagri()` yazıya çevirir. Metin, yazılı sorunun denetimlerinden geçer (200 karakter, 250 bayt, çift gönderim kilidi, belirsiz hata) ve `/uygulama/sor` ile sorulur.

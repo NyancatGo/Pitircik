@@ -1,6 +1,6 @@
 {
   "name": "pitircik-mobil",
-  "version": "1.0.0",
+  "version": "1.5.1",
   "main": "expo-router/entry",
   "dependencies": {
     "@react-native-community/slider": "5.2.1",

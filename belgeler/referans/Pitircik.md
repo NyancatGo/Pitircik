@@ -695,7 +695,7 @@ Yükleme başlamazsa: BOOT düğmesini basılı tut, RST'ye bas-bırak, BOOT'u b
 
 ## 17. Sunum için hazır cevaplar
 
-> 23 Aralık 2026'da robot 2.4 yazılımına göre güncellendi. Belgenin geri kalanı 23 Kasım planıdır; sonradan değişenler [`PITIRCIK_IS_DOSYASI.md`](PITIRCIK_IS_DOSYASI.md) Bölüm 3'te.
+> 23 Aralık 2026'da robot 2.4 yazılımına göre güncellendi. Belgenin geri kalanı 23 Kasım planıdır; sonradan değişenler [`PITIRCIK_IS_DOSYASI.md`](../arsiv/PITIRCIK_IS_DOSYASI.md) Bölüm 3'te.
 
 1. **Neden breadboard?** Modüler prototip: ses yolları ve sensörler görünür, her parça ayrı test edilebilir.
 2. **Bulanık mantık nasıl çalışıyor?** Mamdani min-max + centroid (eFLL): 3 girdi, 2 çıktı, 12 kural. Hangi kuralların ateşlendiğini `isFiredRule()` ile okuyoruz; Buton 2'nin MOD ekranında ve telefondaki Beyin ekranında görünüyor.

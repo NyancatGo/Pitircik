@@ -65,7 +65,7 @@ Soru sorunca "kopru kimligi dogrulanamadi" yazıyorsa robotla bilgisayarın imza
 
 Uygulama 1.5.0'ı kur: [indirme sayfası](https://github.com/NyancatGo/Pitircik/releases/tag/apk-son). GitHub'a giriş yapmış olman gerekir. Eski sürümün üstüne kurulur, eşleştirme durur.
 
-1.5.0 sorun çıkarırsa uygulamayı kaldır, [1.4.1'i](../ciktilar/mobil-1.4.1/Pitircik-1.4.1-arm64.apk) kur ve QR ile yeniden eşleştir. Android eski sürümü yeninin üstüne kurmaz. Köprü ikisiyle de çalışır.
+1.5.0 sorun çıkarırsa uygulamayı kaldır, 1.4.1'i kur ve QR ile yeniden eşleştir. Android eski sürümü yeninin üstüne kurmaz. Köprü ikisiyle de çalışır.
 
 ## 5. Prova (15 dakika)
 
@@ -101,4 +101,4 @@ Hepsi tamamsa provanın 2 dakikalık videosunu telefona çek, sınıfta bir aksi
 4. Bir deneme sorusu sor, sesin sınıfa yettiğini duy.
 5. İnternet takılırsa telefondan **Çevrimdışı ol**. Gözler, sensörler ve bulanık mantık aynen çalışır.
 
-Adım adım akış: [`DEMO_SENARYOSU.md`](DEMO_SENARYOSU.md). Muhtemel sorular: [`referans/Pitircik.md`](referans/Pitircik.md) Bölüm 17.
+Adım adım akış: [`DEMO_SENARYOSU.md`](../DEMO_SENARYOSU.md). Muhtemel sorular: [`referans/Pitircik.md`](../referans/Pitircik.md) Bölüm 17.

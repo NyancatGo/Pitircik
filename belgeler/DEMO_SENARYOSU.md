@@ -29,7 +29,7 @@ Her adımın yanında konuşmacı için tek cümlelik açıklama var.
 - [ ] Laptopun saati telefonunkiyle aynı (kapanıp açılınca 8 saat geri kalabiliyor; robot kendini gece sanıp sesini kısar). Değilse Ayarlar → Saat ve dil → Tarih ve saat → **Şimdi eşitle**
 - [ ] Laptopun interneti sağlam (`curl -o NUL -w "%{time_total}" https://api.openai.com/v1/models` 1–2 sn altı)
 - [ ] `kopru_baslat.bat` açık, `OPENAI_API_KEY: VAR`
-- [ ] Robotta `/durum`: `surum=2.5.1`, `WiFi=OK Kopru=OK openai=var`, **`ses=85`** (gece kısılmışsa `/ses 85`)
+- [ ] Robotta `/durum`: `surum=2.5.1`, `WiFi=OK Kopru=OK openai=var`, **`ses=85`** (gece ses yarıya iner ve bu satırda görünmez: `/gece kapa`)
 - [ ] Robot boştayken `/demo` çalıştırıldı. Sunum profili sesi 85’e alır, hafızayı ve sayaçları sıfırlar (yanlışlıkla basılırsa `/cevrimici` ve `/demo` ile temiz başla). Seri portta Wi-Fi, köprü, OpenAI, amfi, mikrofon ve OLED durumu kontrol edildi.
 - [ ] `/sohbet` → `acik` (salon çok gürültülüyse `/sohbet kapa`)
 - [ ] `/alkis kapa` yazıldı. Sen konuşurken robot yaklaşık 2 dakikada bir yanlış alkış duyabiliyor (gerçek robotta ölçüldü); 9b2'den hemen önce `/alkis ac`
