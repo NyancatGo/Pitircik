@@ -47,8 +47,9 @@ Pıtırcık (say *puh-tur-JUHK*) is an open robot built by students at Bartın U
 ```bash
 git clone https://github.com/NyancatGo/Pitircik.git && cd Pitircik
 pip install -r kopru/requirements.txt ziglang   # Python 3.11+, ziglang is a C++ compiler
-arduino-cli lib install --no-deps "ArduinoJson@7.4.3" "eFLL@1.5.1" "FluxGarage RoboEyes@1.1.1"
-arduino-cli lib install --no-deps "Adafruit BusIO@1.17.4" "Adafruit GFX Library@2.0.0" "Adafruit SSD1306@2.5.18"
+arduino-cli lib install --no-deps "ArduinoJson@7.4.3" "eFLL@1.5.1" "Adafruit BusIO@1.17.4"
+arduino-cli lib install --no-deps "Adafruit GFX Library@2.0.0" "Adafruit SSD1306@2.5.18"
+arduino-cli lib install --no-deps "FluxGarage RoboEyes@1.1.1"
 python araclar/test_sanal_kart.py demo
 ```
 
@@ -93,19 +94,19 @@ Four rules fire together (R2 and R7 at 0.50, R3 and R8 at 0.20) and give **happi
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="belgeler/gorseller/mobil-1.4.1/ana-koyu.webp">
-    <img src="belgeler/gorseller/mobil-1.4.1/ana-acik.webp" width="190" alt="Home screen: the robot's face with happiness, energy and temperature">
+    <img src="belgeler/gorseller/mobil-1.4.1/ana-acik.webp" width="160" alt="Home screen: the robot's face with happiness, energy and temperature">
   </picture>
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="belgeler/gorseller/mobil-1.4.1/beyin-koyu.webp">
-    <img src="belgeler/gorseller/mobil-1.4.1/beyin-acik.webp" width="190" alt="Rule view: three sliders for affection, shaking and neglect, and the rules they fire">
+    <img src="belgeler/gorseller/mobil-1.4.1/beyin-acik.webp" width="160" alt="Rule view: three sliders for affection, shaking and neglect, and the rules they fire">
   </picture>
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="belgeler/gorseller/mobil-1.4.1/deney-koyu.webp">
-    <img src="belgeler/gorseller/mobil-1.4.1/deney-acik.webp" width="190" alt="Experiment: a 3D control surface next to the classic threshold model">
+    <img src="belgeler/gorseller/mobil-1.4.1/deney-acik.webp" width="160" alt="Experiment: a 3D control surface next to the classic threshold model">
   </picture>
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="belgeler/gorseller/mobil-1.4.1/karakter-koyu.webp">
-    <img src="belgeler/gorseller/mobil-1.4.1/karakter-acik.webp" width="190" alt="Character: heart eyes with bond, trust and affection scores">
+    <img src="belgeler/gorseller/mobil-1.4.1/karakter-acik.webp" width="160" alt="Character: heart eyes with bond, trust and affection scores">
   </picture>
 </p>
 
