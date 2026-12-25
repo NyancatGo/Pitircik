@@ -317,6 +317,7 @@ struct Answer {
 // Oyun animasyonu (UI): sayacKuyrukAl doldurur, UI dongusu alir
 static EylemMsg gOyunMsg;
 static bool gOyunVar = false;
+static bool gMelodiVar = false;         // telefondan melodi kabul edildi: UI dongusu robotu uyandirir
 static volatile uint32_t gOyunReq = 0;         // bu istekte dolgu sozu yok
 static bool gSohbetAcik = false;               // Preferences "sohbet": butonsuz devam dinleme
 static volatile bool gAlkisAcik = true;        // Preferences "alkis": alkisla cagirma
@@ -418,7 +419,7 @@ static volatile int gOfflineIdx = 0;
 
 static volatile PitircikState gState = ST_IDLE;
 static volatile uint32_t gNabizIste = 0;       // UI durum degisince erken nabiz ister (0 = yok)
-static constexpr char YAZILIM_SURUMU[] = "2.5.1";
+static constexpr char YAZILIM_SURUMU[] = "2.5.2";
 static portMUX_TYPE gOlcumMux = portMUX_INITIALIZER_UNLOCKED;
 static volatile uint32_t gOyunDokun = 0, gOyunHareket = 0;
 static volatile float gLastM = 50.0f, gLastE = 50.0f, gLastS = 0.0f, gLastH = 0.0f, gLastI = 0.0f;
@@ -812,9 +813,13 @@ static void drawModScreen(float valM, float valE, float valS, float valH, float 
   if (!gOledOk) return;
   char rulesBuf[32];
   formatFiredRules(mask, rulesBuf, sizeof(rulesBuf));
-  char rLine[22];
-  strncpy(rLine, rulesBuf, 21);
-  rLine[21] = '\0';
+  // Satira 21 karakter sigar. Yedi ve daha cok kural etkinse "R" harfleri atilir: en fazla 9 kural
+  // birlikte calisabilir, "1 2 3 6 7 8 10 11 12" 20 karakterdir.
+  char rLine[32];
+  size_t o = 0;
+  const bool kisa = strlen(rulesBuf) > 21;
+  for (const char *p = rulesBuf; *p; p++) if (!kisa || *p != 'R') rLine[o++] = *p;
+  rLine[o] = '\0';
 
   char sayacLine[22];
   sayacModSatiri(sayacLine, sizeof(sayacLine));
@@ -1990,8 +1995,13 @@ static bool onIndirBekle(size_t *got, bool *more, uint32_t reqId) {
 static void metinKopya(char *dst, size_t n, const char *src) {
   if (!dst || n == 0) return;
   if (!src) src = "";
-  strncpy(dst, src, n - 1);
-  dst[n - 1] = '\0';
+  size_t boy = strnlen(src, n);
+  if (boy == n) {                       // sigmiyor: Turkce harfin ortasindan kesme, kopru bozuk UTF-8'i reddeder
+    boy = n - 1;
+    while (boy > 0 && ((uint8_t)src[boy] & 0xC0) == 0x80) boy--;
+  }
+  memcpy(dst, src, boy);
+  dst[boy] = '\0';
 }
 
 static int32_t sayiAl(JsonVariant v, int32_t yok) {
@@ -3134,6 +3144,7 @@ static void doMicOlc(const NetCmd &c) {
 // Basarisiz olursa cevrimdisi cumle URETMEZ.
 static bool kopruKonus(const char *path, const char *metin, const NetCmd &c, Answer &a) {
   if (gForceOffline || WiFi.status() != WL_CONNECTED || !bridgeConfigured()) return false;
+  if (gNabizKimlikHata) return false;   // imzasi tutmayan kopruye metin gonderme, sesini calma (bridgeAsk ile ayni)
   if (!gBridgeOk && !bridgePing()) return false;
 
   char url[96];
@@ -3874,13 +3885,15 @@ static void sayacKuyrukAl(uint32_t now) {
   while (xQueueReceive(qEylem, &m, 0) == pdTRUE) {
     if (m.tur == EYLEM_MELODI) {
       bool hazir = gAmpOk && ampMusait() && !gPttHeld &&
-                   (gState == ST_IDLE || gState == ST_HAPPY || gState == ST_SAD || gState == ST_SURPRISED);
+                   (gState == ST_IDLE || gState == ST_HAPPY || gState == ST_SAD || gState == ST_SURPRISED
+                    || gState == ST_SLEEPY);
       NetCmd melodi{};
       melodi.type = CMD_MELODI;
       melodi.arg = m.hedef;
       melodi.reqId = gActiveReqId;
       melodi.teslimId = m.teslimId;
-      if (!hazir || xQueueSend(qCmd, &melodi, 0) != pdTRUE) teslimOnayla(m.teslimId, false);
+      if (hazir && xQueueSend(qCmd, &melodi, 0) == pdTRUE) gMelodiVar = true;
+      else teslimOnayla(m.teslimId, false);
       continue;
     }
     if (m.tur == EYLEM_OYUN) {
@@ -4044,7 +4057,7 @@ static bool sendCmd(uint8_t type, uint8_t arg, uint32_t reqId, const char *text)
   c.i = (int16_t)idle;
   float t = currentTempC();
   c.tempC = isnan(t) ? -999 : (int16_t)lroundf(t);
-  if (text) { strncpy(c.text, text, sizeof(c.text) - 1); c.text[sizeof(c.text) - 1] = '\0'; }
+  if (text) metinKopya(c.text, sizeof(c.text), text);
   if (!qCmd) return false;
   // SFX, kuyruk yarisindan fazlaysa birakilir (REC/ASK/SOYLE/SELAM yer bulsun).
   // SFX_ERROR bu kuralin disinda: kayit kuyruga giremezse bip duyulsun.
@@ -4694,6 +4707,9 @@ static void uiTask(void *pv) {
             gActiveReqId = yeni;                 // DEMO DUZELTMESI: gonderimden once (bkz. bas-konus)
             gSessizReq = yeni;
             if (sendCmd(CMD_SOYLE, uzak ? 2 : 0, yeni, arg)) {   // 2: telefondan; 1: sayac/alarm anonsu
+              xSemaphoreTake(xTextMutex, portMAX_DELAY);
+              metinKopya(gAnonsMetin, sizeof(gAnonsMetin), arg);   // ses alinamazsa ekranda bu metin gorunsun
+              xSemaphoreGive(xTextMutex);
               stateEnterMs = now;
               logStateTransition(ST_THINKING, gLastM, gLastE);
             } else {
@@ -5125,6 +5141,14 @@ static void uiTask(void *pv) {
 
     // 5b) Sayaclar. Kuyruk doluysa ag gorevi birakti; burada beklenmez.
     sayacKuyrukAl(now);
+    if (gMelodiVar) {
+      gMelodiVar = false;
+      lastInteractMs = now;                  // sarkiyi beklerken uykuya dalmasin
+      if (gState == ST_SLEEPY) {             // oyun ve soru gibi melodi de uyandirir
+        stateEnterMs = now;
+        logStateTransition(ST_IDLE, gLastM, gLastE);
+      }
+    }
     if (gOyunVar) {
       gOyunVar = false;
       bool konusurken = gState == ST_THINKING || gState == ST_TALKING;
@@ -5676,8 +5700,8 @@ static void uiTask(void *pv) {
     if (gState == ST_LISTENING) aktifSayac = nullptr;
     if (gOledOk && !modOverlay && !remindOn && (now - lastFrameMs) >= 40) {
       lastFrameMs = now;
-      // Tepki klibi: konusma agzi. Gunun sozu yazisi (OY_SOZ) ekranda kalir.
-      bool tepkiYuz = gTepkiCal && ozel != OY_SOZ
+      // Tepki klibi: konusma agzi. Gunun sozu yazisi, esneme ve kalp gozler ekranda kalir.
+      bool tepkiYuz = gTepkiCal && ozel != OY_SOZ && ozel != OY_ESNEME && ozel != OY_KALP
           && gState != ST_LISTENING && gState != ST_THINKING && gState != ST_TALKING;
       if (ozel == OY_TANIT) {
         uint32_t sayfa = (now - ozelBas) / 5000u;
