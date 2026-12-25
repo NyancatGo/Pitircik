@@ -12,14 +12,17 @@ Newest first. The robot and the app have separate version numbers; a project rel
 - `/soyle` shows its own text when no sound can be fetched, not an old reminder.
 - Long Turkish text is no longer cut in the middle of a letter, which made the bridge reject it.
 - A bridge that fails the signature check gets no text from the robot.
+- After a finished to-do item the robot celebrates first and listens afterwards. The heart eyes never appeared when the answer ended with a question.
 
 **Bridge**
 
+- Ready for 6 January 2027, when OpenAI retires the current voice model. The replacement opened a new connection for every sentence and took 4.1 s; connections now stay open and a sentence takes 1.1 s (median of 10, 1.5 s with the old model). From that day the bridge starts with the new voice.
 - If the model fails after an alarm or timer was set, the robot says it is done instead of "ask me again".
 - A second alarm at the same time keeps its new message.
 - A to-do list or pairing key that cannot be read for a moment is no longer overwritten.
 - Other websites cannot open the pairing page or renew the key.
 - `round(10/3,2)` is 3.33, not 3.
+- An empty question is refused instead of being asked as "None".
 
 **App**
 
@@ -31,6 +34,7 @@ Newest first. The robot and the app have separate version numbers; a project rel
 - Wi-Fi window and one-click shortcuts to move the robot between networks without typing commands.
 - OpenAI connections stay open between questions; the first sound starts about 0.3 s earlier.
 - A busy serial port or a very wide network no longer disconnects a working robot.
+- `robot_eslestir.py` no longer restarts the board while pairing.
 - MIT license, contributing guide, issue templates, and CI for the bridge, the app and the firmware.
 
 ## 2.5.1 · app 1.5.0 · 2026-12-23
