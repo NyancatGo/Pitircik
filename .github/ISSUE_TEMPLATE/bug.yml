@@ -1,0 +1,32 @@
+name: Bug · Hata
+description: Something does not work as described · Bir şey anlatıldığı gibi çalışmıyor
+labels: [bug]
+body:
+  - type: dropdown
+    id: parca
+    attributes:
+      label: Part · Parça
+      options:
+        - Robot (firmware)
+        - Bridge (köprü)
+        - Phone app (telefon)
+        - Wi-Fi window or tools (araçlar)
+        - Docs (belgeler)
+    validations: {required: true}
+  - type: textarea
+    id: ne
+    attributes:
+      label: What happened, and what did you expect? · Ne oldu, ne bekliyordun?
+    validations: {required: true}
+  - type: textarea
+    id: adimlar
+    attributes:
+      label: Steps to repeat it · Nasıl tekrarlanır?
+      placeholder: "1. ...\n2. ..."
+    validations: {required: true}
+  - type: textarea
+    id: surum
+    attributes:
+      label: Versions and logs · Sürümler ve çıktı
+      description: "`/durum` output of the robot, the last lines of the bridge window, app version from Settings. Remove keys, passwords and network names. · Anahtar, şifre ve ağ adını sil."
+      render: text

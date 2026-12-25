@@ -13,11 +13,11 @@
 
 ## 2. Mevcut özellik envanteri
 
-- **23 asistan aracı.** Bilgi grubunda `hava_durumu`, `vikipedi_ara`, `haber_ara`, `hesapla`, `birim_cevir`, `tarih_hesapla`, `doviz_kuru`, `dunya_saati`, `gunun_ozeti` var. Sayaç ve saat grubunda `zamanlayici_kur`, `pomodoro_baslat`, `hatirlatici_kur`, `sayac_iptal`, `sayac_ekrani`, `alarm_kur` var. Listeyi `yapilacak_ekle`, `yapilacaklari_listele`, `yapilacak_tamamla`, `yapilacaklari_temizle` yönetir. Oyun ve ses için `zar_at`, `yazi_tura`, `tas_kagit_makas`, `sarki_soyle` var. [Araç şemaları](../kopru/asistan_araclari.py)
-- **Seri komutlar.** `/yardim` çıktısında `/ssid /sifre /kopru /baglan /sor /soyle /nefes /ses /cevrimdisi /cevrimici /durum /bulanik /sicaklik /yuz /uyku /mik /mikolc /unut /demo /hmm /yazi /hareket /sohbet /alkis /canli /gece /sayac /yardim` var. `/tx` ve `/proto` firmware’de ayrıca çalışır. `/demo` sunum ayarlarını uygular ve sayaçları sıfırlar. [Firmware](../firmware/pitircik_ana/pitircik_ana.ino)
-- **Yüz ve hareket.** Boşta, mutlu, üzgün, şaşkın, sersem, uykulu, dinleme, düşünme ve konuşma. Göz kırpma, kalp, yıldız, allık, gülme, merak, şaşkın zıplama, esneme, açılış ve dans. MPU6050 ile sallama, eğik bakış, yan yatınca uyku ve ters dönünce şaşırma. Dokunma, nefes, sıcaklık tepkisi ve MOD ekranı var. [İfadeler](../firmware/pitircik_ana/ifadeler.h) · [Çizimler](../firmware/pitircik_ana/cizimler.h) · [Hareket](../firmware/pitircik_ana/hareket.h)
-- **Oyun, ses ve saat.** Zar, yazı-tura ve taş-kâğıt-makas OLED’de oynar. Çift alkış merak yüzü ve iki nota üretir. Bas-konuş Buton 1’de. Sohbet modu varsayılan kapalı ve yalnız cevaptan sonraki uygun turda butonsuz dinler. Dört sayaç yuvası, OLED sayaç ekranı, saatli geçici alarm, 23.00–07.00 gece modu ve dört yerel melodi var. Gece sayaç anonsu tam seste kalır. [Firmware](../firmware/pitircik_ana/pitircik_ana.ino)
-- **Mobil.** Pıtırcık (canlı yüz, durum ve hızlı eylemler), Sohbet (yazılı soru ve son 50 konuşma turu), Asistan (sayaçlar, oyunlar, yapılacaklar), Ayarlar (kontroller, günlük soru sayısı, ortalama ilk ses ve ruh grafiği), Bağlantı ve ayrı QR eşleştirme ekranı. Tailscale erişimi ve nabızla komut onayı var. [Ekranlar](../mobil/app) · [Mobil API](../kopru/uygulama_api.py)
+- **23 asistan aracı.** Bilgi grubunda `hava_durumu`, `vikipedi_ara`, `haber_ara`, `hesapla`, `birim_cevir`, `tarih_hesapla`, `doviz_kuru`, `dunya_saati`, `gunun_ozeti` var. Sayaç ve saat grubunda `zamanlayici_kur`, `pomodoro_baslat`, `hatirlatici_kur`, `sayac_iptal`, `sayac_ekrani`, `alarm_kur` var. Listeyi `yapilacak_ekle`, `yapilacaklari_listele`, `yapilacak_tamamla`, `yapilacaklari_temizle` yönetir. Oyun ve ses için `zar_at`, `yazi_tura`, `tas_kagit_makas`, `sarki_soyle` var. [Araç şemaları](../../kopru/asistan_araclari.py)
+- **Seri komutlar.** `/yardim` çıktısında `/ssid /sifre /kopru /baglan /sor /soyle /nefes /ses /cevrimdisi /cevrimici /durum /bulanik /sicaklik /yuz /uyku /mik /mikolc /unut /demo /hmm /yazi /hareket /sohbet /alkis /canli /gece /sayac /yardim` var. `/tx` ve `/proto` firmware’de ayrıca çalışır. `/demo` sunum ayarlarını uygular ve sayaçları sıfırlar. [Firmware](../../firmware/pitircik_ana/pitircik_ana.ino)
+- **Yüz ve hareket.** Boşta, mutlu, üzgün, şaşkın, sersem, uykulu, dinleme, düşünme ve konuşma. Göz kırpma, kalp, yıldız, allık, gülme, merak, şaşkın zıplama, esneme, açılış ve dans. MPU6050 ile sallama, eğik bakış, yan yatınca uyku ve ters dönünce şaşırma. Dokunma, nefes, sıcaklık tepkisi ve MOD ekranı var. [İfadeler](../../firmware/pitircik_ana/ifadeler.h) · [Çizimler](../../firmware/pitircik_ana/cizimler.h) · [Hareket](../../firmware/pitircik_ana/hareket.h)
+- **Oyun, ses ve saat.** Zar, yazı-tura ve taş-kâğıt-makas OLED’de oynar. Çift alkış merak yüzü ve iki nota üretir. Bas-konuş Buton 1’de. Sohbet modu varsayılan kapalı ve yalnız cevaptan sonraki uygun turda butonsuz dinler. Dört sayaç yuvası, OLED sayaç ekranı, saatli geçici alarm, 23.00–07.00 gece modu ve dört yerel melodi var. Gece sayaç anonsu tam seste kalır. [Firmware](../../firmware/pitircik_ana/pitircik_ana.ino)
+- **Mobil.** Pıtırcık (canlı yüz, durum ve hızlı eylemler), Sohbet (yazılı soru ve son 50 konuşma turu), Asistan (sayaçlar, oyunlar, yapılacaklar), Ayarlar (kontroller, günlük soru sayısı, ortalama ilk ses ve ruh grafiği), Bağlantı ve ayrı QR eşleştirme ekranı. Tailscale erişimi ve nabızla komut onayı var. [Ekranlar](../../mobil/app) · [Mobil API](../../kopru/uygulama_api.py)
 
 ## 3. Öneriler ve sıralama
 
@@ -47,9 +47,9 @@ Firmware tabanı **2.603.272 / 3.145.728 bayt**. Derleme raporunda %82, oran ola
 
 ### 3.1 Gecikme ve T8
 
-Bu kopyada günlüğü olan tek gün 10 Aralık. `sureler.ilk_ses` bulunan 20 turun medyanı **7,60 sn**, p90 değeri **9,29 sn**, ≤4 sn sayısı **3/20**. `stt > 0` olan altı turda medyan **8,16 sn**, p90 **10,50 sn**, ≤4 sn **0/6**. Bu altı turda evre medyanları STT **1,77 sn**, LLM **4,09 sn**, toplam TTS **2,33 sn**. TTS süresine sonraki cümleler de girebilir. Evre medyanları doğrudan toplanmaz. `ilk_ses` köprüdeki ilk hazır PCM parçasını ölçüyor. Hoparlör ölçümü Wi‑Fi ve oynatmayı da içerir. Bu küçük örnek T8 kabulünün yerine geçmez. [Ölçüm kodu](../kopru/pitircik_kopru.py) · [T8 şartnamesi](referans/PITIRCIK_IS_DOSYASI.md)
+Bu kopyada günlüğü olan tek gün 10 Aralık. `sureler.ilk_ses` bulunan 20 turun medyanı **7,60 sn**, p90 değeri **9,29 sn**, ≤4 sn sayısı **3/20**. `stt > 0` olan altı turda medyan **8,16 sn**, p90 **10,50 sn**, ≤4 sn **0/6**. Bu altı turda evre medyanları STT **1,77 sn**, LLM **4,09 sn**, toplam TTS **2,33 sn**. TTS süresine sonraki cümleler de girebilir. Evre medyanları doğrudan toplanmaz. `ilk_ses` köprüdeki ilk hazır PCM parçasını ölçüyor. Hoparlör ölçümü Wi‑Fi ve oynatmayı da içerir. Bu küçük örnek T8 kabulünün yerine geçmez. [Ölçüm kodu](../../kopru/pitircik_kopru.py) · [T8 şartnamesi](PITIRCIK_IS_DOSYASI.md)
 
-**Yaklaşık 8.200 token nereden geliyor?** 10 Aralık’ta usage bulunan 19 tur `gpt-6-luna` kullandı. Medyan **8.963 giriş / 4.452 önbellek / 101 çıkış**. Tek çağrılı 4 turda giriş medyanı **3.086**, birden fazla çağrılı 15 turda **9.119**. Bu 15 turun 14’ünde iki, birinde üç çağrı var. Altı sesli turun beşinde iki, birinde üç çağrı var. `_token_ekle` bir sorunun model çağrılarındaki usage değerlerini topluyor. Talimat ve araç şemaları sonraki çağrıda yeniden sayılabiliyor. Sabit talimat 5.685 karakter (kabaca 1,1–1,9 bin token), 23 sıkıştırılmış JSON şeması 10.837 karakter (2,2–3,6 bin), örnek dinamik bölüm 763 karakter (150–260). Bunlar 3–5 karakter/token varsayımı. Son 10 soru ve JSON yanıtı, 70–120 token/tur varsayımıyla dolu hafızada 0,7–1,2 bin ekleyebilir. İleti biçimi, çıktı şeması, araç sonucu ve yeni soru ayrıca gider. Kesin payı sentetik aynı sorunun kontrollü varyantlarındaki usage ile ayır. [Ayarlar](../kopru/ayarlar.py) · [İstek gövdesi](../kopru/pitircik_kopru.py)
+**Yaklaşık 8.200 token nereden geliyor?** 10 Aralık’ta usage bulunan 19 tur `gpt-6-luna` kullandı. Medyan **8.963 giriş / 4.452 önbellek / 101 çıkış**. Tek çağrılı 4 turda giriş medyanı **3.086**, birden fazla çağrılı 15 turda **9.119**. Bu 15 turun 14’ünde iki, birinde üç çağrı var. Altı sesli turun beşinde iki, birinde üç çağrı var. `_token_ekle` bir sorunun model çağrılarındaki usage değerlerini topluyor. Talimat ve araç şemaları sonraki çağrıda yeniden sayılabiliyor. Sabit talimat 5.685 karakter (kabaca 1,1–1,9 bin token), 23 sıkıştırılmış JSON şeması 10.837 karakter (2,2–3,6 bin), örnek dinamik bölüm 763 karakter (150–260). Bunlar 3–5 karakter/token varsayımı. Son 10 soru ve JSON yanıtı, 70–120 token/tur varsayımıyla dolu hafızada 0,7–1,2 bin ekleyebilir. İleti biçimi, çıktı şeması, araç sonucu ve yeni soru ayrıca gider. Kesin payı sentetik aynı sorunun kontrollü varyantlarındaki usage ile ayır. [Ayarlar](../../kopru/ayarlar.py) · [İstek gövdesi](../../kopru/pitircik_kopru.py)
 
 | Değişiklik | İlk sese tahmini katkı | Kalite riski ve deneme |
 |---|---|---|
@@ -104,7 +104,7 @@ ESP-SR’nin belgelenen yolu ayrı `model` bölümü ister. Örnekteki 6.000 KiB
 
 ### 3.6 Mobil uygulama
 
-Kurulu APK’nın ekranları sabit. Köprüye bir uç eklemek yeni düğme oluşturmaz. [Mobil istemci](../mobil/src/api/istemci.ts)
+Kurulu APK’nın ekranları sabit. Köprüye bir uç eklemek yeni düğme oluşturmaz. [Mobil istemci](../../mobil/src/api/istemci.ts)
 
 | İstek | Köprü ve firmware | APK |
 |---|---|---|
@@ -126,7 +126,7 @@ Olay kimliği tekrarı önler. Telefon ekranı için genel alarm metni yeterli. 
 
 ### 3.8 Güvenlik ve maliyet
 
-**Robot kimliği.** `_ag_kapisi` ağ kaynağını, `robot_nabiz` gövdeyi doğruluyor. Robot kimliğinin ayrı anahtarı yok. Aynı özel ağa yetkili bir başka cihaz robot durumunu ve teslimi etkileyebilir. Rastgele, mobil anahtardan ayrı bir cihaz sırrı robotta Preferences’ta, köprüde erişimi sınırlı yerel depoda veya Windows ortamında saklanabilir. Düz HTTP’de sabit anahtarı her pakete koymak yerine HMAC ile gövde, oturum ve artan sıra doğrulansın. Robot köprü cevabını da doğrulasın. Denetim durum ve kuyruk güncellemesinden önce çalışsın. Mevcut ağ kapısı ve mobil anahtar korunsun. [Nabız ve teslim](../kopru/uygulama_api.py) · [Preferences](https://docs.espressif.com/projects/arduino-esp32/en/latest/api/preferences.html)
+**Robot kimliği.** `_ag_kapisi` ağ kaynağını, `robot_nabiz` gövdeyi doğruluyor. Robot kimliğinin ayrı anahtarı yok. Aynı özel ağa yetkili bir başka cihaz robot durumunu ve teslimi etkileyebilir. Rastgele, mobil anahtardan ayrı bir cihaz sırrı robotta Preferences’ta, köprüde erişimi sınırlı yerel depoda veya Windows ortamında saklanabilir. Düz HTTP’de sabit anahtarı her pakete koymak yerine HMAC ile gövde, oturum ve artan sıra doğrulansın. Robot köprü cevabını da doğrulasın. Denetim durum ve kuyruk güncellemesinden önce çalışsın. Mevcut ağ kapısı ve mobil anahtar korunsun. [Nabız ve teslim](../../kopru/uygulama_api.py) · [Preferences](https://docs.espressif.com/projects/arduino-esp32/en/latest/api/preferences.html)
 
 **Soru başı örnek.** TL hesabında **1 USD = 50 ₺ varsayıldı**. Fatura kuru, vergi, önbelleğe yazma ve tekrarlar ayrıca etkiler.
 
@@ -139,7 +139,7 @@ Olay kimliği tekrarı önler. Telefon ekranı için genel alarm metni yeterli. 
 
 ### 3.9 Yedek ses
 
-Sıra OpenAI → Windows Tolga → Edge Emel. Cevap metni hazırken yerel yedek internetsiz okuyabilir. STT ve LLM de kesildiyse robotun yerel hazır cümleleri devreye girer. Windows sağlayıcısı ilk kurulu Türkçe sesi seçiyor ve 16 kHz mono 16 bit WAV kabul ediyor. [Windows yedeği](../kopru/tts_windows.py) · [Köprü ses yolu](../kopru/pitircik_kopru.py)
+Sıra OpenAI → Windows Tolga → Edge Emel. Cevap metni hazırken yerel yedek internetsiz okuyabilir. STT ve LLM de kesildiyse robotun yerel hazır cümleleri devreye girer. Windows sağlayıcısı ilk kurulu Türkçe sesi seçiyor ve 16 kHz mono 16 bit WAV kabul ediyor. [Windows yedeği](../../kopru/tts_windows.py) · [Köprü ses yolu](../../kopru/pitircik_kopru.py)
 
 | Seçenek | Doğallık, süre ve kurulum |
 |---|---|
@@ -194,7 +194,7 @@ Piper için laptopta sıcak başlangıç hedefi **≤0,7 sn**, soğuk **≤2 sn*
 
 ## 7. Kaynaklar
 
-- Yerel temel. [10 Aralık bağlamı](CODEX_BAGLAM_10_ARALIK.md) · [Takım kılavuzu](README_TAKIM.md) · [Kurallar](ROBOT_GELISTIRME_BAGLAM.md#1-kesin-kurallar-pazarlık-yok) · [T8/T15 şartnamesi](referans/PITIRCIK_IS_DOSYASI.md)
+- Yerel temel. [10 Aralık bağlamı](CODEX_BAGLAM_10_ARALIK.md) · [Takım kılavuzu](../README_TAKIM.md) · [Kurallar](ROBOT_GELISTIRME_BAGLAM.md#1-kesin-kurallar-pazarlık-yok) · [T8/T15 şartnamesi](PITIRCIK_IS_DOSYASI.md)
 - OpenAI. [Fiyatlar](https://developers.openai.com/api/docs/pricing) · [TTS tarifesi](https://developers.openai.com/api/docs/models/gpt-4o-mini-tts) · [Kapanış tarihleri](https://developers.openai.com/api/docs/deprecations) · [Önbellek](https://developers.openai.com/api/docs/guides/prompt-caching) · [Gecikme](https://developers.openai.com/api/docs/guides/latency-optimization)
 - Espressif. [ESP32-S3](https://documentation.espressif.com/esp32_s3_datasheet_en.pdf) · [Preferences](https://docs.espressif.com/projects/arduino-esp32/en/latest/api/preferences.html) · [OTA](https://docs.espressif.com/projects/esp-idf/en/stable/esp32s3/api-reference/system/ota.html) · [WakeNet](https://docs.espressif.com/projects/esp-sr/en/latest/esp32s3/wake_word_engine/README.html) · [Model bölümü](https://docs.espressif.com/projects/esp-sr/en/latest/esp32s3/flash_model/README.html) · [Kaynak ölçümü](https://docs.espressif.com/projects/esp-sr/en/latest/esp32s3/benchmark/README.html)
 - Ağ ve mobil. [Windows etkin nokta](https://support.microsoft.com/en-us/windows/experience/connectivity-networking/use-your-windows-device-as-a-mobile-hotspot) · [Android paylaşımı](https://support.google.com/android/answer/9059108) · [Mini yönlendirici modları](https://docs.gl-inet.com/router/en/4/interface_guide/internet/) · [Tailscale](https://tailscale.com/docs/reference/connection-types) · [Expo SDK 58](https://docs.expo.dev/versions/v58.0.0/sdk/notifications/)

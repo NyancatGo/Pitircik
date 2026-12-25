@@ -1,8 +1,113 @@
+<h1 align="center">Pıtırcık</h1>
+
 <p align="center">
-  <img src="belgeler/gorseller/robot/pitircik.webp" width="100%" alt="Pıtırcık masada çalışıyor: iki breadboard üstünde ESP32-S3 kartı ve renkli kablolar, OLED ekranda iki mavi göz, solda hoparlör, önde dokunma sensörü">
+  <b>A Turkish-speaking desk robot whose mood you can explain.</b><br>
+  Pet it and it smiles. Shake it and it gets dizzy. Ask why, and it shows you the fuzzy rules that fired.
 </p>
 
-<h1 align="center">Pıtırcık</h1>
+<p align="center">
+  <a href="https://github.com/NyancatGo/Pitircik/actions/workflows/test.yml"><img src="https://github.com/NyancatGo/Pitircik/actions/workflows/test.yml/badge.svg?branch=main" alt="Tests"></a>
+  <a href="https://github.com/NyancatGo/Pitircik/actions/workflows/firmware.yml"><img src="https://github.com/NyancatGo/Pitircik/actions/workflows/firmware.yml/badge.svg?branch=main" alt="Firmware build"></a>
+  <a href="https://github.com/NyancatGo/Pitircik/releases/latest"><img src="https://img.shields.io/github/v/release/NyancatGo/Pitircik?filter=v*&label=release" alt="Latest release"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="MIT license"></a>
+  <a href="https://github.com/NyancatGo/Pitircik/labels/good%20first%20issue"><img src="https://img.shields.io/github/issues/NyancatGo/Pitircik/good%20first%20issue?label=good%20first%20issues&color=7057ff" alt="Good first issues"></a>
+</p>
+
+<p align="center">
+  <img src="belgeler/gorseller/robot/pitircik.webp" width="49%" alt="The robot on a desk: an ESP32-S3 board and coloured wires on two breadboards, two blue eyes on a small OLED screen, a speaker on the left and a touch sensor in front">
+  <img src="belgeler/gorseller/robot/yuzler.gif" width="43%" alt="Animation of the robot's screen: idle eyes, a smile when touched, heart eyes, listening, talking, dizzy, the mood screen with the active fuzzy rules, a yawn and sleep">
+</p>
+
+<p align="center"><sub>Left: the real robot. Right: its screen, recorded from the real firmware running on the <a href="#try-it-without-hardware">virtual board</a>.</sub></p>
+
+<p align="center">
+  <a href="#why-it-is-interesting">Why</a> ·
+  <a href="#try-it-without-hardware">Try it without hardware</a> ·
+  <a href="#how-it-works">How it works</a> ·
+  <a href="#the-fuzzy-engine">Fuzzy engine</a> ·
+  <a href="#build-one">Build one</a> ·
+  <a href="CONTRIBUTING.md">Contribute</a> ·
+  <a href="#türkçe"><b>Türkçe</b></a>
+</p>
+
+Pıtırcık (say *puh-tur-JUHK*) is an open robot built by students at Bartın University, Türkiye, from an ESP32-S3 and hobby parts. This repository holds everything: the firmware, a Python bridge that handles speech, and an Android app.
+
+## Why it is interesting
+
+- **A mood you can inspect.** Once a second the robot turns touch, shaking and neglect into happiness and energy with 12 fuzzy rules. Press a button and its screen lists the rules firing at that moment. The app plots the same engine next to a classic threshold model.
+- **The real firmware runs in CI, without a board.** The unmodified `.ino` is compiled for a PC, connected to the real bridge, and then pressed, petted, shaken, spoken to and unplugged by a test. That is 62 of the project's 1,002 automated checks.
+- **A complete voice assistant in Turkish.** Speech in, speech out, tools for weather, alarms, timers and lists, and a memory of the last ten turns. The API key never leaves your computer. When the internet is down, the robot still talks with phrases stored in flash.
+
+## Try it without hardware
+
+**On a phone, one minute.** Download the [Android app](https://github.com/NyancatGo/Pitircik/releases/tag/apk-son) (`.apk`, Android 7+, ARM64), open it and choose **Örnek modu dene** (demo mode). Every screen works with sample data.
+
+**On a computer, five to ten minutes.** This compiles the robot's firmware for your machine and plays the demo against the real bridge. OpenAI is faked, so you need no key.
+
+```bash
+git clone https://github.com/NyancatGo/Pitircik.git && cd Pitircik
+pip install -r kopru/requirements.txt ziglang   # Python 3.11+, ziglang is a C++ compiler
+arduino-cli lib install --no-deps "ArduinoJson@7.4.3" "eFLL@1.5.1" "FluxGarage RoboEyes@1.1.1"
+arduino-cli lib install --no-deps "Adafruit BusIO@1.17.4" "Adafruit GFX Library@2.0.0" "Adafruit SSD1306@2.5.18"
+python araclar/test_sanal_kart.py demo
+```
+
+## How it works
+
+```mermaid
+flowchart TB
+    R["<b>Robot</b><br/>ESP32-S3 with FreeRTOS<br/>eyes, sensors, fuzzy mood,<br/>microphone, speaker"]
+    A["<b>Phone app</b><br/>Expo and React Native<br/>live face, rules, chat"]
+    B["<b>Bridge</b><br/>Python on your computer<br/>tools, memory, alarms"]
+    O["<b>OpenAI</b><br/>speech to text, answer, text to speech"]
+    R <-->|"audio and mood"| B
+    A <-->|"state and commands"| B
+    B <--> O
+```
+
+| Folder | What is inside |
+|:---|:---|
+| [`firmware/`](firmware/pitircik_ana) | The robot: three FreeRTOS tasks for the face and mood, the network and audio, and short sounds |
+| [`kopru/`](kopru) | The bridge: streaming answers sentence by sentence, 23 tools, alarms, the phone API |
+| [`mobil/`](mobil) | The app: live face, rule view, 3D control surface, chat, alarms |
+| [`araclar/`](araclar) | Virtual board, Wi-Fi setup window, endurance test |
+
+The robot keeps its own mood, timers and face. If the bridge disappears, it carries on and reconnects by itself.
+
+## The fuzzy engine
+
+Mamdani inference with min, max and centroid. It runs on the board with [eFLL](https://github.com/alvesoaj/eFLL) and, written again in [170 lines of TypeScript](mobil/src/bulanik/motor.ts), in the app.
+
+| Input | Measured as | Example | Fuzzy value |
+|:---|:---|:---:|:---|
+| Affection | touches in the last 60 s | 4 | *medium* 0.80 |
+| Shaking | largest change from 1 g in the last 2 s | 0.2 g | *calm* 1.00 |
+| Neglect | seconds since anyone interacted | 20 s | *recent* 0.50 and *a while* 0.20 |
+
+Four rules fire together (R2 and R7 at 0.50, R3 and R8 at 0.20) and give **happiness 73.3** and **energy 73.3**. Above 65 the eyes smile, below 35 they look tired. In a sweep of 100 small steps per input, the largest jump between neighbouring results is 3.41 points; the threshold model we compare it with jumps 35 to 70. [All 12 rules and the sets](#12-kural) · [method](belgeler/DENEY_VE_KARAKTER.md) (Turkish)
+
+## Build one
+
+You need an ESP32-S3 N16R8 board, an SSD1306 screen, an INMP441 microphone, a MAX98357A amplifier with a speaker, an MPU6050, a TTP223B touch sensor, two buttons, a Windows PC and an OpenAI API key. The [parts and pins](#parçaları) and the [setup steps](#kurulum) are in Turkish; commands and pin numbers read the same in any language, and [an English build guide](https://github.com/NyancatGo/Pitircik/issues/8) is an open task.
+
+## Status
+
+| | |
+|:---|:---|
+| **Versions** | Robot 2.5.2, app 1.5.1 · [changelog](CHANGELOG.md) |
+| **Tried on the real robot** | 2.5.1 on 23 and 24 December 2026: 22 answers in 31 minutes with no crash or restart, first sound a median of 5.3 s after releasing the button. 2.5.2 has only run on the virtual board so far. |
+| **Not measured yet** | Real hand claps, a 30-minute endurance run on the robot |
+| **Coming up** | OpenAI retires the current voice model on 6 January 2027. The bridge switches to its successor by itself; it still needs [a listening test on the robot](https://github.com/NyancatGo/Pitircik/issues/15). |
+
+Plans live in the [issues](https://github.com/NyancatGo/Pitircik/issues). Start with a [good first issue](https://github.com/NyancatGo/Pitircik/labels/good%20first%20issue) and the [contributing guide](CONTRIBUTING.md); English is welcome.
+
+## License
+
+[MIT](LICENSE) © Pıtırcık contributors. The firmware links RoboEyes, which is GPL-3.0, so a *compiled* firmware image must follow the GPL if you share it. See [third-party licenses](THIRD_PARTY.md). The robot's voice is AI-generated. Much of the code was written with AI coding agents, then reviewed and tried on the robot by the team.
+
+---
+
+# Türkçe
 
 <p align="center">
   <b>Dokununca sevinen, sallayınca başı dönen, Türkçe konuşan masa robotu.</b><br>
@@ -42,7 +147,7 @@ Pıtırcık, ESP32-S3 ile çalışan ve bilerek kutusuz bırakılmış bir masa 
 
 Bunlar da var:
 
-- **Hafızalı sohbet:** Son 10 soru ve cevabı hatırlar. Cevabını soruyla bitirirse butona basmanı beklemeden dinler.
+- **Hafızalı sohbet:** Son 10 soru ve cevabı hatırlar. `/sohbet ac` yazarsan ya da telefondan **Sohbet modu**nu açarsan, cevabını soruyla bitirdiğinde butona basmanı beklemeden dinler.
 - **Asistan:** Hava durumu, alarm, zamanlayıcı, Pomodoro, yapılacaklar, hesap, birim ve döviz çevirme, Vikipedi, haberler. Sayaç ve alarmları robot kendi sayar.
 - **Oyun ve müzik:** Zar, yazı tura ve taş kâğıt makas ekranda canlanır. Şarkı çalarken gözleri dans eder.
 - **Gece hâli:** 23.00 ile 07.00 arasında ekranını ve sesini kısar. Alarmlar tam seste kalır.
@@ -68,7 +173,7 @@ Bunlar da var:
 
 > **Güç:** Amfi ayrı bir USB kablosundan beslenir. Böylece hoparlörün çektiği akım kartı yeniden başlatmaz. Önce amfinin, sonra kartın kablosunu tak.
 
-Kart, 830 noktalı iki breadboard'un arasında oturur. Parça listesi ve kablolama planı [`Pitircik.md`](belgeler/referans/Pitircik.md) belgesinde, plandan sonra değişenler [iş dosyasının](belgeler/referans/PITIRCIK_IS_DOSYASI.md) 3. bölümünde.
+Kart, 830 noktalı iki breadboard'un arasında oturur. Parça listesi ve kablolama planı [`Pitircik.md`](belgeler/referans/Pitircik.md) belgesinde, plandan sonra değişenler [iş dosyasının](belgeler/arsiv/PITIRCIK_IS_DOSYASI.md) 3. bölümünde.
 
 ## Nasıl çalışıyor?
 
@@ -103,7 +208,7 @@ stateDiagram-v2
     IDLE --> LISTENING: Buton 1
     LISTENING --> THINKING: bırakınca
     THINKING --> TALKING: cevap gelince
-    TALKING --> LISTENING: soruyla bitirirse
+    TALKING --> LISTENING: sohbet modu açıkken<br/>soruyla bitirirse
     TALKING --> DUYGU: cevabın duygusu
     IDLE --> DUYGU: dokunma
     IDLE --> DIZZY: sallama
@@ -214,7 +319,7 @@ Klasik modelde bir eşik geçilince ruh hâli birden değişiyor, bulanık model
   <sub>Pıtırcık, Beyin, Deney, Karakter ve Asistan ekranları. Görüntüler 1.4.1 sürümünün örnek modundan, ölçümler temsilî.</sub>
 </p>
 
-**[Android uygulamasını indir](https://github.com/NyancatGo/Pitircik/releases/tag/apk-son)** (1.5.0, Android 7.0 ve üzeri, ARM64). Sayfadaki `.apk` dosyasına dokun.
+**[Android uygulamasını indir](https://github.com/NyancatGo/Pitircik/releases/tag/apk-son)** (Android 7.0 ve üzeri, ARM64). Sayfadaki `.apk` dosyasına dokun. GitHub hesabı gerekmez.
 
 Robot yanında değilse **Örnek modu dene** ile bütün ekranları gezebilirsin.
 
@@ -328,7 +433,7 @@ Ardından köprüyü yeniden başlat.
 
 ### 4. Telefonu bağla
 
-1. Depoya erişimi olan GitHub hesabınla [indirme sayfasını](https://github.com/NyancatGo/Pitircik/releases/tag/apk-son) aç, `.apk` dosyasını indir ve kur. Yedek olarak [1.4.1](ciktilar/mobil-1.4.1/Pitircik-1.4.1-arm64.apk) depoda duruyor.
+1. Telefonda [indirme sayfasını](https://github.com/NyancatGo/Pitircik/releases/tag/apk-son) aç, `.apk` dosyasına dokun ve kur. GitHub hesabı gerekmez. Android "bilinmeyen kaynak" diye sorarsa tarayıcına izin ver.
 2. Bilgisayarda `http://127.0.0.1:5000/uygulama/eslestir` sayfasını aç.
 3. Telefonda **Pıtırcık'ı eşleştir → QR kodu okut** yolunu izle.
 4. **Sunum** ekranında Köprü ve Robot **Bağlı** olunca **Selam**'a bas.
@@ -371,26 +476,27 @@ Fazlası [takım kılavuzunun 8. bölümünde](belgeler/README_TAKIM.md#8-sık-s
 
 ## Testler ve güncel durum
 
-Güncel sürümler robot **2.5.2** ve uygulama **1.5.1**. 24 Aralık 2026'da 968 kontrolün hepsi geçti:
+Güncel sürümler robot **2.5.2** ve uygulama **1.5.1**. 1.002 otomatik kontrol var ve [her pull request'te çalışıyor](https://github.com/NyancatGo/Pitircik/actions/workflows/test.yml):
 
-| Ne denendi? | Sonuç |
-|:---|:---|
-| Köprü | 561 kontrol, 48 protokol, alarm, hız ve hata testi, 18 karakter testi |
-| Asistan araçları | 57 kontrol |
-| Telefon uygulaması | 116 test, TypeScript ve ESLint temiz |
-| Robot yazılımı, bilgisayardaki sanal kartta | 57 kontrol |
-| Köprü protokolü, sanal robotla | 13 test |
-| Dayanıklılık aracı, sahte sunucuyla | 28 kontrol |
-| Alkış, butonsuz dinleme ve duruş algılama | 30 kontrol |
-| Wi-Fi penceresi, robotun gerçek yazılımı ve gerçek köprü koduyla | 40 test |
+| Ne deneniyor? | Kontrol |
+|:---|---:|
+| Köprü | 561 kontrol, 56 protokol, alarm, hız ve hata testi, 18 karakter testi |
+| Asistan araçları | 57 |
+| Telefon uygulaması | 120 test, TypeScript ve ESLint |
+| Robotun gerçek yazılımı, bilgisayardaki sanal kartta | 62 |
+| Köprü protokolü, sanal robotla | 13 |
+| Dayanıklılık aracı, sahte sunucuyla | 28 |
+| Alkış, butonsuz dinleme ve duruş algılama | 31 |
+| Wi-Fi penceresi (38'i taklitle, 4'ü robotun gerçek yazılımıyla) | 42 |
+| Masaüstü kısayolları | 14 |
 
-Kart yazılımı ayrıca bilgisayarda bir ESP32-S3 taklitçisinde açılıp gerçek köprüye bağlandı. [Demo senaryosunun](belgeler/DEMO_SENARYOSU.md) 12 adımı, köprünün ve ağın kopması, elektriğin kesilmesi, telefon mikrofonu ve art arda 41 soru denendi. Çökme ve bellek sızıntısı görülmedi. OpenAI, ses ve mikrofon bu denemede yapaydı.
+2.5.1 yazılımı ayrıca bir ESP32-S3 taklitçisinde (QEMU) açılıp gerçek köprüye bağlandı. [Demo senaryosunun](belgeler/DEMO_SENARYOSU.md) 12 adımı, köprünün ve ağın kopması, elektriğin kesilmesi, telefon mikrofonu ve art arda 41 soru denendi. Çökme ve bellek sızıntısı görülmedi. OpenAI, ses ve mikrofon bu denemede yapaydı.
 
 Telefondaki bulanık mantık motoru ile karttaki kod 42.099 noktada karşılaştırıldı. Her noktada aynı kurallar çalıştı, en büyük fark 0,00005 puan oldu. Robot yazılımı kartın uygulama alanının %83'ünü kullanıyor.
 
 23 Aralık'ta 2.5.1 gerçek robota, 1.5.0 gerçek telefona yüklendi: 31 dakikada 22 cevap, hiç çevrimdışı cümle ve yeniden başlama yok. Ölçümler [doğrulama kılavuzunda](belgeler/ROBOT_DOGRULAMA.md#23-aralık-2026-gerçek-robot).
 
-> **Henüz eksik:** Demonun baştan sona tek seferde provası, Buton 2'nin tek ve çift basışı, gerçek el çırpmasının algılanma oranı, 30 dakikalık dayanıklılık testi ve Wi-Fi penceresinin gerçek robotla denenmesi. Prova adımları [sunum gecesi planında](belgeler/SUNUM_GECESI.md).
+> **Gerçek robotta henüz denenmeyen:** 2.5.2'nin kendisi, Buton 2'nin tek basışı, gerçek el çırpmasının algılanma oranı ve 30 dakikalık dayanıklılık testi.
 
 <details>
 <summary><b>Testleri kendin çalıştır</b></summary>
@@ -403,6 +509,7 @@ Telefondaki bulanık mantık motoru ile karttaki kod 42.099 noktada karşılaşt
 .\.venv\Scripts\python.exe araclar\test_dayaniklilik.py
 .\.venv\Scripts\python.exe araclar\test_sanal_robot.py
 .\.venv\Scripts\python.exe araclar\test_wifi_arayuzu.py
+.\.venv\Scripts\python.exe araclar\test_kisayol.py
 .\.venv\Scripts\python.exe araclar\test_sanal_kart.py
 Set-Location mobil
 npm ci
@@ -428,25 +535,22 @@ npm test
 
 | Klasör | İçinde |
 |:---|:---|
-| [`firmware/`](firmware/pitircik_ana/) | Robotun yazılımı: ana dosya ile yüz, hareket, ses ve alkış kodları |
-| [`kopru/`](kopru/) | Python köprüsü: sunucu, asistan araçları, alarmlar, telefon API'si ve testleri |
-| [`mobil/`](mobil/) | Expo ve React Native uygulaması, telefondaki bulanık mantık motoru |
-| [`araclar/`](araclar/) | Wi-Fi penceresi, robot eşleştirme, ses üretimi, sanal kart, dayanıklılık testi |
-| [`ciktilar/`](ciktilar/) | Hazır APK'lar ve özetleri |
-| [`belgeler/`](belgeler/) | Kılavuzlar, raporlar ve görseller |
+| [`firmware/`](firmware/pitircik_ana) | Robotun yazılımı: ana dosya ile yüz, hareket, ses ve alkış kodları |
+| [`kopru/`](kopru) | Python köprüsü: sunucu, asistan araçları, alarmlar, telefon API'si ve testleri |
+| [`mobil/`](mobil) | Expo ve React Native uygulaması, telefondaki bulanık mantık motoru |
+| [`araclar/`](araclar) | Wi-Fi penceresi, robot eşleştirme, ses üretimi, sanal kart, dayanıklılık testi |
+| [`belgeler/`](belgeler) | Kılavuzlar, raporlar ve görseller |
 
 | Belge | Ne zaman lazım olur? |
 |:---|:---|
-| [Takım kılavuzu](belgeler/README_TAKIM.md) | Kurulum, bütün komutlar, sık sorunlar, demo günü listesi |
-| [Sunum gecesi](belgeler/SUNUM_GECESI.md) | 2.5.1'i karta yükleme, yedek alma, 10 dakikalık prova |
+| [Takım kılavuzu](belgeler/README_TAKIM.md) | Kurulum, bütün komutlar, sık sorunlar |
 | [Demo senaryosu](belgeler/DEMO_SENARYOSU.md) | 7–8 dakikalık sunum akışı ve konuşmacı cümleleri |
 | [Donanım planı](belgeler/referans/Pitircik.md) | Parça listesi, kablolama ve sunum için hazır cevaplar |
-| [Robot doğrulama](belgeler/ROBOT_DOGRULAMA.md) | Geçiş adımları ve doğrulama sonuçları |
-| [22 Aralık son kontrolü](belgeler/SON_KONTROL_2026-12-22.md) | 2.5 ve 1.5.0'da bulunup düzeltilen hatalar |
+| [Robot doğrulama](belgeler/ROBOT_DOGRULAMA.md) | Gerçek robotta ve taklitçide ölçülenler |
 | [Deney ve Karakter](belgeler/DENEY_VE_KARAKTER.md) | Deney yöntemi, CSV alanları, profil ve oyun |
 | [Uygulamayı geliştirme](mobil/README.md) | Expo ile çalışma ve APK derleme |
-
-Raporlar ve geçmiş: [proje incelemesi](belgeler/PROJE_ANALIZI_2026-12-19.md) · [yazılım incelemesi](belgeler/PITIRCIK_YAZILIM_INCELEME_RAPORU.md) · [mobil geliştirme](belgeler/MOBIL_GELISTIRME_RAPORU.md) · [geliştirme günlüğü](belgeler/GELISTIRME_GUNLUGU.md)
+| [Değişiklik günlüğü](CHANGELOG.md) · [Katkı rehberi](CONTRIBUTING.md) | Sürümlerde ne değişti, nasıl katkı verilir |
+| [Arşiv](belgeler/arsiv) | Eski raporlar ve geliştirme notları |
 
 ---
 

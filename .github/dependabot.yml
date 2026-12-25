@@ -1,0 +1,17 @@
+# Bakım yükü düşük kalsın: ayda bir, tek pull request'te toplu güncelleme.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: {interval: monthly}
+    groups: {actions: {patterns: ["*"]}}
+  - package-ecosystem: pip
+    directory: /kopru
+    schedule: {interval: monthly}
+    groups: {python: {patterns: ["*"]}}
+  # Expo her SDK'da paket sürümlerini birlikte sabitler; tek tek yükseltmek uygulamayı bozar.
+  # 0 sınırı düzenli güncellemeyi kapatır, güvenlik güncellemeleri yine gelir.
+  - package-ecosystem: npm
+    directory: /mobil
+    schedule: {interval: monthly}
+    open-pull-requests-limit: 0

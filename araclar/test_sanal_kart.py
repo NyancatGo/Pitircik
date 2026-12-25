@@ -624,7 +624,7 @@ def main(argv):
         S.derle(os.environ.get("SANAL_KART_INO") or S.INO)
     except RuntimeError as e:
         print(f"ATLANDI: {e}")
-        return 0
+        return 1 if os.environ.get("SANAL_KART_ZORUNLU") else 0      # CI'da atlanan test yeşil görünmesin
     secilen = [a for a in TESTLER if not argv or a in argv]
 
     def kos(ad):

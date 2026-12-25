@@ -39,7 +39,7 @@ satır sonunu koru (Python'da `newline=""` ile oku, `\r\n` ↔ `\n` çevir).
 - **Köprü:** yeni klasörden `kopru\kopru_baslat.bat` ile ayrı bir pencerede çalışıyor (`0.0.0.0:5000`).
   Not: ajan ortamında `Start-Process <bat>` reddedildi; `cmd /c start "Pitircik Kopru" "<yol>\kopru_baslat.bat"` çalıştı.
   Başka bir süreç 5000'i tutuyorsa yeni köprü açılmaz; önce `Get-NetTCPConnection -LocalPort 5000` ile kontrol et.
-- **Tailscale:** laptop (`pc`, `100.97.44.27`) ve telefon (`xiaomi-15t-pro`, `100.124.196.75`, Android 17) aynı tailnet'te,
+- **Tailscale:** laptop (`pc`, `100.x.y.z`) ve telefon (`xiaomi-15t-pro`, `100.x.y.z`, Android 17) aynı tailnet'te,
   ikisi de bağlı; doğrudan bağlantı (aracı sunucu yok), gecikme 57–94 ms.
 - **Telefon:** APK kurulu, eşleştirme sayfasındaki "Her yerden (Tailscale)" QR'ı ile eşleşti; **Wi-Fi kapalı, mobil
   veriyle** köprüye bağlandı ve robotu çevrimiçi gördü.

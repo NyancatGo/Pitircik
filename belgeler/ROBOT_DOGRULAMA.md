@@ -92,7 +92,7 @@ Bir sorun çıkarsa köprü `PITIRCIK_SICAK_BAGLANTI=0` ile eski davranışına 
 - Okşama tepkisi çalarken iki kusur bulundu ve düzeltildi. Sırada ikinci bir klip varken Buton 1 dinlemeye 1,90 saniyede geçiyordu, şimdi 0,20. Telefon 6,5 saniye güncellenmiyordu, şimdi en çok 1,2.
 - Boş yığın en az UI 4660, Ağ 12428, Hmm 3332 bayt. 8 Aralık'ta gerçek kartta ölçülenlerle uyumlu (UI 4,7, Ağ 12,0–12,7, Hmm 3,3 KB). Wi-Fi sürücüsü olmadığı için boş bellek gerçekten biraz yüksek çıkar (213 KB, kartta 192–201 KB).
 
-Bu deneme gerçek sesi, mikrofonu, Wi-Fi çekimini ve amfi beslemesini ölçmez. Onlar için [sunum gecesi planındaki](SUNUM_GECESI.md) prova gerekir.
+Bu deneme gerçek sesi, mikrofonu, Wi-Fi çekimini ve amfi beslemesini ölçmez. Onlar için [sunum gecesi planındaki](arsiv/SUNUM_GECESI.md) prova gerekir.
 
 ## 19 Aralık 2026 yerel doğrulaması
 

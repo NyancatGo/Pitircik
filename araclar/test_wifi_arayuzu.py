@@ -582,6 +582,8 @@ class GercekYazilim(unittest.TestCase):
         try:
             cls.exe, cls.S = S.derle(), S
         except (RuntimeError, OSError) as e:
+            if os.environ.get("SANAL_KART_ZORUNLU"):
+                raise
             raise unittest.SkipTest(f"sanal kart derlenemedi: {e}") from None
         from demo_koprusu import DemoKoprusu
         cls.k = DemoKoprusu(S.bos_port(), stt=0.1, llm=0.2, tts=0.1).ac()

@@ -12,7 +12,7 @@
 
 ## Android teslimi
 
-- **1.3.0 (6)** · Android 7 ve üzeri, ARM64. [APK, SHA-256 ve görsel sunum rehberi](../ciktilar/mobil-1.3.0/).
+- **1.3.0 (6)** · Android 7 ve üzeri, ARM64. APK, SHA-256 ve görsel sunum rehberi.
 - Gradle release derlemesi JDK 17, NDK 28.2.13676358 ve `mobil/windows-ndk.gradle` ile tamamlandı. 34 uygulama kaynak dosyası derleme kopyasıyla birebir aynı.
 - APK imzası önceki yerel paketin Android debug sertifikasıyla eşleşti. Paket hizalaması ve içindeki uygulama paketinin SHA-256 özeti doğrulandı.
 - Fiziksel telefonda kurulum ve gerçek robotla canlı kullanım doğrulanmadı.

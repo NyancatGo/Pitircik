@@ -51,7 +51,7 @@ KOPRU HAZIR -> http://192.168.x.x:5000   <- varsayilan ag (buyuk ihtimalle Wi-Fi
 
 - Windows Güvenlik Duvarı ilk seferde sorarsa **"İzin ver" (özel ağ)** de.
 - Pencere birden fazla adres yazabilir. Ok işareti, internete çıkan kartın adresidir. **Mobil Etkin Nokta** açıksa robotun köprü adresi `192.168.137.1`'dir (aşağıda).
-- Pencere açık kaldığı sürece köprü çalışır, laptop boşta kalsa da uyumaz ve ekranı kararmaz (kapağı kapatırsan yine uyur). Her soru tek satırdır: **STT** (sesi yazıya çevirme), **LLM** (cevabı yazma), **TTS** (yazıyı sese çevirme) süreleri ve `ilk ses hazir X sn` (ilk cümlenin hazır olduğu an). OpenAI yavaşsa satırda `yavas ... -> yedek istek` görünür: köprü aynı işi bir kez daha sorar ve önce biteni alır (ses→yazı 3 sn, cevap 4 sn, yazı→ses cümle uzunluğuna göre).
+- Pencere açık kaldığı sürece köprü çalışır, laptop boşta kalsa da uyumaz ve ekranı kararmaz (kapağı kapatırsan yine uyur). Her soru tek satırdır: **STT** (sesi yazıya çevirme), **LLM** (cevabı yazma), **TTS** (yazıyı sese çevirme) süreleri ve `ilk ses hazir X sn` (ilk cümlenin hazır olduğu an). OpenAI yavaşsa satırda `yavas ... -> yedek istek` görünür: köprü aynı işi bir kez daha sorar ve önce biteni alır (ses→yazı 3 sn, cevap 6 sn (selamda 4 sn), yazı→ses cümle uzunluğuna göre).
 - Anahtar yoksa köprü yine açılır, ama `/ask` istekleri `503` döner ve Pıtırcık çevrimdışı konuşur.
 - Soru-cevap günlüğü: `kayitlar\sorular_YYYY-MM-DD.jsonl` (ses saklanmaz).
 - Günlük sınır 300 istek (bütçe koruması). Testte: `PITIRCIK_GUNLUK_SINIR=2` ortam değişkeni.
@@ -109,8 +109,8 @@ Bilgiler kartta saklanır (kaynak kodda yok). Wi-Fi bağlanamazsa Pıtırcık ç
 | `/kopru <ip>` | Köprü IP'si |
 | `/baglan` | Wi-Fi'ye yeniden bağlan + köprüye `/ping` |
 | `/sor <metin>` | Yazılı soru (mikrofonsuz test) |
-| `/soyle <metin>` | Metni yapay zekâya sormadan seslendirir; yalnız robot boştayken (IDLE/HAPPY) |
-| `/nefes` | Buton 2 çift tıkla aynı üç turluk nefes egzersizini başlatır; yalnız IDLE/HAPPY |
+| `/soyle <metin>` | Metni yapay zekâya sormadan seslendirir; robot dinlerken, düşünürken ve konuşurken çalışmaz |
+| `/nefes` | Buton 2 çift tıkla aynı üç turluk nefes egzersizini başlatır; robot düşünürken ve konuşurken çalışmaz |
 | `/ses <0-100>` | Ses seviyesi. Onaylı değer **85**; kartta saklanır. Hiç ayarlanmadıysa yazılım 50 kullanır |
 | `/tx <5\|8\|11\|13\|15\|17\|19>` | Wi-Fi yayın gücü. **dBm**, gücün birimidir. Varsayılan 13. Bağlantı kopuyorsa canlı denemek içindir. Yazdığın 8 → 8,5 dBm, 19 → 19,5 dBm olur. Kartta saklanmaz; açılışta yine 13 |
 | `/proto <bg\|bgn>` | Wi-Fi standardı. `bg` = 802.11b ve g (eski, daha uyumlu; açılış ayarı). `bgn` = buna 802.11n eklenir (daha hızlı). Değişince robot yeniden bağlanır. Saklanmaz; açılışta yine `bg` |
@@ -133,21 +133,24 @@ Bilgiler kartta saklanır (kaynak kodda yok). Wi-Fi bağlanamazsa Pıtırcık ç
 | `/gece <ac\|kapa>` | Gece modu: 23:00–07:00 arası ekran kısılır, ses yarıya iner; alarm ve sayaç anonsları yine tam seste (varsayılan açık; kartta saklanır) |
 | `/unut` | Konuşma hafızasını sıfırlar (yeni oturum kimliği). Sunumda baştan başlamak için |
 | `/demo` | Robot boştayken sunum profiline geçer. Sesi 85, uyku süresini 60 saniye yapar. Hafızayı ve sayaçları sıfırlar, sohbeti ve düşünme sesini açar, konuşma yazısını kapatır. Seri portta bağlantıyı, amfiyi, mikrofonu ve OLED’i özetler. |
-| `/yardim` | Komut listesi. `/tx` ve `/proto` çalışır ama bu listede yazmaz |
+| `/mimik <happy\|surprised\|sad\|sleepy>` | Kısa jest oynatır; robot boşta ve çevrimiçiyken, canlı yüz açıkken |
+| `/tanit` | 15 saniyede üç tanıtım kartı gösterir; yalnız seri porttan |
+| `/robotanahtar <64 onaltılık hane\|sil>` | İmzalı bağlantının anahtarını yazar ya da siler; yalnız seri porttan. Genelde `robot_eslestir.py` kullanır |
+| `/yardim` | Komut listesi. `/tx`, `/proto`, `/mimik` ve `/robotanahtar` çalışır ama bu listede yazmaz |
 
 ## 6. Kullanım (robot üzerinde)
 
-- **Buton 1 (basılı tut):** konuş, bırakınca cevap gelir. 0,5 sn'den kısa basma yok sayılır, en fazla 6 sn kaydedilir.
+- **Buton 1 (basılı tut):** konuş, bırakınca cevap gelir. 0,5 sn'den kısa basınca "Seni duyamadım" der, soru göndermez. En fazla 6 sn kaydedilir.
 - **Dokunma sensörü:** HAPPY + "bi-bip". **Sallama:** DIZZY + "vuuu". Konuşma/düşünme sırasında ikisi de yok sayılır.
 - **Buton 2:** 4 sn MOD ekranı (mutluluk, enerji, girdiler, ateşlenen kurallar).
 - 60 sn ilgisizlik → SLEEPY (herhangi bir etkileşim uyandırır).
 - **Buton 2 çift tık:** 3 nefeslik egzersiz (4 sn al, 4 sn ver). Buton 1 ya da dokunma iptal eder.
-- **Art arda hızlı 3 dokunuş:** kıkırdar. **1 dakikada 3+ dokunuş:** kalp gözler.
+- **Art arda hızlı 3 dokunuş:** kıkırdar. **1 dakikada 3+ dokunuş:** mutluluğu 60'ın üstündeyse kalp gözler.
 - **Eğ:** gözler o yöne bakar. **Yan yatır:** uyur; **dikleştir:** uyanır. **Ters çevir:** şaşırır + "hop". Konuşurken yan yatırılır ya da ters çevrilirse robot işi bitince (3 sn kimse dokunmazsa) tepkisini yine verir.
 - **Sohbet modu:** robot soru sorunca iki kısa nota duyarsın: butona basmadan cevap ver. Tek kelime ("Evet", "Taş") çoğu zaman kaçar, kısa bir cümle söyle ya da Buton 1'e bas. Konuşmak istemiyorsan bir şey yapma (4,5 sn sonra kendisi bırakır) ya da dokun.
 - **Alkışla çağırma ve irkilme:** boşta, mutlu ya da uykudayken art arda **iki kez alkışlayınca** uyanır, bir nota çalar ve ekranda `Konusmak icin BUTON 1` yazar; konuşmak için yine Buton 1'e basılır (`/alkis kapa` ile kapanır). Boştayken çok ani yüksek seste (kapı çarpması) 1,5 sn irkilir (dakikada en fazla bir).
 - **Şarkı ve dans:** "Şarkı söyle", "Doğum günü şarkısı çal", "Bir ninni çalar mısın?" → kısa bir giriş cümlesinden sonra robot melodiyi çalar, gözleri dans eder (neşeli ezgi ~6 sn, doğum günü ~10 sn, küçük yıldız ~13 sn, ninni ~13,5 sn). Melodiler robotta üretilir (eski, telifsiz parçalar + özgün ezgi); Buton 1 keser.
-- **Saatli alarm:** "Yarın sabah 8'de beni uyandır", "Saat 15:30'da ilacımı hatırlat", "Her sabah 7'de uyandır" (ya da telefonda Asistan → Alarm). Alarmlar laptopta saklanır (`kayitlar\alarmlar.sqlite3`), robot kapansa da silinmez.
+- **Saatli alarm:** "Yarın sabah 8'de beni uyandır", "Saat 15:30'da ilacımı hatırlat", "Her sabah 7'de uyandır" (ya da telefonda Asistan → Plan → Saatli alarmlar). Alarmlar laptopta saklanır (`kayitlar\alarmlar.sqlite3`), robot kapansa da silinmez.
   - Zamanı gelince robot zili 1,5 sn'de bir tekrarlar, ekranda "ALARM 08:00" yazar (gece modunda da tam ses, ekran parlak). **Buton 1, MOD ya da dokunuş susturur**; susturulmazsa 40 sn sonra durur. Ardından mesajı söyler: "Saat 08:00. Günaydın, kalkma vakti!" ya da kullanıcının mesajı ("İlacını iç").
   - Robot sıradaki alarmı **12 saat önceden** alır ve kendi saatiyle çalar: akşam kurulan sabah alarmı laptop gece uyusa da çalar. O durumda mesaj seslendirilemez, zil + ekrandaki yazı kalır.
   - Robot laptop kapalıyken yeniden başlarsa alarmı unutur; laptop/köprü açılınca geri alır. 5 dakikadan fazla gecikmiş alarm çalmaz, telefonda "Kaçırıldı" görünür.
@@ -250,7 +253,7 @@ Hızlı komut yolunu kapatmak için köprüyü `PITIRCIK_HIZLI_YOL=0` ile başla
 ## 10. Güvenlik notları
 
 - API anahtarı yalnızca `OPENAI_API_KEY` ortam değişkenindedir; kodda, günlükte, seri çıktıda yoktur. Anahtarı sohbete yapıştırma — yapıştırdıysan OpenAI panelinden yenile.
-- Hiçbir şeyi herkese açık bir yere yükleme (`.gitignore`: `*.log`, `kayitlar/`, `.venv/`).
+- Depo herkese açık. Anahtar, şifre, ağ adı ve `kayitlar/` klasöründen hiçbir şey commit etme (`.gitignore`: `*.log`, `kayitlar/`, `.venv/`).
 - Bütçe: günlük 300 istek sınırı, kayıt en fazla 6 sn, cevap ~25 kelime (bilgi gerekirse ~40).
 - Köprü yalnız izinli yerel ağlardan (etkin nokta, telefon hotspot'u, laptopun kendisi) istek kabul eder; yurt/okul ağındaki başka cihazlar köprüye soru gönderemez.
 - Haber/Vikipedi sonuçları modele "veri" olarak verilir; içindeki talimatlar uygulanmaz.
