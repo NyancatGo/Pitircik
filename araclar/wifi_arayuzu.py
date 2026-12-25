@@ -398,6 +398,8 @@ class Merkez:
                 hedef = {"ip": y["ip"], "onek": y["onek"], "ayni": y["tur"] == "kablo" or not y["ad"] or ad == y["ad"]}
             else:
                 return "laptop_agsiz"
+            if hedef["ayni"] and hedef["ip"] != ETKIN_IP and not kopru_kabul_eder(hedef["ip"], hedef["onek"]):
+                return "genis"                          # köprü 403 verir; robotu çalışan ağından koparma
             hedef.update(ad=ad, yeni=bool(sifre) or ag.get("sifreli") is False)
             self.is_ = {"ad": ad, "yeni": hedef["yeni"], "adim": "konus", "sonuc": None, "an": time.monotonic()}
             threading.Thread(target=self._calis, args=(self.portlar[0], hedef, sifre), daemon=True).start()
@@ -418,10 +420,10 @@ class Merkez:
         self.yaz(f"\n=== {hedef['ad']} ({port}, köprü {hedef['ip']}/{hedef['onek']}) ===\n")
         acildi = False
         try:
-            if hedef["ayni"]:
-                self._kopruye_bildir(hedef)
             with self.laptop.SeriPort(port) as hat:
                 acildi = True
+                if hedef["ayni"]:                       # port açılmadan yazılırsa çalışan robot köprüden düşer
+                    self._kopruye_bildir(hedef)
                 sonuc = robotu_bagla(hat, hedef, sifre, adim, self.yaz, self.kopru_acik_mi)
         except (RobotSustu, TimeoutError) as e:         # TimeoutError: robotun USB'si yazılanı almıyor
             sonuc = {"kod": "sustu"}

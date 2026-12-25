@@ -90,12 +90,15 @@ if (-not $YalnizAdres) {
 }
 
 # Kopru yalniz tanidigi aglari kabul eder: robotun bu agini ona bildir.
+# Seri port acildiktan sonra cagrilir; acilamazsa calisan robotun kaydi bozulmasin.
 $agDosyasi = Join-Path $PSScriptRoot '..\kayitlar\robot_agi.txt'
-if ($hotspotMode) {
-  Remove-Item $agDosyasi -ErrorAction SilentlyContinue
-} else {
-  $null = New-Item -ItemType Directory -Force (Split-Path $agDosyasi)
-  [System.IO.File]::WriteAllText($agDosyasi, "$wifiIp/$($ipObj.PrefixLength)")
+function AgiBildir {
+  if ($hotspotMode) {
+    Remove-Item $agDosyasi -ErrorAction SilentlyContinue
+  } else {
+    $null = New-Item -ItemType Directory -Force (Split-Path $agDosyasi)
+    [System.IO.File]::WriteAllText($agDosyasi, "$wifiIp/$($ipObj.PrefixLength)")
+  }
 }
 
 Write-Host ''
@@ -136,6 +139,7 @@ function Gonder([string]$komut, [string]$cevap) {
 
 try {
   $sp.Open()
+  AgiBildir
   # Port acilinca kart yeniden baslar; acilis bitmeden yazilan komut kaybolur.
   if (Oku 3 'ESP-ROM|aciliyor') { $null = Oku 35 'Pitircik hazir' }
   $null = Oku 0.4 ''

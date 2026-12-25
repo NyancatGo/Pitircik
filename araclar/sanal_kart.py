@@ -24,6 +24,7 @@ import time
 import zlib
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from urllib.parse import quote
 
 KOK = Path(__file__).resolve().parents[1]
 KAYNAK = Path(__file__).resolve().parent / "sanal_kart"
@@ -125,6 +126,11 @@ def bos_port():
         return s.getsockname()[1]
 
 
+def _arg(metin):
+    """Windows komut satırı Türkçe harfi bozar: ASCII dışını %XX yaz, kart.cpp geri çevirir."""
+    return "".join(c if c.isascii() and c != "%" else quote(c, safe="") for c in str(metin))
+
+
 class SanalKart:
     """Çalışan bir sanal kart. Zamanlar kartın kendi millis() değeridir (ms)."""
 
@@ -138,14 +144,14 @@ class SanalKart:
         ayar.update(tercih or {})
         arg = [str(exe), "--kontrol", str(self.port), "--hiz", str(hiz)]
         for k, v in ayar.items():
-            arg += ["--tercih", f"{k}={int(v) if isinstance(v, bool) else v}"]
+            arg += ["--tercih", _arg(f"{k}={int(v) if isinstance(v, bool) else v}")]
         if tercih_dosyasi:
             arg += ["--tercih-dosyasi", str(tercih_dosyasi)]
         if gunluk:
             arg += ["--gunluk", str(gunluk)]
         for k, v in ek.items():
             for deger in v if isinstance(v, (list, tuple)) else [v]:
-                arg += [f"--{k.replace('_', '-')}", str(deger)]
+                arg += [f"--{k.replace('_', '-')}", _arg(deger)]
         self.hiz, self._kilit, self._satir = hiz, threading.Lock(), 0
         self.satirlar = []
         self.surec = subprocess.Popen(arg, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
