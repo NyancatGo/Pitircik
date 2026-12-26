@@ -7,7 +7,7 @@
 
 <p align="center">
   <a href="https://nyancatgo.github.io/Pitircik/"><b>▶ Play with it in your browser</b></a><br>
-  <sub>The robot's real firmware, compiled to WebAssembly. Nothing to install.</sub>
+  <sub>The robot's real firmware, compiled to WebAssembly. Nothing to install. · <a href="https://youtu.be/Co1wPBSkMi0">Watch the one-minute video</a></sub>
 </p>
 
 <p align="center">
