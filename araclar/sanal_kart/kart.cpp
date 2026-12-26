@@ -1,8 +1,11 @@
 // ===========================================================
 // Pitircik - sanal kart: kart.h'deki donanim katmaninin bilgisayar karsiligi ve kontrol kapisi.
 // Kontrol: 127.0.0.1 uzerinde satir satir komut, her komuta tek satir JSON yanit (bkz. sanal_kart.py).
+// Ayni dosya tarayici icin de derlenir (__EMSCRIPTEN__): orada gorevler ve saat tarayici.h'den gelir.
 // ===========================================================
-#ifdef _WIN32
+#ifdef __EMSCRIPTEN__
+// Soket yok: istekler sayfadaki kopruye gider (WiFiClient::gonder).
+#elif defined(_WIN32)
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
 #include <winsock2.h>
@@ -33,8 +36,11 @@ static void soketAski(soket_t s, bool a) {
 #endif
 #include <algorithm>
 #include <atomic>
+#ifndef __EMSCRIPTEN__
 #include <chrono>
 #include <condition_variable>
+#include <thread>
+#endif
 #include <deque>
 #include <fstream>
 #include <iostream>
@@ -42,26 +48,33 @@ static void soketAski(soket_t s, bool a) {
 #include <mutex>
 #include <random>
 #include <sstream>
-#include <thread>
 #include "kart.h"
+#ifdef __EMSCRIPTEN__
+#include "tarayici.h"
+#endif
 
-using Saat = std::chrono::steady_clock;
 using Kilit = std::unique_lock<std::mutex>;
 
 // --------------------------- Ayarlar ----------------------------------------
-static double gHiz = 1.0;                      // 1 gercek sn = gHiz sanal sn
 static uint32_t gBasMs = 0;                    // millis() baslangici (tasma denemesi)
-static Saat::time_point gT0 = Saat::now();
 static std::string gTercihYolu, gGunlukYolu;
 static std::vector<int> gPsramHata;            // kacinci ps_malloc NULL donsun (1'den baslar)
 static std::atomic<int> gGorevHata{0};         // kalan "gorev acilamadi" sayisi (parcaIndir)
 
+#ifdef __EMSCRIPTEN__
+static double sanalMs() { return gSimdi; }
+#else
+using Saat = std::chrono::steady_clock;
+static double gHiz = 1.0;                      // 1 gercek sn = gHiz sanal sn
+static Saat::time_point gT0 = Saat::now();
 static double sanalMs() { return std::chrono::duration<double, std::milli>(Saat::now() - gT0).count() * gHiz; }
 static std::chrono::duration<double, std::milli> gercek(double ms) { return std::chrono::duration<double, std::milli>(ms / gHiz); }
+static void uyu(double ms) { std::this_thread::sleep_for(gercek(ms)); }
+#endif
 uint32_t millis() { return (uint32_t)((uint64_t)sanalMs() + gBasMs); }
 uint32_t micros() { return (uint32_t)(uint64_t)(sanalMs() * 1000.0); }
-void delay(uint32_t ms) { std::this_thread::sleep_for(gercek(ms)); }
-void yield() { std::this_thread::yield(); }
+void delay(uint32_t ms) { uyu(ms); }
+void yield() { uyu(0); }
 
 static std::mutex gRasMx;
 static std::mt19937 gRas(12345);
@@ -93,9 +106,25 @@ void *ps_malloc(size_t n) {
 }
 
 // --------------------------- GPIO -------------------------------------------
-static std::atomic<int> gPin[64];
-void pinMode(int, int) {}
+static std::atomic<int> gPin[64];                 // giris: denemenin verdigi ya da bostaki seviye
+static std::atomic<bool> gPinSurulu[64];          // deneme bu pine bir deger verdi: pinMode bozmasin
+static std::atomic<int> gCikis[64];
+struct Kesme { void (*isr)(); int kenar; };
+static std::atomic<Kesme *> gKesme[64];
+void pinMode(int p, int mod) { if (!gPinSurulu[p & 63]) gPin[p & 63] = mod == INPUT_PULLUP ? HIGH : LOW; }
 int digitalRead(int p) { return gPin[p & 63]; }
+int analogRead(int p) { return gPin[p & 63]; }
+void digitalWrite(int p, int v) { gCikis[p & 63] = v; }
+void analogWrite(int p, int v) { gCikis[p & 63] = v; }
+void attachInterrupt(int p, void (*isr)(), int kenar) { gKesme[p & 63] = new Kesme{isr, kenar}; }
+void detachInterrupt(int p) { gKesme[p & 63] = nullptr; }
+static void pinSur(int p, int v) {
+  p &= 63;
+  gPinSurulu[p] = true;
+  int eski = gPin[p].exchange(v);
+  Kesme *k = gKesme[p];
+  if (k && (eski != 0) != (v != 0) && (k->kenar == CHANGE || k->kenar == (v ? RISING : FALLING))) k->isr();
+}
 
 // --------------------------- Seri port --------------------------------------
 HWCDC Serial;
@@ -133,9 +162,10 @@ size_t HWCDC::write(const uint8_t *b, size_t n) {
 }
 
 // --------------------------- FreeRTOS ---------------------------------------
+#ifndef __EMSCRIPTEN__                          // tarayicidaki karsiligi: tarayici.h
 struct SanalGorev { std::mutex m; std::condition_variable cv; uint32_t bildirim = 0; std::string ad; };
 struct SanalKuyruk { std::mutex m; std::condition_variable cv; std::deque<std::vector<uint8_t>> d; size_t adet, boyut; };
-struct SanalKilit { std::timed_mutex m; };
+struct SanalKilit { std::mutex m; std::condition_variable cv; bool dolu = false; };
 struct GorevBitti {};
 static thread_local SanalGorev *tBen = nullptr;
 static std::recursive_mutex gKritik;
@@ -201,12 +231,16 @@ BaseType_t xQueueReceive(QueueHandle_t q, void *oge, TickType_t t) {
   return pdTRUE;
 }
 UBaseType_t uxQueueMessagesWaiting(QueueHandle_t q) { Kilit k(q->m); return (UBaseType_t)q->d.size(); }
-SemaphoreHandle_t xSemaphoreCreateMutex() { return new SanalKilit; }
 BaseType_t xSemaphoreTake(SemaphoreHandle_t s, TickType_t t) {
-  if (t == portMAX_DELAY) { s->m.lock(); return pdTRUE; }
-  return s->m.try_lock_for(gercek(t)) ? pdTRUE : pdFALSE;
+  Kilit k(s->m);
+  if (!bekle(s->cv, k, t, [&] { return !s->dolu; })) return pdFALSE;
+  s->dolu = true;
+  return pdTRUE;
 }
-BaseType_t xSemaphoreGive(SemaphoreHandle_t s) { s->m.unlock(); return pdTRUE; }
+BaseType_t xSemaphoreGive(SemaphoreHandle_t s) { { Kilit k(s->m); s->dolu = false; } s->cv.notify_one(); return pdTRUE; }
+#endif
+SemaphoreHandle_t xSemaphoreCreateMutex() { return new SanalKilit; }
+SemaphoreHandle_t xSemaphoreCreateBinary() { SanalKilit *s = new SanalKilit; s->dolu = true; return s; }
 
 // --------------------------- MPU6050 ----------------------------------------
 TwoWire Wire;
@@ -214,6 +248,7 @@ struct Ivme { float x, y, z; };
 struct Salla { double bas = -1, sure = 0; float hz = 3, g = 1.3f; Ivme eksen{1, 0, 0}; };
 struct Don { double bas = -1, sure = 0; Ivme ilk{0, 0, 1}, son{0, 0, 1}; };
 static std::mutex gIvmeMx;
+static Ivme gDis{0, 0, 0};                        // disaridan eklenen ivme (telefonun kendi algilayicisi)
 static Salla gSalla;
 static Don gDon;
 static std::atomic<float> gSicaklik{27.0f};
@@ -237,6 +272,7 @@ static Ivme ivmeSimdi() {
     float s = gSalla.g * sinf(2.0f * (float)PI * gSalla.hz * (float)((t - gSalla.bas) / 1000.0));
     v.x += s * gSalla.eksen.x; v.y += s * gSalla.eksen.y; v.z += s * gSalla.eksen.z;
   }
+  v.x += gDis.x; v.y += gDis.y; v.z += gDis.z;
   return v;
 }
 uint8_t TwoWire::endTransmission(bool) { return gMpuVar ? 0 : 2; }
@@ -330,7 +366,7 @@ size_t I2SClass::readBytes(char *b, size_t n) {
   double bekleMs = (double)(bas + kare - uretilen) * KARE_MS;
   gMikOkunan += kare;
   k.unlock();
-  if (bekleMs > 0) std::this_thread::sleep_for(gercek(bekleMs));
+  if (bekleMs > 0) uyu(bekleMs);
   k.lock();
   static uint32_t r = 2463534242u;
   float gur = gMikGurultu;
@@ -362,7 +398,7 @@ size_t I2SClass::write(const uint8_t *b, size_t n) {
     gAmpBitis += (double)kare * KARE_MS;
     t = gAmpBitis - simdi - (double)DMA_KARE * KARE_MS;
   }
-  if (t > 0) std::this_thread::sleep_for(gercek(t));
+  if (t > 0) uyu(t);
   return n;
 }
 
@@ -403,6 +439,42 @@ void WiFiClass::reconnect() { wifiDene(); }
 IPAddress WiFiClass::localIP() { std::lock_guard<std::mutex> k(gErisimMx); return {gIp}; }
 
 WiFiClient::~WiFiClient() { stop(); }
+#ifdef __EMSCRIPTEN__
+// Sayfa Module.kopru(istek: Uint8Array) => {govde: Uint8Array, ms} verirse istek ona gider, vermezse kopru yok sayilir.
+EM_JS(int, kopruVar, (), { return Module.kopru ? 1 : 0; });
+EM_JS(char *, kopruSor, (const char *istek, int n, int *boy, double *ms), {
+  const y = Module.kopru(HEAPU8.slice(istek, istek + n));
+  if (!y) return 0;
+  const p = _malloc(y.govde.length || 1);
+  HEAPU8.set(y.govde, p);
+  HEAP32[boy >> 2] = y.govde.length;
+  HEAPF64[ms >> 3] = y.ms || 0;
+  return p;
+});
+void WiFiClient::stop() { s_ = -1; gelen_.clear(); }
+bool WiFiClient::baglan(const std::string &, int, uint32_t ms) {
+  stop();
+  kapandi_ = false;
+  if (gAgGecikme > 0) delay((uint32_t)gAgGecikme);
+  if (WiFi.status() != WL_CONNECTED) return false;
+  if (gAgKara || !gKopruGorunur) { delay(ms); return false; }
+  if (!kopruVar()) return false;
+  s_ = 1;
+  return true;
+}
+void WiFiClient::topla() {}
+bool WiFiClient::gonder(const char *b, size_t n, uint32_t) {
+  int boy = 0;
+  double ms = 0;
+  char *y = kopruSor(b, (int)n, &boy, &ms);
+  if (!y) return false;
+  uyu(ms);
+  gelen_.assign(y, (size_t)boy);
+  free(y);
+  kapandi_ = true;                                 // tek istek, tek yanit
+  return true;
+}
+#else
 void WiFiClient::stop() {
   if (s_ != -1) SOKET_KAPAT((soket_t)s_);
   s_ = -1;
@@ -445,15 +517,6 @@ void WiFiClient::topla() {
     return;
   }
 }
-size_t WiFiClient::available() { if (gelen_.empty()) topla(); return gelen_.size(); }
-bool WiFiClient::connected() { topla(); return s_ != -1 && (!kapandi_ || !gelen_.empty()); }
-size_t WiFiClient::readBytes(char *b, size_t n) {
-  if (gelen_.size() < n) topla();
-  size_t k = std::min(n, gelen_.size());
-  memcpy(b, gelen_.data(), k);
-  gelen_.erase(0, k);
-  return k;
-}
 bool WiFiClient::gonder(const char *b, size_t n, uint32_t ms) {
   double son = sanalMs() + ms;
   size_t k = 0;
@@ -465,6 +528,16 @@ bool WiFiClient::gonder(const char *b, size_t n, uint32_t ms) {
     delay(2);
   }
   return true;
+}
+#endif
+size_t WiFiClient::available() { if (gelen_.empty()) topla(); return gelen_.size(); }
+bool WiFiClient::connected() { topla(); return s_ != -1 && (!kapandi_ || !gelen_.empty()); }
+size_t WiFiClient::readBytes(char *b, size_t n) {
+  if (gelen_.size() < n) topla();
+  size_t k = std::min(n, gelen_.size());
+  memcpy(b, gelen_.data(), k);
+  gelen_.erase(0, k);
+  return k;
 }
 
 bool HTTPClient::begin(WiFiClient &c, const char *url) {
@@ -590,7 +663,8 @@ static std::string komut(const std::string &satir) {
   std::string ad;
   g >> ad;
   std::ostringstream o;
-  if (ad == "pin") { int p, v; g >> p >> v; gPin[p & 63] = v; return "{\"ok\":true}"; }
+  if (ad == "pin") { int p, v; g >> p >> v; pinSur(p, v); return "{\"ok\":true}"; }
+  if (ad == "cikis") { int p; g >> p; return "{\"ok\":true,\"deger\":" + std::to_string(gCikis[p & 63]) + "}"; }
   if (ad == "seri") {
     std::string m = satir.size() > 5 ? satir.substr(5) : "";
     std::lock_guard<std::mutex> k(gSeriMx);
@@ -698,6 +772,32 @@ static std::string komut(const std::string &satir) {
   if (ad == "kapat") { fflush(nullptr); _Exit(0); }
   return "{\"ok\":false,\"hata\":\"bilinmeyen komut\"}";
 }
+
+void setup();
+void loop();
+#ifdef __EMSCRIPTEN__
+// --------------------------- Sayfaya acilan islevler ------------------------
+extern "C" {
+EMSCRIPTEN_KEEPALIVE void kart_tercih(const char *anahtar, const char *deger) { gTercih[std::string("pitircik/") + anahtar] = deger; }
+EMSCRIPTEN_KEEPALIVE void kart_ac(uint32_t tohum, uint32_t basMs) {
+  gRas.seed(tohum);
+  gBasMs = basMs;
+  emscripten_fiber_init_from_current_context(&gAnaFiber, gAnaAsync, sizeof(gAnaAsync));
+  gorevAc([](void *) { setup(); for (;;) loop(); }, nullptr, "loopTask", 1);
+}
+EMSCRIPTEN_KEEPALIVE void kart_ilerle(double ms) { ilerle(ms); }
+EMSCRIPTEN_KEEPALIVE const char *kart_komut(const char *satir) { static std::string y; y = komut(satir); return y.c_str(); }
+EMSCRIPTEN_KEEPALIVE const uint8_t *kart_ekran() { return gKare; }
+EMSCRIPTEN_KEEPALIVE double kart_kare() { return (double)gKareSayisi; }
+EMSCRIPTEN_KEEPALIVE const int16_t *kart_ses() { return gAmpSes.data(); }
+EMSCRIPTEN_KEEPALIVE int kart_ses_adet() { return (int)gAmpSes.size(); }
+EMSCRIPTEN_KEEPALIVE void kart_ses_bosalt() { gAmpSes.clear(); gAmpDilim.clear(); }
+EMSCRIPTEN_KEEPALIVE void kart_ivme(float x, float y, float z) { gDis = {x, y, z}; }
+EMSCRIPTEN_KEEPALIVE void kart_mik(const int16_t *s, int n, double gecikmeMs) {
+  gMikParca.push_back({(int64_t)((sanalMs() + gecikmeMs - gMikBas) / KARE_MS), std::vector<int16_t>(s, s + n)});
+}
+}
+#else
 static void kontrolDinle(int port) {
   soket_t s = socket(AF_INET, SOCK_STREAM, 0);
   sockaddr_in a{};
@@ -745,8 +845,6 @@ static std::string yuzdeCoz(const std::string &s) {
   return c;
 }
 
-void setup();
-void loop();
 int main(int argc, char **argv) {
 #ifdef _WIN32
   WSADATA w;
@@ -775,13 +873,16 @@ int main(int argc, char **argv) {
     else if (a == "--mik") gMikVar = d != "0";
     else if (a == "--amfi") gAmpVar = d != "0";
   }
-  for (auto &p : gPin) p = HIGH;                   // butonlar bos (INPUT_PULLUP)
-  gPin[47] = LOW;                                  // dokunma sensoru bos
   if (!gGunlukYolu.empty()) gGunlukDosya.open(gGunlukYolu, std::ios::binary | std::ios::trunc);
   tercihOku();
-  for (auto &t : tercih) { size_t i = t.find('='); gTercih["pitircik/" + t.substr(0, i)] = t.substr(i + 1); }
+  for (auto &t : tercih) {                         // "anahtar=deger" ya da "alan/anahtar=deger"
+    size_t i = t.find('=');
+    std::string k = t.substr(0, i);
+    gTercih[(k.find('/') == std::string::npos ? "pitircik/" : "") + k] = t.substr(i + 1);
+  }
   gT0 = Saat::now();
   std::thread(kontrolDinle, port).detach();
   setup();
   for (;;) loop();
 }
+#endif

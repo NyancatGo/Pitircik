@@ -1,5 +1,5 @@
 // ===========================================================
-// Pitircik - sanal kart: pitircik_ana.ino'yu DEGISTIRMEDEN bilgisayarda calistirmak icin
+// Pitircik - sanal kart: bir ESP32 .ino'sunu DEGISTIRMEDEN bilgisayarda calistirmak icin
 // ince donanim katmani (Arduino, FreeRTOS, Wi-Fi, HTTP, I2S, OLED, MPU6050, Preferences).
 // Bulanik mantik, gozler, JSON ve cizimler GERCEK kitapliklardir; yalniz donanim sahtedir.
 // Kullanim: araclar/sanal_kart.py derler ve surer. Karta yuklenmez.
@@ -66,8 +66,20 @@ struct tm *sanalGmtime(const time_t *t, struct tm *sonuc);
 void *ps_malloc(size_t n);
 
 // --------------------------- GPIO -------------------------------------------
+#define OUTPUT 3
+#define RISING 1
+#define FALLING 2
+#define CHANGE 3
+#define IRAM_ATTR
 void pinMode(int pin, int mod);
 int digitalRead(int pin);
+void digitalWrite(int pin, int deger);
+int analogRead(int pin);                     // deneme "pin <no> <deger>" ile verir
+void analogWrite(int pin, int deger);
+void attachInterrupt(int pin, void (*isr)(), int kenar);
+void detachInterrupt(int pin);
+#define digitalPinToInterrupt(p) (p)
+inline long map(long x, long a, long b, long c, long d) { return (x - a) * (d - c) / (b - a) + c; }
 
 // --------------------------- String (firmware'in kullandigi kadar) ----------
 class String {
@@ -75,6 +87,19 @@ class String {
   String() {}
   String(const char *s) : v_(s ? s : "") {}
   String(const std::string &s) : v_(s) {}
+  explicit String(char c) : v_(1, c) {}
+  explicit String(int v, int taban = DEC) : v_(sayi(v, taban)) {}
+  explicit String(unsigned v, int taban = DEC) : v_(sayi(v, taban)) {}
+  explicit String(long v, int taban = DEC) : v_(sayi(v, taban)) {}
+  explicit String(unsigned long v, int taban = DEC) : v_(sayi((long long)v, taban)) {}
+  explicit String(double v, int basamak = 2) { char b[64]; snprintf(b, sizeof(b), "%.*f", basamak, v); v_ = b; }
+  static std::string sayi(long long v, int taban) {
+    if (taban == DEC || taban < 2) return std::to_string(v);
+    unsigned long long u = v < 0 ? (unsigned long long)(uint32_t)v : (unsigned long long)v;
+    std::string s;
+    do { s.insert(s.begin(), "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ"[u % (unsigned)taban]); u /= (unsigned)taban; } while (u);
+    return s;
+  }
   String(const String &) = default;
   String &operator=(const String &) = default;
   String &operator=(const char *s) { v_ = s ? s : ""; return *this; }
@@ -85,6 +110,27 @@ class String {
   bool concat(const char *s) { if (s) v_ += s; return true; }
   bool concat(const char *s, size_t n) { v_.append(s, n); return true; }
   String &operator+=(const char *s) { concat(s); return *this; }
+  String &operator+=(const String &s) { v_ += s.v_; return *this; }
+  String &operator+=(char c) { v_ += c; return *this; }
+  String &operator+=(int v) { v_ += std::to_string(v); return *this; }
+  friend String operator+(const String &a, const String &b) { return String(a.v_ + b.v_); }
+  char charAt(size_t i) const { return (*this)[i]; }
+  int indexOf(const char *s, size_t bas = 0) const { size_t i = v_.find(s, bas); return i == std::string::npos ? -1 : (int)i; }
+  int indexOf(char c, size_t bas = 0) const { size_t i = v_.find(c, bas); return i == std::string::npos ? -1 : (int)i; }
+  String substring(size_t a, size_t b = std::string::npos) const {
+    return a >= v_.size() || b <= a ? String() : String(v_.substr(a, b == std::string::npos ? b : b - a));
+  }
+  bool startsWith(const char *s) const { return v_.rfind(s, 0) == 0; }
+  bool endsWith(const char *s) const { size_t n = strlen(s); return v_.size() >= n && v_.compare(v_.size() - n, n, s) == 0; }
+  bool equals(const char *s) const { return *this == s; }
+  bool operator!=(const char *s) const { return !(*this == s); }
+  bool operator!=(const String &s) const { return v_ != s.v_; }
+  long toInt() const { return atol(v_.c_str()); }
+  float toFloat() const { return (float)atof(v_.c_str()); }
+  void trim() {
+    size_t a = v_.find_first_not_of(" \t\r\n"), b = v_.find_last_not_of(" \t\r\n");
+    v_ = a == std::string::npos ? "" : v_.substr(a, b - a + 1);
+  }
   bool operator==(const char *s) const { return v_ == (s ? s : ""); }
   bool operator==(const String &s) const { return v_ == s.v_; }
   void toCharArray(char *b, size_t n) const {
@@ -112,14 +158,18 @@ class Print {
   size_t print(const String &s) { return write(s.c_str()); }
   size_t print(const __FlashStringHelper *s) { return write((const char *)s); }
   size_t print(char c) { return write((uint8_t)c); }
-  size_t print(unsigned char v, int = DEC) { return yaz("%u", (unsigned)v); }
-  size_t print(int v, int = DEC) { return yaz("%d", v); }
-  size_t print(unsigned int v, int = DEC) { return yaz("%u", v); }
-  size_t print(long v, int = DEC) { return yaz("%ld", v); }
-  size_t print(unsigned long v, int = DEC) { return yaz("%lu", v); }
+  size_t print(unsigned char v, int taban = DEC) { return print(String((unsigned)v, taban)); }
+  size_t print(int v, int taban = DEC) { return print(String(v, taban)); }
+  size_t print(unsigned int v, int taban = DEC) { return print(String(v, taban)); }
+  size_t print(long v, int taban = DEC) { return print(String(v, taban)); }
+  size_t print(unsigned long v, int taban = DEC) { return print(String(v, taban)); }
   size_t print(double v, int b = 2) { return yaz("%.*f", b, v); }
   size_t println() { return write("\r\n"); }
   template <typename T> size_t println(const T &v) { return write((std::string(metin(v)) + "\r\n").c_str()); }
+  size_t println(double v, int b = 2) { return write((String(v, b) + "\r\n").c_str()); }
+  size_t println(float v, int b = 2) { return println((double)v, b); }
+  size_t println(int v, int taban) { return write((String(v, taban) + "\r\n").c_str()); }
+  size_t println(unsigned v, int taban) { return write((String(v, taban) + "\r\n").c_str()); }
   size_t printf(const char *bicim, ...) __attribute__((format(printf, 2, 3))) {
     va_list a;
     va_start(a, bicim);
@@ -164,6 +214,11 @@ class HWCDC : public Print {
   void flush() {}
   int available();
   int read();
+  String readStringUntil(char son) {
+    String s;
+    for (int c; available() > 0 && (c = read()) != son;) s += (char)c;
+    return s;
+  }
   size_t write(uint8_t c) override { return write(&c, 1); }
   size_t write(const uint8_t *b, size_t n) override;
   using Print::write;
@@ -195,6 +250,10 @@ struct SanalKilit;
 typedef SanalGorev *TaskHandle_t;
 typedef SanalKuyruk *QueueHandle_t;
 typedef SanalKilit *SemaphoreHandle_t;
+#define configTICK_RATE_HZ 1000
+#define portTICK_PERIOD_MS 1
+#define tskNO_AFFINITY 0
+#define portYIELD_FROM_ISR(...) ((void)0)
 struct portMUX_TYPE { int bos; };
 #define portMUX_INITIALIZER_UNLOCKED {0}
 void sanalKritikGir();
@@ -204,7 +263,16 @@ void sanalKritikCik();
 
 BaseType_t xTaskCreatePinnedToCore(void (*f)(void *), const char *ad, uint32_t yigin, void *arg,
                                    UBaseType_t oncelik, TaskHandle_t *tutamac, BaseType_t cekirdek);
+inline BaseType_t xTaskCreate(void (*f)(void *), const char *ad, uint32_t yigin, void *arg, UBaseType_t oncelik, TaskHandle_t *tutamac) {
+  return xTaskCreatePinnedToCore(f, ad, yigin, arg, oncelik, tutamac, 0);
+}
+inline TickType_t xTaskGetTickCount() { return millis(); }
 void vTaskDelay(TickType_t t);
+inline void vTaskDelayUntil(TickType_t *son, TickType_t aralik) {
+  *son += aralik;
+  int32_t kalan = (int32_t)(*son - millis());
+  if (kalan > 0) vTaskDelay((TickType_t)kalan);
+}
 void vTaskDelete(TaskHandle_t t);
 TaskHandle_t xTaskGetCurrentTaskHandle();
 UBaseType_t uxTaskGetStackHighWaterMark(TaskHandle_t t);
@@ -214,9 +282,13 @@ QueueHandle_t xQueueCreate(UBaseType_t adet, UBaseType_t boyut);
 BaseType_t xQueueSend(QueueHandle_t q, const void *oge, TickType_t t);
 BaseType_t xQueueReceive(QueueHandle_t q, void *oge, TickType_t t);
 UBaseType_t uxQueueMessagesWaiting(QueueHandle_t q);
+inline BaseType_t xQueueSendFromISR(QueueHandle_t q, const void *oge, BaseType_t *) { return xQueueSend(q, oge, 0); }
 SemaphoreHandle_t xSemaphoreCreateMutex();
+SemaphoreHandle_t xSemaphoreCreateBinary();       // bos dogar: once biri vermeli
 BaseType_t xSemaphoreTake(SemaphoreHandle_t k, TickType_t t);
 BaseType_t xSemaphoreGive(SemaphoreHandle_t k);
+inline BaseType_t xSemaphoreGiveFromISR(SemaphoreHandle_t k, BaseType_t *) { return xSemaphoreGive(k); }
+inline void vTaskNotifyGiveFromISR(TaskHandle_t t, BaseType_t *) { xTaskNotifyGive(t); }
 
 // --------------------------- I2C (MPU6050) ----------------------------------
 class TwoWire {
