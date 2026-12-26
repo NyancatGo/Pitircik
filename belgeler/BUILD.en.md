@@ -17,7 +17,7 @@ Pitircik is a Turkish-speaking ESP32-S3 desk robot. This guide covers the parts,
 | USB-C power input, gives the amplifier a separate 5 V | Amplifier only |
 | 470 uF capacitor, covers the amplifier current peaks | Amplifier 5 V line |
 
-The amplifier is powered from a separate USB cable, so the current the speaker draws does not restart the board. Connect all grounds together.
+The amplifier is powered from a separate USB cable, so the current the speaker draws does not restart the board. Connect all grounds together. Plug in the amplifier's cable first, then the board's.
 
 ## What you need on the computer
 
@@ -60,6 +60,15 @@ arduino-cli compile --fqbn $fqbn firmware\pitircik_ana
 arduino-cli upload -p COM5 --fqbn $fqbn firmware\pitircik_ana
 ```
 
+**First time on this computer?** Install the ESP32 core and the libraries before compiling:
+
+```powershell
+$esp = 'https://espressif.github.io/arduino-esp32/package_esp32_index.json'
+arduino-cli core update-index --additional-urls $esp
+arduino-cli core install esp32:esp32@4.0.0 --additional-urls $esp
+arduino-cli lib install --no-deps "ArduinoJson@7.4.3" "eFLL@1.5.1" "Adafruit BusIO@1.17.4" "Adafruit GFX Library@2.0.0" "Adafruit SSD1306@2.5.18" "FluxGarage RoboEyes@1.1.1"
+```
+
 Replace `COM5` with the port shown by `arduino-cli board list`. The serial monitor runs at 115200 baud, with the line ending set to newline.
 
 ## 3. Connect the robot to Wi-Fi
@@ -68,6 +77,7 @@ Replace `COM5` with the port shown by `arduino-cli board list`. The serial monit
 2. With the robot on USB, close the serial monitor and double-click `araclar/wifi_arayuzu.bat`. The Wi-Fi window opens with the network the computer is connected to already selected.
 3. Enter the password and press `Robotu bağla` (connect the robot). If the robot already knows this network, no password is needed.
 4. It is ready when the robot smiles and shows `Bağlandı!` (connected). If it does not connect, the window says why and what to do.
+5. To check everything at once, type `/durum` in the serial monitor. It should print `WiFi=OK`, `Kopru=OK` and `openai=var`.
 
 There is no settings file to edit for Wi-Fi and no example settings file to copy. The Wi-Fi password is stored only on the board and is never printed back, and the Wi-Fi window is only reachable from this computer.
 

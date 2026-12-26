@@ -40,7 +40,7 @@ Pıtırcık (say *puh-tur-JUHK*) is an open robot built by students at Bartın U
 ## Why it is interesting
 
 - **A mood you can inspect.** Once a second the robot turns touch, shaking and neglect into happiness and energy with 12 fuzzy rules. Press a button and its screen lists the rules firing at that moment. The app plots the same engine next to a classic threshold model.
-- **The real firmware runs without a board.** The unmodified `.ino` is compiled for a PC, connected to the real bridge, and then pressed, petted, shaken, spoken to and unplugged by a test. That is 68 of the project's 1,043 automated checks. The same layer runs it in a browser tab, and it can run [your own ESP32 sketch](araclar/sanal_kart/README.md#your-own-sketch) too.
+- **The real firmware runs without a board.** The unmodified `.ino` is compiled for a PC, connected to the real bridge, and then pressed, petted, shaken, spoken to and unplugged by a test. That is 68 of the project's 1,051 automated checks. The same layer runs it in a browser tab, and it can run [your own ESP32 sketch](araclar/sanal_kart/README.md#your-own-sketch) too.
 - **A complete voice assistant in Turkish.** Speech in, speech out, tools for weather, alarms, timers and lists, and a memory of the last ten turns. The API key never leaves your computer. When the internet is down, the robot still talks with phrases stored in flash.
 
 ## Try it without hardware
@@ -126,7 +126,7 @@ Live face, the rules as they fire, a 3D control surface, chat, alarms and games.
 
 ## Build one
 
-You need an ESP32-S3 N16R8 board, an SSD1306 screen, an INMP441 microphone, a MAX98357A amplifier with a speaker, an MPU6050, a TTP223B touch sensor, two buttons, a Windows PC and an OpenAI API key. The [parts and pins](#parçaları) and the [setup steps](#kurulum) are in Turkish; commands and pin numbers read the same in any language, and [an English build guide](https://github.com/NyancatGo/Pitircik/issues/8) is an open task.
+You need an ESP32-S3 N16R8 board, an SSD1306 screen, an INMP441 microphone, a MAX98357A amplifier with a speaker, an MPU6050, a TTP223B touch sensor, two buttons, a Windows PC and an OpenAI API key. The [build guide](belgeler/BUILD.en.md) goes from the parts and pins to a talking robot. It was written by a contributor from the Turkish [original](#kurulum) and has not been followed step by step on new hardware yet, so tell us if something is unclear.
 
 ## Status
 
@@ -516,12 +516,12 @@ Fazlası [takım kılavuzunun 8. bölümünde](belgeler/README_TAKIM.md#8-sık-s
 
 ## Testler ve güncel durum
 
-Güncel sürümler robot **2.5.2** ve uygulama **1.5.1**. 1.043 otomatik kontrol var ve [her pull request'te çalışıyor](https://github.com/NyancatGo/Pitircik/actions/workflows/test.yml):
+Güncel sürümler robot **2.5.2** ve uygulama **1.5.1**. 1.051 otomatik kontrol var ve [her pull request'te çalışıyor](https://github.com/NyancatGo/Pitircik/actions/workflows/test.yml):
 
 | Ne deneniyor? | Kontrol |
 |:---|---:|
 | Köprü | 561 kontrol, 76 protokol, alarm, ses ve hata testi, 18 karakter testi |
-| Asistan araçları | 57 |
+| Asistan araçları | 65 |
 | Telefon uygulaması | 120 test, TypeScript ve ESLint |
 | Robotun gerçek yazılımı, bilgisayardaki [sanal kartta](araclar/sanal_kart/README.md) | 68 |
 | Aynı yazılım, [tarayıcıda](https://nyancatgo.github.io/Pitircik/) | 15 |

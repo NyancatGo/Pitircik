@@ -24,6 +24,7 @@ Newest first. The robot and the app have separate version numbers; a project rel
 - Other websites cannot open the pairing page or renew the key.
 - `round(10/3,2)` is 3.33, not 3.
 - An empty question is refused instead of being asked as "None".
+- "How many kilometres is one nautical mile?" works. `deniz mili` is a distance or a speed depending on the other unit. Thanks to [@piyushkumarr16](https://github.com/piyushkumarr16).
 
 **App**
 
@@ -38,6 +39,7 @@ Newest first. The robot and the app have separate version numbers; a project rel
 
 **Tools and project**
 
+- An English [build guide](belgeler/BUILD.en.md). Thanks to [@zaiduuxd](https://github.com/zaiduuxd).
 - A random-use test pets, shakes, talks to and unplugs the real firmware for hours of virtual time, against a bridge that is sometimes slow or wrong. About 200 hours have run so far, part of them with memory and overflow checks.
 - Wi-Fi window and one-click shortcuts to move the robot between networks without typing commands.
 - OpenAI connections stay open between questions; the first sound starts about 0.3 s earlier.

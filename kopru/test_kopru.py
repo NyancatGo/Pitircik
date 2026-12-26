@@ -1830,7 +1830,7 @@ def arac_testleri(c, gecici):
 
     rss = ("<?xml version='1.0' encoding='UTF-8'?><rss version='2.0'><channel><title>x</title>"
            "<item><title>Takım 2-1 kazandı - Spor Sitesi</title><source url='https://a'>Spor Sitesi</source>"
-           "<pubDate>Mon, 07 Dec 2026 18:30:00 GMT</pubDate></item>"
+           "<pubDate>Mon, 07 Dec 2026 10:30:00 GMT</pubDate></item>"
            "<item><title>İkinci haber</title><source url='https://b'>Haber Ajansı</source>"
            "<pubDate>Sun, 06 Dec 2026 09:00:00 GMT</pubDate></item>"
            "<item><title></title></item></channel></rss>")
@@ -1849,7 +1849,7 @@ def arac_testleri(c, gecici):
             for i in range(7):
                 parca.append(
                     f"<item><title>Haber {i} basligi</title><source url='https://n'>Kaynak {i}</source>"
-                    "<pubDate>Mon, 07 Dec 2026 18:30:00 GMT</pubDate>"
+                    "<pubDate>Mon, 07 Dec 2026 10:30:00 GMT</pubDate>"
                     "<description>gizli govde</description><link>https://ornek</link></item>")
             return "<rss><channel>" + "".join(parca) + "</channel></rss>"
         return rss
