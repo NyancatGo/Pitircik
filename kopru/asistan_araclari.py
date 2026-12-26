@@ -101,7 +101,7 @@ _YUVARLA_RE = re.compile(r"(?i)\bround\(((?:[^()]|\([^()]*\))*),\s*(\d{1,2})\s*\
 # kategori -> kod -> SI çarpanı (sıcaklık ayrı)
 _CARPAN = {
     "uzunluk": {"mm": 0.001, "cm": 0.01, "m": 1.0, "km": 1000.0, "inc": 0.0254,
-                "ft": 0.3048, "yd": 0.9144, "mil": 1609.344},
+                "ft": 0.3048, "yd": 0.9144, "mil": 1609.344, "deniz_mili": 1852.0},
     "kutle": {"g": 1.0, "kg": 1000.0, "ton": 1_000_000.0, "lb": 453.59237, "oz": 28.349523125},
     "hacim": {"ml": 1.0, "l": 1000.0, "gal": 3785.411784, "bardak": 200.0},
     "hiz": {"ms": 1.0, "kmsa": 1000.0 / 3600.0, "mph": 1609.344 / 3600.0, "knot": 1852.0 / 3600.0},
@@ -1006,7 +1006,8 @@ def _takma_kur():
 
     def ekle(kategori, kod, *adlar):
         for ad in adlar:
-            tablo[_birim_norm(ad).replace(" ", "")] = (kategori, kod)
+            anahtar = _birim_norm(ad).replace(" ", "")
+            tablo.setdefault(anahtar, {})[kategori] = kod
 
     ekle("uzunluk", "mm", "mm", "milimetre", "milimetre", "millimeter", "millimetre")
     ekle("uzunluk", "cm", "cm", "santimetre", "santim", "centimeter", "centimetre")
@@ -1015,6 +1016,7 @@ def _takma_kur():
     ekle("uzunluk", "inc", "inc", "inç", "inch", "inches", "in")
     ekle("uzunluk", "ft", "ayak", "feet", "foot", "ft")
     ekle("uzunluk", "yd", "yarda", "yard", "yards", "yd")
+    ekle("uzunluk", "deniz_mili", "deniz mili", "nautical mile", "nautical miles")
     ekle("uzunluk", "mil", "mil", "mile", "miles", "mi")
     ekle("kutle", "g", "g", "gr", "gram", "gramme")
     ekle("kutle", "kg", "kg", "kilogram", "kilogramme", "kilo")
@@ -1095,15 +1097,18 @@ def _birim_cevir(arg, _baglam):
         if not kaynak or not hedef:
             eksik = arg.get("kaynak") if not kaynak else arg.get("hedef")
             return _hata(f"Birim tanınmadı: {eksik}")
-        if kaynak[0] != hedef[0]:
+        # "Deniz mili" hem uzunluk hem de hız için kullanılır.
+        kategori = next((k for k in kaynak if k in hedef), None)
+        if kategori is None:
             return _hata("Bu birimler birbirine çevrilemez.")
-        if kaynak[0] == "sicaklik":
-            sonuc = _sicaklik_cevir(deger, kaynak[1], hedef[1])
+        if kategori == "sicaklik":
+            sonuc = _sicaklik_cevir(deger, kaynak[kategori], hedef[kategori])
         else:
-            sonuc = deger * _CARPAN[kaynak[0]][kaynak[1]] / _CARPAN[hedef[0]][hedef[1]]
+            carpan = _CARPAN[kategori]
+            sonuc = deger * carpan[kaynak[kategori]] / carpan[hedef[kategori]]
         return {
-            "deger": _yuvarla_birim(sonuc, kaynak[0] == "sicaklik"),
-            "hedef": hedef[1],
+            "deger": _yuvarla_birim(sonuc, kategori == "sicaklik"),
+            "hedef": hedef[kategori],
             "girdi": deger if isinstance(arg.get("deger"), int) and not isinstance(arg.get("deger"), bool) else deger,
         }, []
     except Exception:  # noqa: BLE001
