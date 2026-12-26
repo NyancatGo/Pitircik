@@ -48,7 +48,7 @@ Pıtırcık (say *puh-tur-JUHK*) is an open robot built by students at Bartın U
 **In your browser, right now.** [Open the robot](https://nyancatgo.github.io/Pitircik/), wake it up, pet it four times. The page shows which of the 12 rules fire as you play.
 
 <p align="center">
-  <a href="https://nyancatgo.github.io/Pitircik/"><img src="belgeler/gorseller/tarayici-robotu.webp" width="80%" alt="The robot in a browser: heart eyes after being petted, buttons for shaking, tilting and clapping, and a panel that says happiness is 82, with rules R1, R2, R7 and R10 lit"></a>
+  <a href="https://nyancatgo.github.io/Pitircik/"><img src="belgeler/gorseller/tarayici-robotu.webp" width="90%" alt="Animation of the robot in a browser: a cursor pets it, it smiles, giggles and gets heart eyes while the panel lights up the fuzzy rules behind its mood; then it is shaken and gets dizzy"></a>
 </p>
 
 **On a phone, one minute.** Download the [Android app](https://github.com/NyancatGo/Pitircik/releases/tag/apk-son) (`.apk`, Android 7+, ARM64), open it and choose **Örnek modu dene** (demo mode). Every screen works with sample data.
