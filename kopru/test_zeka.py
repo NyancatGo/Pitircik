@@ -273,7 +273,24 @@ def alarm_sarki_testleri():
     kontrol("talimat yeni araçları anlatıyor", "alarm_kur" in metin and "sarki_soyle" in metin)
 
 
+def birim_testleri():
+    for deger, kaynak, hedef, beklenen in [
+        (1, "nautical mile", "km", 1.852),
+        (1, "deniz mili", "m", 1852),
+        (1852, "m", "deniz mili", 1),
+        (10, "knot", "km/sa", 18.52),
+        (20, "deniz mili", "km/sa", 37.04),
+        (37.04, "km/sa", "deniz mili", 20),
+        (1, "deniz mili/saat", "knot", 1),
+    ]:
+        r, _ = arac("birim_cevir", deger=deger, kaynak=kaynak, hedef=hedef)
+        kontrol(f"{deger} {kaynak} -> {hedef}", r.get("deger") == beklenen, str(r))
+    r, _ = arac("birim_cevir", deger=1, kaynak="nautical mile", hedef="knot")
+    kontrol("Uzunluk hıza çevrilemez", "hata" in r)
+
+
 def main():
+    birim_testleri()
     alarm_sarki_testleri()
     sema_testleri()
     tarih_testleri()
