@@ -91,3 +91,10 @@ Install the Android app from the project releases, open `http://127.0.0.1:5000/u
 - Bridge is open but the robot cannot connect, or gets a 403: the address changes when the phone restarts. Press `Robotu bağla` in the Wi-Fi window again.
 - It looks like it is talking but there is no sound: is the amplifier separate USB cable plugged in? Try `/ses 85` in the serial monitor.
 - Phone cannot find the bridge: are you on the same network, and is TCP 5000 open in the firewall?
+
+## Talking and privacy
+
+There is no wake word. Hold Button 1 and speak, then release it. Button 2 shows the mood.
+
+Audio is not stored. Only text logs are kept, in `kayitlar/`.
+
