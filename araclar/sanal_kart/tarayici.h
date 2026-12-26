@@ -28,14 +28,10 @@ struct SanalGorev {
 static std::vector<SanalGorev *> gGorevler;
 static SanalGorev *gCalisan = nullptr;
 static emscripten_fiber_t gAnaFiber;
-static char gAnaAsync[64 * 1024];
+alignas(16) static char gAnaAsync[64 * 1024];
 static double gSimdi = 0;
-static uint32_t gBosDonus = 0;         // sirayi birakmadan kac kez saate bakildi
 
-static void sirayiBirak() {
-  gBosDonus = 0;
-  emscripten_fiber_swap(&gCalisan->fiber, &gAnaFiber);
-}
+static void sirayiBirak() { emscripten_fiber_swap(&gCalisan->fiber, &gAnaFiber); }
 static void uyu(double ms) {
   if (!gCalisan) return;
   gCalisan->uyan = gSimdi + std::max(ms, 0.02);    // delay(0) da saati oynatir: sonsuz dongu olmasin
@@ -79,6 +75,7 @@ static void gorevBitir() {
 }
 // Sanal saati ilerletir: her an, hazir gorevlerden onceligi en yuksek olan calisir.
 static void ilerle(double ms) {
+  if (!(ms > 0)) return;
   double hedef = gSimdi + ms;
   static uint64_t sayac = 0;
   for (;;) {
@@ -122,10 +119,13 @@ BaseType_t xTaskCreatePinnedToCore(void (*f)(void *), const char *ad, uint32_t, 
   return pdPASS;
 }
 void vTaskDelay(TickType_t t) { uyu(t == portMAX_DELAY ? INFINITY : (double)t); }
-void vTaskDelete(TaskHandle_t t) { if (!t || t == gCalisan) gorevBitir(); }
+void vTaskDelete(TaskHandle_t t) {
+  if (!t || t == gCalisan) gorevBitir();
+  else { t->bitti = true; gGorevler.erase(std::remove(gGorevler.begin(), gGorevler.end(), t), gGorevler.end()); }
+}
 TaskHandle_t xTaskGetCurrentTaskHandle() { return gCalisan; }
 UBaseType_t uxTaskGetStackHighWaterMark(TaskHandle_t) { return 4096; }
-void xTaskNotifyGive(TaskHandle_t t) { t->bildirim++; }
+void xTaskNotifyGive(TaskHandle_t t) { if (t) t->bildirim++; }
 uint32_t ulTaskNotifyTake(BaseType_t sifirla, TickType_t t) {
   SanalGorev *g = gCalisan;
   if (!kosulBekle(tikMs(t), [g] { return g->bildirim > 0; })) return 0;

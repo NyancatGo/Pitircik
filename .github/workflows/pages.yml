@@ -1,0 +1,63 @@
+name: Browser robot
+
+# Robotun gerçek yazılımını WebAssembly'ye derler, dener ve main'de GitHub Pages'e koyar.
+on:
+  push:
+    branches: [main]
+    paths: ['firmware/**', 'web/**', 'araclar/sanal_kart/**', 'araclar/sanal_kart.py', 'araclar/web_robot.py', 'araclar/test_web_robot.mjs', '.github/workflows/pages.yml']
+  pull_request:
+    paths: ['firmware/**', 'web/**', 'araclar/sanal_kart/**', 'araclar/sanal_kart.py', 'araclar/web_robot.py', 'araclar/test_web_robot.mjs', '.github/workflows/pages.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pages-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  build:
+    name: Real firmware in WebAssembly
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      EMSDK: ${{ github.workspace }}/../emsdk
+      EMSDK_SURUM: 7.0.5
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.11'
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - uses: arduino/setup-arduino-cli@b3cda96fddef6af6c56b4c5efb5c47e2357935db # v2.1.0
+      - name: Arduino libraries
+        run: arduino-cli lib install --no-deps "ArduinoJson@7.4.3" "eFLL@1.5.1" "Adafruit BusIO@1.17.4" "Adafruit GFX Library@2.0.0" "Adafruit SSD1306@2.5.18" "FluxGarage RoboEyes@1.1.1"
+      - name: Emscripten
+        run: |
+          git clone --quiet --depth 1 --branch "$EMSDK_SURUM" https://github.com/emscripten-core/emsdk.git "$EMSDK"
+          "$EMSDK/emsdk" install "$EMSDK_SURUM" > /dev/null
+          "$EMSDK/emsdk" activate "$EMSDK_SURUM" > /dev/null
+      - run: python araclar/web_robot.py
+      - run: node araclar/test_web_robot.mjs
+      - uses: actions/upload-pages-artifact@v5
+        if: github.ref == 'refs/heads/main'
+        with:
+          path: web/cikti
+
+  deploy:
+    name: Publish the page
+    needs: build
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.yayin.outputs.page_url }}
+    steps:
+      - id: yayin
+        uses: actions/deploy-pages@v5
