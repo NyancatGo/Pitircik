@@ -29,6 +29,12 @@ Newest first. The robot and the app have separate version numbers; a project rel
 - A wrong QR code or address shows the reason instead of "unexpected error".
 - The 24-hour happiness chart fits its card.
 
+**Try it anywhere**
+
+- [The robot in your browser](https://nyancatgo.github.io/Pitircik/): the unmodified firmware compiled to WebAssembly, with its real face, voice and fuzzy rules. Pet it, shake it, turn it over, clap, or leave it alone for a minute.
+- The virtual board runs other ESP32 sketches as well. It finds their libraries, writes the missing function declarations and supports interrupts, output pins and binary semaphores. An example sketch and its test are included.
+- `python araclar/demo.py` starts the real bridge, a fake OpenAI and a virtual robot with one command. The phone app can pair with it, so no robot and no key are needed.
+
 **Tools and project**
 
 - Wi-Fi window and one-click shortcuts to move the robot between networks without typing commands.

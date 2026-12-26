@@ -6,6 +6,11 @@
 </p>
 
 <p align="center">
+  <a href="https://nyancatgo.github.io/Pitircik/"><b>▶ Play with it in your browser</b></a><br>
+  <sub>The robot's real firmware, compiled to WebAssembly. Nothing to install.</sub>
+</p>
+
+<p align="center">
   <a href="https://github.com/NyancatGo/Pitircik/actions/workflows/test.yml"><img src="https://github.com/NyancatGo/Pitircik/actions/workflows/test.yml/badge.svg?branch=main" alt="Tests"></a>
   <a href="https://github.com/NyancatGo/Pitircik/actions/workflows/firmware.yml"><img src="https://github.com/NyancatGo/Pitircik/actions/workflows/firmware.yml/badge.svg?branch=main" alt="Firmware build"></a>
   <a href="https://github.com/NyancatGo/Pitircik/releases/latest"><img src="https://img.shields.io/github/v/release/NyancatGo/Pitircik?filter=v*&label=release" alt="Latest release"></a>
@@ -35,10 +40,16 @@ Pıtırcık (say *puh-tur-JUHK*) is an open robot built by students at Bartın U
 ## Why it is interesting
 
 - **A mood you can inspect.** Once a second the robot turns touch, shaking and neglect into happiness and energy with 12 fuzzy rules. Press a button and its screen lists the rules firing at that moment. The app plots the same engine next to a classic threshold model.
-- **The real firmware runs in CI, without a board.** The unmodified `.ino` is compiled for a PC, connected to the real bridge, and then pressed, petted, shaken, spoken to and unplugged by a test. That is 64 of the project's 1,023 automated checks. [How it works](araclar/sanal_kart/README.md).
+- **The real firmware runs without a board.** The unmodified `.ino` is compiled for a PC, connected to the real bridge, and then pressed, petted, shaken, spoken to and unplugged by a test. That is 68 of the project's 1,041 automated checks. The same layer runs it in a browser tab, and it can run [your own ESP32 sketch](araclar/sanal_kart/README.md#your-own-sketch) too.
 - **A complete voice assistant in Turkish.** Speech in, speech out, tools for weather, alarms, timers and lists, and a memory of the last ten turns. The API key never leaves your computer. When the internet is down, the robot still talks with phrases stored in flash.
 
 ## Try it without hardware
+
+**In your browser, right now.** [Open the robot](https://nyancatgo.github.io/Pitircik/), wake it up, pet it four times. The page shows which of the 12 rules fire as you play.
+
+<p align="center">
+  <a href="https://nyancatgo.github.io/Pitircik/"><img src="belgeler/gorseller/tarayici-robotu.webp" width="80%" alt="The robot in a browser: heart eyes after being petted, buttons for shaking, tilting and clapping, and a panel that says happiness is 82, with rules R1, R2, R7 and R10 lit"></a>
+</p>
 
 **On a phone, one minute.** Download the [Android app](https://github.com/NyancatGo/Pitircik/releases/tag/apk-son) (`.apk`, Android 7+, ARM64), open it and choose **Örnek modu dene** (demo mode). Every screen works with sample data.
 
@@ -53,7 +64,7 @@ arduino-cli lib install --no-deps "FluxGarage RoboEyes@1.1.1"
 python araclar/test_sanal_kart.py demo
 ```
 
-[The virtual board](araclar/sanal_kart/README.md) can also be driven from a few lines of Python: tap it, shake it, read its screen.
+Two more ways in: `python araclar/demo.py` connects the virtual robot to the real bridge with a fake OpenAI, and the phone app can pair with it. [The virtual board](araclar/sanal_kart/README.md) can also be driven from a few lines of Python: tap it, shake it, read its screen.
 
 ## How it works
 
@@ -74,6 +85,7 @@ flowchart TB
 | [`kopru/`](kopru) | The bridge: streaming answers sentence by sentence, 23 tools, alarms, the phone API |
 | [`mobil/`](mobil) | The app: live face, rule view, 3D control surface, chat, alarms |
 | [`araclar/`](araclar) | [Virtual board](araclar/sanal_kart/README.md), Wi-Fi setup window, endurance test |
+| [`web/`](web) | The page that runs the firmware in a browser |
 
 The robot keeps its own mood, timers and face. If the bridge disappears, it carries on and reconnects by itself.
 
@@ -168,6 +180,8 @@ Pıtırcık, ESP32-S3 ile çalışan ve bilerek kutusuz bırakılmış bir masa 
 | Bir dakika ilgilenmezsin | Uykuya dalar |
 | **Buton 2**'ye basarsın | Ruh hâlini ve o an çalışan kuralları ekranına yazar |
 | **Buton 2**'ye çift basarsın | Üç turluk nefes egzersizi yaptırır |
+
+Robotun yok mu? Bunların çoğunu [tarayıcıda deneyebilirsin](https://nyancatgo.github.io/Pitircik/?lang=tr): orada robotun gerçek yazılımı çalışıyor, yalnız sorulara cevap veren bölüm yok.
 
 Şunları söylemeyi dene: *"Bugün Bartın'da hava nasıl?"*, *"25 dakikalık Pomodoro başlat"*, *"Yarın sabah 8'de beni uyandır"*, *"Taş kâğıt makas oynayalım, ben taş"*, *"Ninni çal"*.
 
@@ -502,14 +516,15 @@ Fazlası [takım kılavuzunun 8. bölümünde](belgeler/README_TAKIM.md#8-sık-s
 
 ## Testler ve güncel durum
 
-Güncel sürümler robot **2.5.2** ve uygulama **1.5.1**. 1.023 otomatik kontrol var ve [her pull request'te çalışıyor](https://github.com/NyancatGo/Pitircik/actions/workflows/test.yml):
+Güncel sürümler robot **2.5.2** ve uygulama **1.5.1**. 1.041 otomatik kontrol var ve [her pull request'te çalışıyor](https://github.com/NyancatGo/Pitircik/actions/workflows/test.yml):
 
 | Ne deneniyor? | Kontrol |
 |:---|---:|
 | Köprü | 561 kontrol, 75 protokol, alarm, ses ve hata testi, 18 karakter testi |
 | Asistan araçları | 57 |
 | Telefon uygulaması | 120 test, TypeScript ve ESLint |
-| Robotun gerçek yazılımı, bilgisayardaki [sanal kartta](araclar/sanal_kart/README.md) | 64 |
+| Robotun gerçek yazılımı, bilgisayardaki [sanal kartta](araclar/sanal_kart/README.md) | 68 |
+| Aynı yazılım, [tarayıcıda](https://nyancatgo.github.io/Pitircik/) | 14 |
 | Köprü protokolü, sanal robotla | 13 |
 | Dayanıklılık aracı, sahte sunucuyla | 28 |
 | Alkış, butonsuz dinleme ve duruş algılama | 31 |
@@ -566,6 +581,7 @@ npm test
 | [`kopru/`](kopru) | Python köprüsü: sunucu, asistan araçları, alarmlar, telefon API'si ve testleri |
 | [`mobil/`](mobil) | Expo ve React Native uygulaması, telefondaki bulanık mantık motoru |
 | [`araclar/`](araclar) | Wi-Fi penceresi, robot eşleştirme, ses üretimi, sanal kart, dayanıklılık testi |
+| [`web/`](web) | Robotun gerçek yazılımını tarayıcıda çalıştıran sayfa |
 | [`belgeler/`](belgeler) | Kılavuzlar, raporlar ve görseller |
 
 | Belge | Ne zaman lazım olur? |
