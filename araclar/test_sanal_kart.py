@@ -563,6 +563,18 @@ def t_baska_program():
             kontrol("kalıcı bellek yeniden açılışta korunur", r.bekle(lambda: r.yazdi("ready, count = 10"), 5))
 
 
+def t_demo_araci():
+    """araclar/demo.py: robotsuz ve anahtarsız deneme ortamının komutları."""
+    import demo
+    with Sahne(tercih={"sohbet": False}) as (k, r):
+        demo.uygula(r, "sev")
+        r.bekle_durum("HAPPY", sn=2)
+        kontrol("demo: sevilir, durumu yazar", "HAPPY" in demo.uygula(r, "durum") and "köprü bağlı" in demo.uygula(r, "durum"))
+        demo.uygula(r, "sor Bugün Bartın'da hava nasıl?")
+        r.bekle(lambda: any("Bartın" in c for c in k.okunan), 15, "cevap")
+        kontrol("demo: soru gerçek köprüden cevaplanır, bilinmeyen komut listeyi verir", "Komutlar" in demo.uygula(r, "bilmem"))
+
+
 def t_bellek_ve_ses_hatasi():
     from demo_koprusu import K, sor
     for no, ad in ((3, "ikinci ses tamponu"), (4, "ham kayıt tamponu")):

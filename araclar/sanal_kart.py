@@ -102,21 +102,52 @@ def _kitapliklar(ino, kok):
 
 
 def _bildirimler(ino, klasor):
-    """Arduino, .ino'daki işlevleri tanımlanmadan çağırtır: bildirimleri başa koyan bir kopya döner."""
+    """Arduino, .ino'daki işlevleri tanımlanmadan çağırtır: bildirimleri ilk işlevin önüne koyan bir kopya döner.
+
+    Yalnız dosya düzeyindeki işlevler alınır. #if içindekiler ve parametresinde varsayılan değer olanlar atlanır:
+    onları kullanmadan önce tanımlamak gerekir."""
     metin = ino.read_text(encoding="utf-8")
-    tanim = re.compile(r"^(?!(?:else|return|struct|class|enum|typedef|template|using|namespace)\b)"
-                       r"((?:[\w:<>,*&]+[ \t]+)+[*&]?\w+[ \t]*\([^;{}()=]*\))[ \t]*(?=\{|\n\{)", re.M)
-    ilk = tanim.search(metin)
-    if not ilk:
+    # Aynı uzunlukta bir gölge: yorum, metin ve blok içleri boşluk olur, satırlar yerinde kalır.
+    bos = lambda m: re.sub(r"[^\n]", " ", m.group())  # noqa: E731
+    golge = re.sub(r'//[^\n]*|/\*.*?\*/|"(?:\\.|[^"\\\n])*"|\'(?:\\.|[^\'\\\n])*\'', bos, metin, flags=re.S)
+    duz, derinlik, kosul = [], 0, 0
+    for satir in golge.split("\n"):
+        if re.match(r"\s*#", satir):
+            kosul += bool(re.match(r"\s*#\s*if", satir)) - bool(re.match(r"\s*#\s*endif", satir))
+            duz.append(" " * len(satir))
+            continue
+        yeni = ""
+        for c in satir:
+            derinlik -= c == "}"
+            yeni += c if derinlik == 0 and not kosul else " "
+            derinlik += c == "{"
+        duz.append(yeni)
+    tanim = re.compile(r"^(?!(?:else|return|struct|class|enum|union|typedef|template|using|namespace|extern)\b)"
+                       r"((?:[\w:<>,*&]+[ \t]+)+[*&]?\w+[ \t]*\((?:[^;{}()=]|\([^;{}()=]*\))*\))\s*(?=\{)", re.M)
+    bulunan = list(tanim.finditer("\n".join(duz)))
+    if not bulunan:
         return ino
-    satir = metin.count("\n", 0, ilk.start()) + 1
-    basliklar = "\n".join(f"{m.group(1)};" for m in tanim.finditer(metin))
+    bas = bulunan[0].start()
+    basliklar = "\n".join(f"{metin[m.start(1):m.end(1)]};" for m in bulunan)
     hedef = klasor / f"{ino.stem}-{hashlib.sha256(str(ino).encode()).hexdigest()[:8]}.cpp"
-    yeni = (f'#line 1 "{ino.as_posix()}"\n{metin[:ilk.start()]}\n{basliklar}\n'
-            f'#line {satir} "{ino.as_posix()}"\n{metin[ilk.start():]}')
+    yeni = (f'#line 1 "{ino.as_posix()}"\n{metin[:bas]}\n{basliklar}\n'
+            f'#line {metin.count(chr(10), 0, bas) + 1} "{ino.as_posix()}"\n{metin[bas:]}')
     if not hedef.is_file() or hedef.read_text(encoding="utf-8") != yeni:
-        hedef.write_text(yeni, encoding="utf-8")
+        gecici = hedef.with_suffix(f".{os.getpid()}.cpp")
+        gecici.write_text(yeni, encoding="utf-8")
+        _koy(gecici, hedef)
     return hedef
+
+
+def _koy(gecici, hedef):
+    """Biten dosyayı yerine koyar. Aynı anda derleyen başka bir süreç daha önce koyduysa onunki kalır:
+    içerik aynıdır ve Windows kullanılan dosyanın üstüne yazdırmaz."""
+    try:
+        os.replace(gecici, hedef)
+    except PermissionError:
+        if not hedef.is_file():
+            raise
+        gecici.unlink(missing_ok=True)
 
 
 def hazir_mi(ino=INO):
@@ -124,12 +155,16 @@ def hazir_mi(ino=INO):
     derleyici = _derleyici()
     if not derleyici:
         raise RuntimeError("C++ derleyicisi yok (g++, clang++ ya da ziglang).")
+    return derleyici, kitaplik_denetle(ino)
+
+
+def kitaplik_denetle(ino=INO):
     kok = _kitaplik_kok()
     gerek = ("Adafruit_GFX_Library", "FluxGarage_RoboEyes", "eFLL", "ArduinoJson") if Path(ino).name == INO.name else ()
     eksik = [a for a in gerek if not (kok / a).is_dir()]
     if eksik:
         raise RuntimeError(f"Arduino kitaplığı bulunamadı: {', '.join(eksik)} ({kok})")
-    return derleyici, kok
+    return kok
 
 
 def nesneler(ino, klasor, derleyici, secenek=()):
@@ -140,7 +175,9 @@ def nesneler(ino, klasor, derleyici, secenek=()):
         yol = basliklar / ad
         if not yol.is_file():
             yol.parent.mkdir(parents=True, exist_ok=True)
-            yol.write_text('#pragma once\n#include "kart.h"\n', encoding="ascii")
+            gecici = yol.with_name(f"{yol.name}.{os.getpid()}")
+            gecici.write_text('#pragma once\n#include "kart.h"\n', encoding="ascii")
+            _koy(gecici, yol)
     klasorler, kaynaklar = _kitapliklar(ino, kok)
     ortak = ["-std=gnu++20", "-O1", "-w", "-DARDUINO=10819", *secenek,
              *[f"-I{p}" for p in (KAYNAK, basliklar, ino.parent, *klasorler)]]
@@ -165,7 +202,7 @@ def nesneler(ino, klasor, derleyici, secenek=()):
             if r.returncode:
                 ad = ino.name if kaynak.name == "yazilim.cpp" else kaynak.name
                 raise RuntimeError(f"{ad} derlenemedi:\n{r.stderr[-4000:]}")
-            os.replace(gecici, o)
+            _koy(gecici, o)
         return o
 
     with ThreadPoolExecutor(max_workers=min(8, os.cpu_count() or 2)) as havuz:
@@ -186,7 +223,7 @@ def derle(ino=INO, klasor=None):
                            capture_output=True, text=True, encoding="utf-8", errors="replace")
         if r.returncode:
             raise RuntimeError(f"Sanal kart bağlanamadı:\n{r.stderr[-4000:]}")
-        os.replace(gecici, hedef)
+        _koy(gecici, hedef)
     return hedef
 
 
