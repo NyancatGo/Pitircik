@@ -12,6 +12,7 @@ import re
 import sqlite3
 import subprocess
 import sys
+import tempfile
 import time
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
@@ -543,6 +544,35 @@ def t_kutlama():
             kontrol("kutlamadan sonra soruyu dinler", 2.3 < sure < 5, f"{sure:.1f} sn")
         finally:
             D.K._ses_cevabi = asil
+
+
+def t_baska_program():
+    """Sanal kart yalnız Pıtırcık'a bağlı değil: ornek.ino bildirimsiz işlev, kesme, kuyruk ve Preferences kullanır."""
+    exe = S.derle(S.KAYNAK / "ornek" / "ornek.ino")
+    with tempfile.TemporaryDirectory() as k:
+        bellek = Path(k) / "bellek.txt"
+        with S.SanalKart(exe, tercih_dosyasi=bellek) as r:
+            r.bekle(lambda: r.yazdi("ready, count = 0"), 5)
+            for _ in range(10):
+                r.bas(4)
+                r.uyu(0.1)
+            r.bekle(lambda: "Count 10" in r.ekran()[0], 3)
+            kontrol("başka bir ESP32 programı çalışır: düğme sayılır, ekrana yazılır, LED yanar",
+                    r.yazdi("press 10 (0xA)") and r.cikis(2) == 1, r.gunluk()[-3:])
+        with S.SanalKart(exe, tercih_dosyasi=bellek) as r:
+            kontrol("kalıcı bellek yeniden açılışta korunur", r.bekle(lambda: r.yazdi("ready, count = 10"), 5))
+
+
+def t_demo_araci():
+    """araclar/demo.py: robotsuz ve anahtarsız deneme ortamının komutları."""
+    import demo
+    with Sahne(tercih={"sohbet": False}) as (k, r):
+        demo.uygula(r, "sev")
+        r.bekle_durum("HAPPY", sn=2)
+        kontrol("demo: sevilir, durumu yazar", "HAPPY" in demo.uygula(r, "durum") and "köprü bağlı" in demo.uygula(r, "durum"))
+        demo.uygula(r, "sor Bugün Bartın'da hava nasıl?")
+        r.bekle(lambda: any("Bartın" in c for c in k.okunan), 15, "cevap")
+        kontrol("demo: soru gerçek köprüden cevaplanır, bilinmeyen komut listeyi verir", "Komutlar" in demo.uygula(r, "bilmem"))
 
 
 def t_bellek_ve_ses_hatasi():

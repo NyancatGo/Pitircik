@@ -13,6 +13,7 @@ Newest first. The robot and the app have separate version numbers; a project rel
 - Long Turkish text is no longer cut in the middle of a letter, which made the bridge reject it.
 - A bridge that fails the signature check gets no text from the robot.
 - After a finished to-do item the robot celebrates first and listens afterwards. The heart eyes never appeared when the answer ended with a question.
+- On a slow network the robot kept downloading the sound of an answer it had already given up on, and Button 1 did nothing until that finished. It now stops at once. Found by the random-use test below.
 
 **Bridge**
 
@@ -29,8 +30,15 @@ Newest first. The robot and the app have separate version numbers; a project rel
 - A wrong QR code or address shows the reason instead of "unexpected error".
 - The 24-hour happiness chart fits its card.
 
+**Try it anywhere**
+
+- [The robot in your browser](https://nyancatgo.github.io/Pitircik/): the unmodified firmware compiled to WebAssembly, with its real face, voice and fuzzy rules. Pet it, shake it, turn it over, clap, or leave it alone for a minute.
+- The virtual board runs other ESP32 sketches as well. It finds their libraries, writes the missing function declarations and supports interrupts, output pins and binary semaphores. An example sketch and its test are included.
+- `python araclar/demo.py` starts the real bridge, a fake OpenAI and a virtual robot with one command. The phone app can pair with it, so no robot and no key are needed.
+
 **Tools and project**
 
+- A random-use test pets, shakes, talks to and unplugs the real firmware for hours of virtual time, against a bridge that is sometimes slow or wrong. About 200 hours have run so far, part of them with memory and overflow checks.
 - Wi-Fi window and one-click shortcuts to move the robot between networks without typing commands.
 - OpenAI connections stay open between questions; the first sound starts about 0.3 s earlier.
 - A busy serial port or a very wide network no longer disconnects a working robot.

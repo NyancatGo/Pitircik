@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pıtırcık in your browser</title>
+<meta name="description" content="The real firmware of a Turkish-speaking ESP32-S3 desk robot, compiled to WebAssembly. Pet it, shake it, and see which fuzzy rules set its mood.">
+<meta property="og:title" content="Pıtırcık in your browser">
+<meta property="og:description" content="Pet it, shake it, ignore it. The robot's real firmware runs in this tab and shows which fuzzy rules fired.">
+<meta property="og:image" content="https://raw.githubusercontent.com/NyancatGo/Pitircik/main/belgeler/gorseller/sosyal-onizleme.png">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="color-scheme" content="dark light">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23141217'/%3E%3Crect x='6' y='10' width='8' height='12' rx='3' fill='%23FFC57D'/%3E%3Crect x='18' y='10' width='8' height='12' rx='3' fill='%23FFC57D'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="stil.css">
+</head>
+<body>
+<header>
+  <a class="ad" href="https://github.com/NyancatGo/Pitircik">Pıtırcık</a>
+  <nav>
+    <button id="dil" type="button" lang="tr">Türkçe</button>
+    <a href="https://github.com/NyancatGo/Pitircik">GitHub</a>
+  </nav>
+</header>
+
+<main>
+  <section class="giris">
+    <h1 data-m="baslik"></h1>
+    <p data-m="alt"></p>
+  </section>
+
+  <div class="sutun ilk">
+  <section class="sahne" aria-labelledby="durum">
+    <div id="robot" class="robot kapali">
+      <div class="kulak sol"></div><div class="kulak sag"></div>
+      <div class="cam">
+        <div id="ekran-kutu" class="ekran" role="button"><canvas id="ekran" width="128" height="64"></canvas></div>
+        <button id="uyandir" type="button" disabled><span data-m="yukleniyor"></span></button>
+      </div>
+      <div class="dugmeler">
+        <button id="d1" type="button" disabled><b>1</b><span data-m="d1"></span></button>
+        <button id="d2" type="button" disabled><b>2</b><span data-m="d2"></span></button>
+      </div>
+    </div>
+    <p id="durum" class="durum" aria-live="polite"></p>
+    <div class="eylemler" id="eylemler">
+      <button type="button" data-e="salla" data-m="salla" disabled></button>
+      <button type="button" data-e="yatir" data-m="yatir" aria-pressed="false" disabled></button>
+      <button type="button" data-e="ters" data-m="ters" aria-pressed="false" disabled></button>
+      <button type="button" data-e="alkis" data-m="alkis" disabled></button>
+      <button type="button" data-e="bekle" data-m="bekle" disabled></button>
+      <button type="button" data-e="ses" data-m="sesAcik" aria-pressed="true" disabled></button>
+      <button type="button" data-e="telefon" data-m="telefon" aria-pressed="false" hidden disabled></button>
+    </div>
+  </section>
+
+  <section class="kesif">
+    <h2 data-m="dene"></h2>
+    <ul id="kesif"></ul>
+  </section>
+  </div>
+
+  <div class="sutun">
+  <section class="neden">
+    <h2 data-m="neden"></h2>
+    <p id="cumle" class="cumle"></p>
+    <div class="cubuklar">
+      <div class="grup">
+        <h3 data-m="girdi"></h3>
+        <label><span data-m="sevilme"></span><meter id="g-s" min="0" max="10"></meter><output id="y-s">–</output></label>
+        <label><span data-m="sallanma"></span><meter id="g-h" min="0" max="2"></meter><output id="y-h">–</output></label>
+        <label><span data-m="ilgisizlik"></span><meter id="g-i" min="0" max="120"></meter><output id="y-i">–</output></label>
+      </div>
+      <div class="grup">
+        <h3 data-m="sonuc"></h3>
+        <label><span data-m="mutluluk"></span><meter class="m" id="g-m" min="0" max="100"></meter><output id="y-m">–</output></label>
+        <label><span data-m="enerji"></span><meter class="e" id="g-e" min="0" max="100"></meter><output id="y-e">–</output></label>
+      </div>
+    </div>
+    <h3 data-m="kurallar"></h3>
+    <ol id="kurallar"></ol>
+  </section>
+
+  <section class="seri">
+    <details>
+      <summary data-m="seri"></summary>
+      <pre id="gunluk" tabindex="0"></pre>
+      <form id="komut"><input id="satir" autocomplete="off" spellcheck="false" placeholder="/durum" aria-label="Serial command"><button type="submit" data-m="gonder" disabled></button></form>
+    </details>
+  </section>
+
+  </div>
+
+  <section class="not">
+    <h2 data-m="nasil"></h2>
+    <p data-m="nasil1"></p>
+    <p data-m="nasil2"></p>
+    <p class="kucuk" data-m="lisans"></p>
+    <p class="kucuk"><a id="surum" href="https://github.com/NyancatGo/Pitircik/tree/main">@SURUM@</a></p>
+  </section>
+</main>
+<script type="module" src="sayfa.js"></script>
+</body>
+</html>

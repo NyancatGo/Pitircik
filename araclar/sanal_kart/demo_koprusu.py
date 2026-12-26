@@ -99,7 +99,8 @@ def _hava(url, _sure):
 class DemoKoprusu:
     """ac()/kapat() ile aynı portta açılıp kapanabilen köprü (köprü penceresini kapatıp açmak gibi)."""
 
-    def __init__(self, port, stt=0.3, llm=0.6, tts=0.3, sessiz=True):
+    def __init__(self, port, stt=0.3, llm=0.6, tts=0.3, sessiz=True, host="127.0.0.1"):
+        self.host = host
         self.port, self.stt_sn, self.llm_sn, self.tts_sn = port, stt, llm, tts
         self.siradaki, self.okunan, self.llm_istek, self.duyulan_ses = [], [], [], []
         self.cevaplar, self.tts_hata = dict(CEVAPLAR), None
@@ -134,7 +135,7 @@ class DemoKoprusu:
         self._gecici.cleanup()
 
     def ac(self):
-        self._sunucu = make_server("127.0.0.1", self.port, K.app, threaded=True)
+        self._sunucu = make_server(self.host, self.port, K.app, threaded=True)
         self._sunucu.daemon_threads = True
         threading.Thread(target=self._sunucu.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True).start()
         return self
