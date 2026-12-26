@@ -40,7 +40,7 @@ Pıtırcık (say *puh-tur-JUHK*) is an open robot built by students at Bartın U
 ## Why it is interesting
 
 - **A mood you can inspect.** Once a second the robot turns touch, shaking and neglect into happiness and energy with 12 fuzzy rules. Press a button and its screen lists the rules firing at that moment. The app plots the same engine next to a classic threshold model.
-- **The real firmware runs without a board.** The unmodified `.ino` is compiled for a PC, connected to the real bridge, and then pressed, petted, shaken, spoken to and unplugged by a test. That is 68 of the project's 1,042 automated checks. The same layer runs it in a browser tab, and it can run [your own ESP32 sketch](araclar/sanal_kart/README.md#your-own-sketch) too.
+- **The real firmware runs without a board.** The unmodified `.ino` is compiled for a PC, connected to the real bridge, and then pressed, petted, shaken, spoken to and unplugged by a test. That is 68 of the project's 1,043 automated checks. The same layer runs it in a browser tab, and it can run [your own ESP32 sketch](araclar/sanal_kart/README.md#your-own-sketch) too.
 - **A complete voice assistant in Turkish.** Speech in, speech out, tools for weather, alarms, timers and lists, and a memory of the last ten turns. The API key never leaves your computer. When the internet is down, the robot still talks with phrases stored in flash.
 
 ## Try it without hardware
@@ -516,11 +516,11 @@ Fazlası [takım kılavuzunun 8. bölümünde](belgeler/README_TAKIM.md#8-sık-s
 
 ## Testler ve güncel durum
 
-Güncel sürümler robot **2.5.2** ve uygulama **1.5.1**. 1.042 otomatik kontrol var ve [her pull request'te çalışıyor](https://github.com/NyancatGo/Pitircik/actions/workflows/test.yml):
+Güncel sürümler robot **2.5.2** ve uygulama **1.5.1**. 1.043 otomatik kontrol var ve [her pull request'te çalışıyor](https://github.com/NyancatGo/Pitircik/actions/workflows/test.yml):
 
 | Ne deneniyor? | Kontrol |
 |:---|---:|
-| Köprü | 561 kontrol, 75 protokol, alarm, ses ve hata testi, 18 karakter testi |
+| Köprü | 561 kontrol, 76 protokol, alarm, ses ve hata testi, 18 karakter testi |
 | Asistan araçları | 57 |
 | Telefon uygulaması | 120 test, TypeScript ve ESLint |
 | Robotun gerçek yazılımı, bilgisayardaki [sanal kartta](araclar/sanal_kart/README.md) | 68 |

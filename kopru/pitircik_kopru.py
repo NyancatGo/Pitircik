@@ -9,6 +9,7 @@ import asyncio
 import io
 import ipaddress
 import json
+import math
 import os
 import re
 import shutil
@@ -2228,7 +2229,7 @@ def ruh_hali_oku():
     try:
         h = request.headers.get("X-Sicaklik")
         if h not in (None, ""):
-            sic = float(h)
+            sic = float(h) if math.isfinite(float(h)) else None      # "nan" ve "1e999" da float'a çevrilir
     except ValueError:
         sic = None
     return m, e, sic, sevilme, sallanma, ilgisizlik
