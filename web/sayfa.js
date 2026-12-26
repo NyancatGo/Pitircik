@@ -296,11 +296,13 @@ const EYLEM = {
     const izin = typeof DeviceMotionEvent.requestPermission === 'function' ? await DeviceMotionEvent.requestPermission().catch(() => '') : 'granted';
     d.disabled = false;
     if (izin !== 'granted') return;
-    const ort = [0, 0, 0];
+    let ort = null;
     telefonIzle = (o) => {               // yerçekimini ağır bir ortalamayla ayır, kalan sallamadır
       const a = o.accelerationIncludingGravity;
       if (!a || a.x === null) return;
-      [a.x, a.y, a.z].forEach((v, i) => { const g = v / 9.81; ort[i] += (g - ort[i]) * 0.05; telefonG[i] = g - ort[i]; });
+      const g = [a.x, a.y, a.z].map((v) => v / 9.81);
+      ort = ort ? ort.map((o1, i) => o1 + (g[i] - o1) * 0.05) : g;
+      telefonG = g.map((v, i) => v - ort[i]);
     };
     addEventListener('devicemotion', telefonIzle);
     d.setAttribute('aria-pressed', 'true');

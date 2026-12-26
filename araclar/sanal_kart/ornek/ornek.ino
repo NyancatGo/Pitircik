@@ -29,7 +29,7 @@ void setup() {
 
 void loop() {
   uint32_t t;
-  static uint32_t last = 0;
+  static uint32_t last = -1000;                    // so that a press right after boot counts
   if (xQueueReceive(presses, &t, portMAX_DELAY) != pdTRUE || t - last < 30) return;   // 30 ms debounce
   last = t;
   count++;
