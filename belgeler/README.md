@@ -10,4 +10,4 @@
 | [Wokwi taslağı](referans/pitircik_wokwi_sanal_ikiz.ino) | Projenin ilk simülasyonu |
 | [Arşiv](arsiv/) | Tarihli raporlar ve geliştirme notları |
 
-*These documents are in Turkish. In English: the [project overview](../README.md), the [virtual board](../araclar/sanal_kart/README.md), the [contributing guide](../CONTRIBUTING.md) and the [changelog](../CHANGELOG.md).*
+*These documents are in Turkish. In English: the [project overview](../README.md), the [robot in your browser](https://nyancatgo.github.io/Pitircik/), the [virtual board](../araclar/sanal_kart/README.md), the [contributing guide](../CONTRIBUTING.md) and the [changelog](../CHANGELOG.md).*

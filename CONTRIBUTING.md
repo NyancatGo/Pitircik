@@ -15,8 +15,11 @@ Issues and pull requests in English are welcome. You do not need the robot: ever
 | Bridge | `kopru/` | Python 3.11, `pip install -r kopru/requirements.txt` | `python kopru/test_kopru.py --offline`, `python kopru/test_yeni_surum.py` |
 | Phone app | `mobil/` | Node 22, `npm ci` | `npm run typecheck`, `npm run lint`, `npm test` |
 | Firmware | `firmware/` | `arduino-cli` libraries from the [README](README.md#try-it-without-hardware) and a C++ compiler | `python araclar/test_sanal_kart.py` |
+| Browser robot | `web/` | The same, plus [Emscripten](https://emscripten.org/docs/getting_started/downloads.html) | `python araclar/web_robot.py`, `node araclar/test_web_robot.mjs` |
 
 None of these tests need an OpenAI key, and none of them cost money. CI runs them on every pull request.
+
+**See it all work together without a robot or a key.** `python araclar/demo.py` starts the real bridge with a fake OpenAI and connects a virtual robot to it. The phone app can pair with it as if it were the real thing.
 
 **House rules.**
 
@@ -43,7 +46,7 @@ Robotun olmasa da katkı verebilirsin: her parça bilgisayarda çalışıyor ve 
 
 1. **Bir iş seç.** [good first issue](https://github.com/NyancatGo/Pitircik/labels/good%20first%20issue) etiketli işlerde hangi dosyaya bakacağın, işin ne zaman bitmiş sayılacağı ve nasıl deneneceği yazıyor. Başlamadan yorum bırak. Büyük bir fikrin varsa önce issue aç.
 2. **Depoyu çatalla, dal aç.** `git switch -c kisa-bir-ad`
-3. **Değiştirdiğin parçayı kur ve dene.** Komutlar yukarıdaki tabloda. Testler OpenAI anahtarı istemez, para harcamaz.
+3. **Değiştirdiğin parçayı kur ve dene.** Komutlar yukarıdaki tabloda. Testler OpenAI anahtarı istemez, para harcamaz. `python araclar/demo.py` sahte yapay zekâlı köprüyü ve sanal robotu birlikte açar; telefon uygulaması da buna bağlanabilir.
 4. **Pull request aç.** Ne değişti, nasıl denedin, neyi deneyemedin: üçünü de yaz. Ekran değiştiyse görüntü ekle.
 
 Kurallar:

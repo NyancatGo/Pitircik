@@ -1,17 +1,19 @@
-"""Sanal kart: gerçek pitircik_ana.ino'yu bilgisayarda derler ve sürer.
+"""Sanal kart: gerçek pitircik_ana.ino'yu (ya da başka bir ESP32 .ino'sunu) bilgisayarda derler ve sürer.
 
-Firmware kaynağı değişmeden derlenir; RoboEyes, eFLL, ArduinoJson ve Adafruit GFX gerçektir.
+Kaynak değişmeden derlenir; RoboEyes, eFLL, ArduinoJson ve Adafruit GFX gerçektir.
 Yalnız donanım sahtedir (ekran, ivmeölçer, butonlar, mikrofon, amfi, Wi-Fi, FreeRTOS).
 Fiziksel kartın yerine geçmez: zamanlama, bellek, ses ve radyo ancak robotta görülür.
 
 Gerekenler: arduino-cli ile kurulmuş kitaplıklar ve bir C++ derleyicisi. Sırayla aranır:
 CXX ortam değişkeni, g++, clang++, zig, "pip install ziglang". Karta hiçbir şey yüklemez.
 
-    python araclar/sanal_kart.py            # derler, açar, ekranı yazar (köprü gerekmez)
+    python araclar/sanal_kart.py                     # derler, açar, ekranı yazar (köprü gerekmez)
+    python araclar/sanal_kart.py baska/baska.ino     # başka bir program: 3 saniye çalıştırır
 """
 import hashlib
 import json
 import os
+import re
 import shlex
 import shutil
 import socket
@@ -23,6 +25,7 @@ import threading
 import time
 import zlib
 from concurrent.futures import ThreadPoolExecutor
+from functools import lru_cache
 from pathlib import Path
 from urllib.parse import quote
 
@@ -31,7 +34,8 @@ KAYNAK = Path(__file__).resolve().parent / "sanal_kart"
 INO = KOK / "firmware" / "pitircik_ana" / "pitircik_ana.ino"
 YONLENDIRME = ("Arduino.h", "Print.h", "WiFi.h", "esp_wifi.h", "HTTPClient.h", "Preferences.h", "ESP_I2S.h",
                "Wire.h", "SPI.h", "esp_random.h", "psa/crypto.h", "pgmspace.h", "avr/pgmspace.h",
-               "Adafruit_I2CDevice.h", "Adafruit_SPIDevice.h")
+               "Adafruit_I2CDevice.h", "Adafruit_SPIDevice.h", "freertos/FreeRTOS.h", "freertos/task.h",
+               "freertos/queue.h", "freertos/semphr.h")
 DUGME_1, DUGME_2, DOKUNMA = 40, 39, 47
 
 
@@ -50,6 +54,7 @@ def _derleyici():
         return None
 
 
+@lru_cache(maxsize=1)
 def _kitaplik_kok():
     if os.environ.get("ARDUINO_KITAPLIK"):
         return Path(os.environ["ARDUINO_KITAPLIK"])
@@ -58,42 +63,136 @@ def _kitaplik_kok():
     return Path(r.stdout.strip()) / "libraries"
 
 
-def hazir_mi():
+def _dahiller(yol):
+    return re.findall(r'^\s*#\s*include\s*[<"]([^>"]+)[>"]', yol.read_text(encoding="utf-8", errors="replace"), re.M)
+
+
+@lru_cache(maxsize=8)
+def _kitapliklar(ino, kok):
+    """.ino'nun kullandığı Arduino kitaplıkları: (başlık klasörleri, derlenecek .cpp'ler).
+
+    Arduino gibi başlık adından bulur. Yalnız kullanılan başlıkların yanındaki aynı adlı .cpp derlenir."""
+    nerede = {}
+    for k in sorted(p for p in kok.iterdir() if p.is_dir()) if kok.is_dir() else ():
+        for klasor in (k / "src", k):
+            if klasor.is_dir():
+                for b in klasor.glob("*.h"):
+                    nerede.setdefault(b.name, b)
+    klasorler, kaynaklar, gorulen, sira = [], [], set(), [ino, *sorted(ino.parent.glob("*.h"))]
+    while sira:
+        dosya = sira.pop()
+        if dosya in gorulen:
+            continue
+        gorulen.add(dosya)
+        for ad in _dahiller(dosya):
+            if ad in YONLENDIRME or (KAYNAK / ad).is_file():
+                continue
+            yakin = (dosya.parent / ad).resolve()
+            bulunan = yakin if yakin.is_file() else nerede.get(ad)
+            if bulunan is None or bulunan in gorulen or ino.parent in bulunan.parents:
+                continue
+            sira.append(bulunan)
+            if bulunan == nerede.get(ad) and bulunan.parent not in klasorler:
+                klasorler.append(bulunan.parent)
+            cpp = bulunan.with_suffix(".cpp")
+            if cpp.is_file() and cpp not in kaynaklar:
+                kaynaklar.append(cpp)
+                sira.append(cpp)
+    return sorted(klasorler), sorted(kaynaklar)
+
+
+def _bildirimler(ino, klasor):
+    """Arduino, .ino'daki işlevleri tanımlanmadan çağırtır: bildirimleri ilk işlevin önüne koyan bir kopya döner.
+
+    Yalnız dosya düzeyindeki işlevler alınır. #if içindekiler ve parametresinde varsayılan değer olanlar atlanır:
+    onları kullanmadan önce tanımlamak gerekir."""
+    metin = ino.read_text(encoding="utf-8")
+    # Aynı uzunlukta bir gölge: yorum, metin ve blok içleri boşluk olur, satırlar yerinde kalır.
+    bos = lambda m: re.sub(r"[^\n]", " ", m.group())  # noqa: E731
+    golge = re.sub(r'//[^\n]*|/\*.*?\*/|"(?:\\.|[^"\\\n])*"|\'(?:\\.|[^\'\\\n])*\'', bos, metin, flags=re.S)
+    duz, derinlik, kosul = [], 0, 0
+    for satir in golge.split("\n"):
+        if re.match(r"\s*#", satir):
+            kosul += bool(re.match(r"\s*#\s*if", satir)) - bool(re.match(r"\s*#\s*endif", satir))
+            duz.append(" " * len(satir))
+            continue
+        yeni = ""
+        for c in satir:
+            derinlik -= c == "}"
+            yeni += c if derinlik == 0 and not kosul else " "
+            derinlik += c == "{"
+        duz.append(yeni)
+    tanim = re.compile(r"^(?!(?:else|return|struct|class|enum|union|typedef|template|using|namespace|extern)\b)"
+                       r"((?:[\w:<>,*&]+[ \t]+)+[*&]?\w+[ \t]*\((?:[^;{}()=]|\([^;{}()=]*\))*\))\s*(?=\{)", re.M)
+    bulunan = list(tanim.finditer("\n".join(duz)))
+    if not bulunan:
+        return ino
+    bas = bulunan[0].start()
+    basliklar = "\n".join(f"{metin[m.start(1):m.end(1)]};" for m in bulunan)
+    hedef = klasor / f"{ino.stem}-{hashlib.sha256(str(ino).encode()).hexdigest()[:8]}.cpp"
+    yeni = (f'#line 1 "{ino.as_posix()}"\n{metin[:bas]}\n{basliklar}\n'
+            f'#line {metin.count(chr(10), 0, bas) + 1} "{ino.as_posix()}"\n{metin[bas:]}')
+    if not hedef.is_file() or hedef.read_text(encoding="utf-8") != yeni:
+        gecici = hedef.with_suffix(f".{os.getpid()}.cpp")
+        gecici.write_text(yeni, encoding="utf-8")
+        _koy(gecici, hedef)
+    return hedef
+
+
+def _koy(gecici, hedef):
+    """Biten dosyayı yerine koyar. Aynı anda derleyen başka bir süreç daha önce koyduysa onunki kalır:
+    içerik aynıdır ve Windows kullanılan dosyanın üstüne yazdırmaz."""
+    try:
+        os.replace(gecici, hedef)
+    except PermissionError:
+        if not hedef.is_file():
+            raise
+        gecici.unlink(missing_ok=True)
+
+
+def hazir_mi(ino=INO):
     """(derleyici, kitaplık klasörü) ya da neden derlenemeyeceğini anlatan RuntimeError."""
     derleyici = _derleyici()
     if not derleyici:
         raise RuntimeError("C++ derleyicisi yok (g++, clang++ ya da ziglang).")
+    return derleyici, kitaplik_denetle(ino)
+
+
+def kitaplik_denetle(ino=INO):
     kok = _kitaplik_kok()
-    eksik = [a for a in ("Adafruit_GFX_Library", "FluxGarage_RoboEyes", "eFLL", "ArduinoJson") if not (kok / a).is_dir()]
+    gerek = ("Adafruit_GFX_Library", "FluxGarage_RoboEyes", "eFLL", "ArduinoJson") if Path(ino).name == INO.name else ()
+    eksik = [a for a in gerek if not (kok / a).is_dir()]
     if eksik:
         raise RuntimeError(f"Arduino kitaplığı bulunamadı: {', '.join(eksik)} ({kok})")
-    return derleyici, kok
+    return kok
 
 
-def derle(ino=INO, klasor=None):
-    """Sanal kartı derler, çalıştırılabilir dosyanın yolunu döner. Değişmeyen parçalar yeniden derlenmez."""
-    derleyici, kok = hazir_mi()
-    klasor = Path(klasor or os.environ.get("SANAL_KART_KLASOR") or Path(tempfile.gettempdir()) / "pitircik_sanal_kart")
+def nesneler(ino, klasor, derleyici, secenek=()):
+    """Sanal kartı, .ino'yu ve kitaplıklarını derler; nesne dosyalarını döner. Değişmeyen parça yeniden derlenmez."""
+    ino, klasor, kok = Path(ino).resolve(), Path(klasor), _kitaplik_kok()
     basliklar = klasor / "basliklar"
     for ad in YONLENDIRME:
         yol = basliklar / ad
         if not yol.is_file():
             yol.parent.mkdir(parents=True, exist_ok=True)
-            yol.write_text('#pragma once\n#include "kart.h"\n', encoding="ascii")
-    icerik = [str(p) for p in (KAYNAK, basliklar, kok / "Adafruit_GFX_Library" / "src", kok / "FluxGarage_RoboEyes" / "src",
-                               kok / "eFLL", kok / "ArduinoJson" / "src")]
-    ortak = ["-std=gnu++20", "-O1", "-w", "-DARDUINO=10819", *[f"-I{p}" for p in icerik]]
-    ino = Path(ino).resolve()
-    firmware = [ino, *sorted(ino.parent.glob("*.h"))]
-    basliklar_ozet = [KAYNAK / "kart.h", KAYNAK / "Adafruit_SSD1306.h"]
-    isler = [(KAYNAK / "kart.cpp", [], []), (KAYNAK / "yazilim.cpp", [f'-DINO_YOLU="{ino.as_posix()}"'], firmware),
-             (kok / "Adafruit_GFX_Library" / "src" / "Adafruit_GFX.cpp", [], []),
-             *[(p, [], []) for p in sorted((kok / "eFLL").glob("*.cpp"))]]
+            gecici = yol.with_name(f"{yol.name}.{os.getpid()}")
+            gecici.write_text('#pragma once\n#include "kart.h"\n', encoding="ascii")
+            _koy(gecici, yol)
+    klasorler, kaynaklar = _kitapliklar(ino, kok)
+    ortak = ["-std=gnu++20", "-O1", "-w", "-DARDUINO=10819", *secenek,
+             *[f"-I{p}" for p in (KAYNAK, basliklar, ino.parent, *klasorler)]]
+    pitircik = ino.name == INO.name
+    durum = KAYNAK / "pitircik_durum.h" if pitircik else ino.parent / "sanal_durum.h"
+    program = ino if pitircik else _bildirimler(ino, klasor)
+    ek = [f'-DINO_YOLU="{program.as_posix()}"', *([f'-DDURUM_YOLU="{durum.as_posix()}"'] if durum.is_file() else [])]
+    bagli = [ino, *sorted(ino.parent.glob("*.h")), *([durum] if durum.is_file() else [])]
+    isler = [(KAYNAK / "kart.cpp", [], [KAYNAK / "tarayici.h"]), (KAYNAK / "yazilim.cpp", ek, bagli),
+             *[(p, [], []) for p in kaynaklar]]
 
     def nesne(is_):
         kaynak, ek, bagli = is_
         ozet = hashlib.sha256(repr([derleyici, ortak, ek]).encode())
-        for p in [kaynak, *basliklar_ozet, *bagli]:
+        for p in [kaynak, KAYNAK / "kart.h", KAYNAK / "Adafruit_SSD1306.h", *bagli]:
             ozet.update(p.read_bytes())
         o = klasor / f"{kaynak.stem}-{ozet.hexdigest()[:16]}.o"
         if not o.is_file():
@@ -101,22 +200,30 @@ def derle(ino=INO, klasor=None):
             r = subprocess.run([*derleyici, *ortak, *ek, "-c", str(kaynak), "-o", str(gecici)],
                                capture_output=True, text=True, encoding="utf-8", errors="replace")
             if r.returncode:
-                raise RuntimeError(f"{kaynak.name} derlenemedi:\n{r.stderr[-4000:]}")
-            os.replace(gecici, o)
+                ad = ino.name if kaynak.name == "yazilim.cpp" else kaynak.name
+                raise RuntimeError(f"{ad} derlenemedi:\n{r.stderr[-4000:]}")
+            _koy(gecici, o)
         return o
 
     with ThreadPoolExecutor(max_workers=min(8, os.cpu_count() or 2)) as havuz:
-        nesneler = list(havuz.map(nesne, isler))
-    ad = hashlib.sha256("".join(o.name for o in nesneler).encode()).hexdigest()[:16]
+        return list(havuz.map(nesne, isler))
+
+
+def derle(ino=INO, klasor=None):
+    """Sanal kartı derler, çalıştırılabilir dosyanın yolunu döner."""
+    derleyici, _ = hazir_mi(ino)
+    klasor = Path(klasor or os.environ.get("SANAL_KART_KLASOR") or Path(tempfile.gettempdir()) / "pitircik_sanal_kart")
+    parcalar = nesneler(ino, klasor, derleyici)
+    ad = hashlib.sha256("".join(o.name for o in parcalar).encode()).hexdigest()[:16]
     hedef = klasor / f"kart-{ad}{'.exe' if os.name == 'nt' else ''}"
     if not hedef.is_file():
         gecici = hedef.with_name(f"gecici-{os.getpid()}-{hedef.name}")
-        r = subprocess.run([*derleyici, *map(str, nesneler), "-o", str(gecici),
+        r = subprocess.run([*derleyici, *map(str, parcalar), "-o", str(gecici),
                             *(["-lws2_32", "-lwinmm"] if os.name == "nt" else ["-lpthread"])],
                            capture_output=True, text=True, encoding="utf-8", errors="replace")
         if r.returncode:
             raise RuntimeError(f"Sanal kart bağlanamadı:\n{r.stderr[-4000:]}")
-        os.replace(gecici, hedef)
+        _koy(gecici, hedef)
     return hedef
 
 
@@ -265,6 +372,10 @@ class SanalKart:
     def pin(self, no, deger):
         self.komut(f"pin {no} {deger}")
 
+    def cikis(self, no):
+        """digitalWrite ya da analogWrite ile yazılan son değer."""
+        return self.komut(f"cikis {no}")["deger"]
+
     def dugme1(self, basili):
         self.pin(DUGME_1, 0 if basili else 1)
 
@@ -298,11 +409,16 @@ class SanalKart:
 
 
 if __name__ == "__main__":
-    with SanalKart(derle()) as kart:
-        kart.hazir()
-        kart.seri("/durum")
-        kart.uyu(0.5)
+    program = Path(sys.argv[1]) if len(sys.argv) > 1 else INO
+    with SanalKart(derle(program)) as kart:
+        if program == INO:
+            kart.hazir()
+            kart.seri("/durum")
+            kart.uyu(0.5)
+        else:
+            kart.uyu(3)
         for t, s in kart.gunluk():
             print(f"{t / 1000:8.2f} {s}")
-        for satir in kart.ekran()[1][::2]:
-            print("".join("#" if v else "." for v in satir))
+        if any(map(any, kart.ekran()[1])):
+            for satir in kart.ekran()[1][::2]:
+                print("".join("#" if v else "." for v in satir))

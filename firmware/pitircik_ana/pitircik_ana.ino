@@ -1833,8 +1833,9 @@ static void addCommonHeaders(HTTPClient &http, int m, int e, int s, float h, int
   if (zbuf[0] != '\0') http.addHeader("X-Zamanlayici", zbuf);
 }
 
-// /audio/<id> -> gPlayBuf (akis); basari: true
-static bool downloadAudio(const char *id, size_t expected, size_t *gotBytes) {
+// /audio/<id> -> gPlayBuf (akis); basari: true. Cevaptan vazgecilirse (reqId degisir) indirme birakilir:
+// yavas agda ag gorevi eski sesle mesgul kaldigi surece Buton 1 dinleme acamiyordu.
+static bool downloadAudio(const char *id, size_t expected, size_t *gotBytes, uint32_t reqId) {
   char path[40];
   snprintf(path, sizeof(path), "/audio/%s", id);
   char url[112];
@@ -1858,7 +1859,7 @@ static bool downloadAudio(const char *id, size_t expected, size_t *gotBytes) {
   uint8_t *dst = (uint8_t *)gPlayBuf;
   size_t got = 0;
   uint32_t last = millis();
-  while (got < (size_t)len && (http.connected() || stream->available())) {
+  while (got < (size_t)len && reqId == gActiveReqId && (http.connected() || stream->available())) {
     size_t avail = stream->available();
     if (avail) {
       size_t n = (size_t)len - got;
@@ -1877,7 +1878,7 @@ static bool downloadAudio(const char *id, size_t expected, size_t *gotBytes) {
 
 // /audio/<id>?p=<n> -> dst (gPlayBuf ya da onden indirmede gPlayBuf2). 200 ve gercek Content-Length sart.
 // Kopru parcayi uretene kadar bekleyebilir (n=0'da ~3 sn). X-Devam: 1 ise devam.
-static bool downloadSegmentTo(const char *id, int n, uint8_t *dst, size_t *gotBytes, bool *more) {
+static bool downloadSegmentTo(const char *id, int n, uint8_t *dst, size_t *gotBytes, bool *more, uint32_t reqId) {
   *gotBytes = 0;
   *more = false;
   char path[48];
@@ -1905,7 +1906,7 @@ static bool downloadSegmentTo(const char *id, int n, uint8_t *dst, size_t *gotBy
   if (!stream) { http.end(); return false; }
   size_t got = 0;
   uint32_t last = millis();
-  while (got < (size_t)len && (http.connected() || stream->available())) {
+  while (got < (size_t)len && reqId == gActiveReqId && (http.connected() || stream->available())) {
     size_t avail = stream->available();
     if (avail) {
       size_t nread = (size_t)len - got;
@@ -1924,8 +1925,8 @@ static bool downloadSegmentTo(const char *id, int n, uint8_t *dst, size_t *gotBy
   return true;
 }
 
-static bool downloadSegment(const char *id, int n, size_t *gotBytes, bool *more) {
-  return downloadSegmentTo(id, n, (uint8_t *)gPlayBuf, gotBytes, more);
+static bool downloadSegment(const char *id, int n, size_t *gotBytes, bool *more, uint32_t reqId) {
+  return downloadSegmentTo(id, n, (uint8_t *)gPlayBuf, gotBytes, more, reqId);
 }
 
 // Parcali cevapta sonraki cumle, onceki calarken ikinci tampona (gPlayBuf2) ayri bir gorevde iner;
@@ -1938,6 +1939,7 @@ static int16_t *gPlayBuf2 = NULL;
 struct OnIndirIs {
   char id[24];
   int n;
+  uint32_t reqId;
   int16_t *dst;
   size_t got;
   bool more;
@@ -1950,7 +1952,7 @@ static bool gOnIndirAcik = false;     // yalniz ag gorevi: bir onden indirme bas
 
 static void onIndirGorevi(void *pv) {
   OnIndirIs *is = (OnIndirIs *)pv;
-  is->ok = downloadSegmentTo(is->id, is->n, (uint8_t *)is->dst, &is->got, &is->more);
+  is->ok = downloadSegmentTo(is->id, is->n, (uint8_t *)is->dst, &is->got, &is->more, is->reqId);
   TaskHandle_t sahip = is->sahip;
   is->bitti = true;
   xTaskNotifyGive(sahip);
@@ -1958,12 +1960,13 @@ static void onIndirGorevi(void *pv) {
 }
 
 // Iptal edilen cevabin indirmesi surerken yenisi baslatilmaz (tampon hala yaziliyor olabilir).
-static bool onIndirBaslat(const char *id, int n, int16_t *dst) {
+static bool onIndirBaslat(const char *id, int n, int16_t *dst, uint32_t reqId) {
   if (!PARCA_ONDEN_INDIR || dst == NULL) return false;
   if (gOnIndirAcik && !gOnIndir.bitti) return false;
   strncpy(gOnIndir.id, id, sizeof(gOnIndir.id) - 1);
   gOnIndir.id[sizeof(gOnIndir.id) - 1] = '\0';
   gOnIndir.n = n;
+  gOnIndir.reqId = reqId;
   gOnIndir.dst = dst;
   gOnIndir.got = 0;
   gOnIndir.more = false;
@@ -1986,7 +1989,7 @@ static bool onIndirBasarili() {
 }
 
 // HTTP zaman asimlari indirmeyi her durumda bitirir. Cevap iptal edilirse beklemeden false doner;
-// indirme arka planda biter (yalniz gPlayBuf2'ye yazar), o zamana dek yeni onden indirme baslamaz.
+// indirme de arka planda birakir (yalniz gPlayBuf2'ye yazar), o zamana dek yeni onden indirme baslamaz.
 static bool onIndirBekle(size_t *got, bool *more, uint32_t reqId) {
   while (!gOnIndir.bitti) {
     if (reqId != gActiveReqId) return false;
@@ -2507,7 +2510,7 @@ static const int KOPRU_SES_YOK = 3;
 
 // JSON govdesinden Answer doldurur, gerekirse sesi indirir.
 // eylemForward yalniz /ask ve /ask_text icin true.
-static int kopruGovdeUygula(const String &body, Answer &a, bool isAudio, bool eylemForward, uint32_t ms) {
+static int kopruGovdeUygula(const String &body, Answer &a, bool isAudio, bool eylemForward, uint32_t ms, uint32_t reqId) {
   JsonDocument d;
   if (deserializeJson(d, body)) return KOPRU_JSON;
   const char *id = d["id"] | "";
@@ -2562,7 +2565,7 @@ static int kopruGovdeUygula(const String &body, Answer &a, bool isAudio, bool ey
   if (pcmBytes > 0 && id[0] != '\0') {
     size_t got = 0;
     uint32_t t1 = millis();
-    if (!downloadAudio(id, (size_t)pcmBytes, &got)) {
+    if (!downloadAudio(id, (size_t)pcmBytes, &got, reqId)) {
       Serial.printf("  [Kopru] ses indirilemedi (%u/%u bayt)\r\n", (unsigned)got, (unsigned)pcmBytes);
       return KOPRU_SES_YOK;
     }
@@ -2644,7 +2647,8 @@ static void bridgeAsk(bool isAudio, const char *soru, size_t audioBytes,
     }
   }
 
-  int kr = kopruGovdeUygula(body, a, isAudio, true, ms);
+  int kr = kopruGovdeUygula(body, a, isAudio, true, ms, reqId);
+  if (reqId != gActiveReqId) return;
   if (kr == KOPRU_JSON) makeOffline(a, "JSON bozuk");
   else if (kr == KOPRU_SES_BUYUK) makeOffline(a, "ses > 512 KB");
   else if (kr == KOPRU_SES_YOK) makeOffline(a, "ses indirme hatasi");
@@ -2681,7 +2685,7 @@ static KonusmaSonuc speakAnswer(Answer &a, uint32_t reqId, bool yedekCumle) {
     size_t got = 0;
     bool more = false;
     uint32_t t1 = millis();
-    bool ok = downloadSegment(a.audioId, 0, &got, &more);
+    bool ok = downloadSegment(a.audioId, 0, &got, &more, reqId);
     uint32_t segMs = millis() - t1;
     if (reqId != gActiveReqId) {
       Serial.println("  [YZ] Gec gelen yanit yok sayildi (UI emniyet siniri asilmisti).");
@@ -2698,7 +2702,7 @@ static KonusmaSonuc speakAnswer(Answer &a, uint32_t reqId, bool yedekCumle) {
       // Hmm klibi ve oyun animasyonu beklenirken 1. parca da insin.
       // Onden indirme YALNIZ gPlayBuf2'ye yazar; calma hep gPlayBuf'tan. Boylece iptal edilen
       // cevabin yarim kalan indirmesi sonraki cevabin tamponuna asla dokunmaz.
-      bool onde = more && onIndirBaslat(a.audioId, 1, gPlayBuf2);
+      bool onde = more && onIndirBaslat(a.audioId, 1, gPlayBuf2, reqId);
       // Dolgu klip bitene kadar bekle; TALK yuzu hmm ustune binmesin.
       // Iptalde onden indirme beklenmez; kendi basina biter, o bitene kadar yenisi baslamaz (sirali iner).
       if (!ampSirasiGeldi(reqId) || !oyunAnimBekle(a, reqId)) {
@@ -2723,7 +2727,7 @@ static KonusmaSonuc speakAnswer(Answer &a, uint32_t reqId, bool yedekCumle) {
           // PSRAM ici kopya birkac ms; I2S DMA kuyrugu bu sureyi doldurur.
           if (parcaOk) memcpy(gPlayBuf, gPlayBuf2, got);
         } else {
-          parcaOk = downloadSegment(a.audioId, n, &got, &more);
+          parcaOk = downloadSegment(a.audioId, n, &got, &more, reqId);
         }
         segMs = millis() - t1;
         onde = false;
@@ -2733,7 +2737,7 @@ static KonusmaSonuc speakAnswer(Answer &a, uint32_t reqId, bool yedekCumle) {
           Serial.printf("  [Kopru] parca %d alinamadi, cevap yarida kesildi\r\n", n);
           break;
         }
-        if (more && reqId == gActiveReqId) onde = onIndirBaslat(a.audioId, n + 1, gPlayBuf2);
+        if (more && reqId == gActiveReqId) onde = onIndirBaslat(a.audioId, n + 1, gPlayBuf2, reqId);
       }
       if (sessizlikBorcu) {
         // Normalde olmaz (sessizlik yalniz sonraki parca hazirken atlanir); iptal arada kalirsa kapat.
@@ -3187,7 +3191,7 @@ static bool kopruKonus(const char *path, const char *metin, const NetCmd &c, Ans
   String body = http.getString();
   http.end();
   // eylemler okunur, uygulanmaz
-  return kopruGovdeUygula(body, a, false, false, ms) == KOPRU_TAMAM;
+  return kopruGovdeUygula(body, a, false, false, ms, c.reqId) == KOPRU_TAMAM;
 }
 
 static void doAskText(const NetCmd &c) {

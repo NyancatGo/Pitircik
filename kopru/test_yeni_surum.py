@@ -1021,6 +1021,11 @@ class Duzeltmeler252(unittest.TestCase):
                 for govde in ([1], "metin", 5, {"soru": None, "metin": None}):
                     self.assertEqual(self.c.post(yol, json=govde).status_code, 400, (yol, govde))
 
+    def test_sonsuz_ya_da_bozuk_sicaklik_yok_sayilir(self):
+        for ham, beklenen in (("27", 27.0), ("-3.5", -3.5), ("nan", None), ("1e999", None), ("-inf", None), ("x", None), ("", None)):
+            with K.app.test_request_context(headers={"X-Ruh-Hali": "M=70;E=60", "X-Sicaklik": ham}):
+                self.assertEqual(K.ruh_hali_oku()[:3], (70, 60, beklenen), ham)
+
     def test_model_sirasi_ayni_anda_degisirse_patlamaz(self):
         class Yaris(list):
             def remove(self, x):
