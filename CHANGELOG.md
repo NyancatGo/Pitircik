@@ -13,6 +13,7 @@ Newest first. The robot and the app have separate version numbers; a project rel
 - Long Turkish text is no longer cut in the middle of a letter, which made the bridge reject it.
 - A bridge that fails the signature check gets no text from the robot.
 - After a finished to-do item the robot celebrates first and listens afterwards. The heart eyes never appeared when the answer ended with a question.
+- On a slow network the robot kept downloading the sound of an answer it had already given up on, and Button 1 did nothing until that finished. It now stops at once. Found by the random-use test below.
 
 **Bridge**
 
@@ -37,6 +38,7 @@ Newest first. The robot and the app have separate version numbers; a project rel
 
 **Tools and project**
 
+- A random-use test pets, shakes, talks to and unplugs the real firmware for hours of virtual time, against a bridge that is sometimes slow or wrong. About 200 hours have run so far, part of them with memory and overflow checks.
 - Wi-Fi window and one-click shortcuts to move the robot between networks without typing commands.
 - OpenAI connections stay open between questions; the first sound starts about 0.3 s earlier.
 - A busy serial port or a very wide network no longer disconnects a working robot.

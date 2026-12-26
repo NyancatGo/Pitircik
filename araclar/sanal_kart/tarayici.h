@@ -114,6 +114,7 @@ void sanalKritikGir() {}
 void sanalKritikCik() {}
 BaseType_t xTaskCreatePinnedToCore(void (*f)(void *), const char *ad, uint32_t, void *arg, UBaseType_t oncelik,
                                    TaskHandle_t *h, BaseType_t) {
+  if (std::string(ad) == "parcaIndir" && gGorevHata > 0) { gGorevHata--; return 0; }
   SanalGorev *g = gorevAc(f, arg, ad, (int)oncelik);
   if (h) *h = g;
   return pdPASS;

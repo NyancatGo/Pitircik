@@ -96,6 +96,7 @@ To see your own variables in `board.d`, put a `sanal_durum.h` next to the sketch
 ```bash
 python araclar/web_robot.py --ac          # needs Emscripten; builds web/cikti and opens it
 node araclar/test_web_robot.mjs           # the same firmware, tested in virtual time
+node araclar/zorla_web_robot.mjs          # random use for hours of robot life; prints the seed if something breaks
 ```
 
-Browsers have no threads to give to FreeRTOS, so [`tarayici.h`](tarayici.h) runs every task as a fiber on one thread and keeps its own clock. That has a pleasant side effect: a run is repeatable to the pixel, and six hours of robot life pass in seconds. The page in [`web/`](../../web) only draws the screen, plays the sound and moves the pins. It is published by [`pages.yml`](../../.github/workflows/pages.yml) and never does any mood math itself.
+Browsers have no threads to give to FreeRTOS, so [`tarayici.h`](tarayici.h) runs every task as a fiber on one thread and keeps its own clock. That has a pleasant side effect: a run is repeatable to the pixel, and six hours of robot life pass in seconds. `zorla_web_robot.mjs` uses this to press, shake and unplug the robot at random against a bridge that is sometimes slow or wrong. It found a real bug on its first day: on a slow network the talk button stopped working until an abandoned answer had finished downloading. The page in [`web/`](../../web) only draws the screen, plays the sound and moves the pins. It is published by [`pages.yml`](../../.github/workflows/pages.yml) and never does any mood math itself.

@@ -4,9 +4,9 @@ name: Browser robot
 on:
   push:
     branches: [main]
-    paths: ['firmware/**', 'web/**', 'araclar/sanal_kart/**', 'araclar/sanal_kart.py', 'araclar/web_robot.py', 'araclar/test_web_robot.mjs', '.github/workflows/pages.yml']
+    paths: ['firmware/**', 'web/**', 'araclar/sanal_kart/**', 'araclar/sanal_kart.py', 'araclar/web_robot.py', 'araclar/*web_robot.mjs', '.github/workflows/pages.yml']
   pull_request:
-    paths: ['firmware/**', 'web/**', 'araclar/sanal_kart/**', 'araclar/sanal_kart.py', 'araclar/web_robot.py', 'araclar/test_web_robot.mjs', '.github/workflows/pages.yml']
+    paths: ['firmware/**', 'web/**', 'araclar/sanal_kart/**', 'araclar/sanal_kart.py', 'araclar/web_robot.py', 'araclar/*web_robot.mjs', '.github/workflows/pages.yml']
   workflow_dispatch:
 
 permissions:
@@ -42,6 +42,8 @@ jobs:
           "$EMSDK/emsdk" activate "$EMSDK_SURUM" > /dev/null
       - run: python araclar/web_robot.py
       - run: node araclar/test_web_robot.mjs
+      - name: Random use, about 15 hours of robot life
+        run: node araclar/zorla_web_robot.mjs --tohum 1-20 --tur 8
       - uses: actions/upload-pages-artifact@v5
         if: github.ref == 'refs/heads/main'
         with:

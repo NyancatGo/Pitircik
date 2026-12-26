@@ -387,6 +387,11 @@ class WiFiClient {
   intptr_t s_ = -1;
   bool kapandi_ = false;
   std::string gelen_;
+#ifdef __EMSCRIPTEN__
+  std::string yolda_;                     // sayfadaki koprunun yaniti: varis_ aninda gelmeye baslar
+  double varis_ = 0, hizi_ = 0;           // hizi_: ms basina bayt, 0: hepsi birden
+  size_t alinan_ = 0;
+#endif
 };
 
 #define HTTP_CODE_OK 200

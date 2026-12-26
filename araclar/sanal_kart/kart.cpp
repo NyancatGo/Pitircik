@@ -49,6 +49,7 @@ static void soketAski(soket_t s, bool a) {
 #include <random>
 #include <sstream>
 #include "kart.h"
+static std::atomic<int> gGorevHata{0};         // kalan "gorev acilamadi" sayisi (parcaIndir)
 #ifdef __EMSCRIPTEN__
 #include "tarayici.h"
 #endif
@@ -59,7 +60,6 @@ using Kilit = std::unique_lock<std::mutex>;
 static uint32_t gBasMs = 0;                    // millis() baslangici (tasma denemesi)
 static std::string gTercihYolu, gGunlukYolu;
 static std::vector<int> gPsramHata;            // kacinci ps_malloc NULL donsun (1'den baslar)
-static std::atomic<int> gGorevHata{0};         // kalan "gorev acilamadi" sayisi (parcaIndir)
 
 #ifdef __EMSCRIPTEN__
 static double sanalMs() { return gSimdi; }
@@ -440,18 +440,20 @@ IPAddress WiFiClass::localIP() { std::lock_guard<std::mutex> k(gErisimMx); retur
 
 WiFiClient::~WiFiClient() { stop(); }
 #ifdef __EMSCRIPTEN__
-// Sayfa Module.kopru(istek: Uint8Array) => {govde: Uint8Array, ms} verirse istek ona gider, vermezse kopru yok sayilir.
+// Sayfa Module.kopru(istek: Uint8Array) => {govde: Uint8Array, ms, hiz} verirse istek ona gider, vermezse kopru yok sayilir.
+// ms: ilk baytin gelmesi, hiz: ms basina bayt (0: hepsi birden). null: gonderilemedi.
 EM_JS(int, kopruVar, (), { return Module.kopru ? 1 : 0; });
-EM_JS(char *, kopruSor, (const char *istek, int n, int *boy, double *ms), {
+EM_JS(char *, kopruSor, (const char *istek, int n, int *boy, double *ms, double *hiz), {
   const y = Module.kopru(HEAPU8.slice(istek, istek + n));
   if (!y) return 0;
   const p = _malloc(y.govde.length || 1);
   HEAPU8.set(y.govde, p);
   HEAP32[boy >> 2] = y.govde.length;
   HEAPF64[ms >> 3] = y.ms || 0;
+  HEAPF64[hiz >> 3] = y.hiz || 0;
   return p;
 });
-void WiFiClient::stop() { s_ = -1; gelen_.clear(); }
+void WiFiClient::stop() { s_ = -1; gelen_.clear(); yolda_.clear(); alinan_ = 0; }
 bool WiFiClient::baglan(const std::string &, int, uint32_t ms) {
   stop();
   kapandi_ = false;
@@ -462,16 +464,21 @@ bool WiFiClient::baglan(const std::string &, int, uint32_t ms) {
   s_ = 1;
   return true;
 }
-void WiFiClient::topla() {}
+void WiFiClient::topla() {
+  if (s_ == -1 || kapandi_ || !gAgVar || gAgKara || gSimdi < varis_) return;
+  size_t n = hizi_ > 0 ? std::min(yolda_.size(), (size_t)((gSimdi - varis_) * hizi_)) : yolda_.size();
+  if (n > alinan_) { gelen_.append(yolda_, alinan_, n - alinan_); alinan_ = n; }
+  if (alinan_ >= yolda_.size()) kapandi_ = true;   // tek istek, tek yanit
+}
 bool WiFiClient::gonder(const char *b, size_t n, uint32_t) {
   int boy = 0;
   double ms = 0;
-  char *y = kopruSor(b, (int)n, &boy, &ms);
+  char *y = kopruSor(b, (int)n, &boy, &ms, &hizi_);
   if (!y) return false;
-  uyu(ms);
-  gelen_.assign(y, (size_t)boy);
+  yolda_.assign(y, (size_t)boy);
   free(y);
-  kapandi_ = true;                                 // tek istek, tek yanit
+  alinan_ = 0;
+  varis_ = gSimdi + ms;
   return true;
 }
 #else

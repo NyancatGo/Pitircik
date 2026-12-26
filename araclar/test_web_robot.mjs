@@ -13,7 +13,8 @@ function kontrol(ad, kosul, ayrinti = '') {
 
 async function robot({ tohum = 7, basMs = 0, ses = 85, kopru } = {}) {
   const k = await kartAc(kopru ? { kopru } : {});
-  k.ccall('kart_tercih', null, ['string', 'string'], ['ses', String(ses)]);
+  const tercih = { ses, ...(kopru ? { ssid: 'ev', pass: 'x', kopru_ip: '127.0.0.1' } : {}) };
+  for (const [a, v] of Object.entries(tercih)) k.ccall('kart_tercih', null, ['string', 'string'], [a, String(v)]);
   k._kart_ac(tohum, basMs);
   const r = {
     k, ornek: 0, enYuksek: 0,
@@ -86,6 +87,24 @@ const acik = async (a) => { const r = await robot(a); r.bekle(() => r.gunluk().i
   kontrol('altı saat boyunca yaşar, bellek şişmez', r.d.durum === 'HAPPY' || r.d.durum === 'IDLE', r.d.durum);
   kontrol('altı saatte bellek büyümesi 4 MB altında', r.k.HEAPU8.length - bellek < 4e6, `${(r.k.HEAPU8.length - bellek) / 1e6} MB`);
   console.log(`        (6 sanal saat, ${((Date.now() - bas) / 1000).toFixed(1)} sn sürdü)`);
+}
+
+{
+  // Sesi 200 saniyede inecek kadar yavaş bir ağ. Robot cevaptan vazgeçince (40 sn sınırı) düğme hemen çalışmalı:
+  // 2.5.2'den önce ağ görevi eski sesi sonuna kadar indiriyor, bu sırada Buton 1 dinleme açamıyordu.
+  const yanit = (govde, ek = '') => new TextEncoder().encode(`HTTP/1.1 200 OK\r\n${ek}Content-Length: ${govde.length}\r\n\r\n${govde}`);
+  const kopru = (istek) => {
+    const yol = new TextDecoder().decode(istek.slice(0, 60)).split(' ')[1];
+    if (yol.startsWith('/audio/')) return { govde: yanit('\0'.repeat(100000), 'X-Devam: 1\r\n'), ms: 50, hiz: 0.5 };
+    if (yol === '/ask_text') return { govde: yanit(JSON.stringify({ id: 'abc', cevap: 'Merhaba', ekran: 'Merhaba', duygu: 'notr', pcm_bytes: -1 })), ms: 200 };
+    return { govde: yanit(JSON.stringify({ ok: true, openai: true })), ms: 20 };
+  };
+  const r = await acik({ kopru });
+  r.bekle(() => r.d.kopru === 1, 5000);
+  r.komut('seri /sor nasılsın');
+  const vazgecti = r.bekle(() => r.d.durum === 'THINKING', 3000) && r.bekle(() => r.d.durum === 'IDLE', 45000);
+  r.ilerle(1000).komut('pin 40 0');
+  kontrol('yavaş ağda vazgeçilen cevap düğmeyi kilitlemez', vazgecti && r.bekle(() => r.d.durum === 'LISTENING', 1500), `vazgeçti=${vazgecti} ${r.d.durum}`);
 }
 
 console.log(`\nSONUC: ${gecen}/${toplam} PASS`);
