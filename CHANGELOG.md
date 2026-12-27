@@ -41,7 +41,7 @@ Newest first. The robot and the app have separate version numbers; a project rel
 
 - An English [build guide](belgeler/BUILD.en.md). Thanks to [@zaiduuxd](https://github.com/zaiduuxd).
 - A random-use test pets, shakes, talks to and unplugs the real firmware for hours of virtual time, against a bridge that is sometimes slow or wrong. About 200 hours have run so far, part of them with memory and overflow checks.
-- Wi-Fi window and one-click shortcuts to move the robot between networks without typing commands.
+- Wi-Fi window and one-click shortcuts to move the robot between networks without typing commands. One of them moves the robot to whichever hotspot the laptop is on, such as a friend's phone.
 - OpenAI connections stay open between questions; the first sound starts about 0.3 s earlier.
 - A busy serial port or a very wide network no longer disconnects a working robot.
 - `robot_eslestir.py` no longer restarts the board while pairing.

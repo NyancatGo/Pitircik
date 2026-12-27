@@ -2,6 +2,7 @@
 """Masaüstündeki tek tıklık Pıtırcık kısayolları. Soru sormaz, şifre istemez.
 
     pythonw kisayol.py telefon          robotu telefonun hotspot'una bağlar (gerekirse laptopu da)
+    pythonw kisayol.py telefon2         robotu laptopun o an bağlı olduğu hotspot'a bağlar (arkadaşın telefonu; ad yazmak gerekmez)
     pythonw kisayol.py laptop           robotu laptopun hotspot'una bağlar; hotspot kapalıysa robota dokunmadan uyarır
     pythonw kisayol.py qr [ayni|uzak]   telefon QR'larını o an üretir, dener ve pencere açıkken 5 saniyede bir yeniden dener
 
@@ -179,6 +180,36 @@ def telefona_hazirla(m, adim):
     return TELEFON_AGI, sifre
 
 
+def telefon2_hazirla(m, adim):
+    """Başka birinin telefonu: laptop hangi hotspot'a bağlıysa robot da oraya gider. Dönen: (ağ adı, şifre)."""
+    adim("Laptopun bağlı olduğu hotspot'a bakıyorum")
+    liste = ("Wi-Fi listesini aç", "ms-availablenetworks:")
+    for _ in range(12):                                 # yeni bağlanan laptop adresini birkaç saniyede alır
+        if m.yer["tur"] == "wifi" and m.yer["ad"] and m.yer["ip"]:
+            break
+        time.sleep(0.6)
+        m.laptopa_bak()
+    else:
+        raise Dur("Laptop bir hotspot'a bağlı değil", "Laptopu arkadaşının hotspot'una bağla, sonra yeniden tıkla. "
+                  + DOKUNULMADI, liste)
+    ad = m.yer["ad"]
+    if ad == TELEFON_AGI:
+        raise Dur("Laptop hâlâ senin telefonunda", "Laptopu arkadaşının hotspot'una bağla, sonra yeniden tıkla. Kendi telefonun "
+                  "için TELEFONA kısayolunu kullan. " + DOKUNULMADI, liste)
+    if not A.kopru_kabul_eder(m.yer["ip"], m.yer["onek"]):          # yurt, okul, kafe: robot girse de köprü onu reddeder
+        raise Dur(f"{ad} bir telefon hotspot'u değil", "Okul, yurt ya da kafe ağında robot köprüye bağlanamaz. Laptopu arkadaşının "
+                  "hotspot'una bağla, sonra yeniden tıkla. " + DOKUNULMADI, liste)
+    bantlar = m.gorulen.get(ad, (0, {}))[1].get("bantlar")
+    if bantlar and "2,4" not in bantlar:
+        raise Dur(f"{ad} 5 GHz'de", "Robot yalnız 2,4 GHz görür. Arkadaşının telefonunda hotspot ayarından 2,4 GHz'i seç "
+                  "(iPhone'da Uyumluluğu Artır), yeniden tıkla. " + DOKUNULMADI)
+    sifre = m.laptop.kayitli_sifre(ad)
+    if not sifre:                                       # şifresiz ağ: robot oraya bu yoldan giremez
+        raise Dur(f"{ad} için kayıtlı şifre yok", "Bu şifresiz bir ağ olabilir. Laptopu arkadaşının şifreli hotspot'una bağla, "
+                  "sonra yeniden tıkla. " + DOKUNULMADI, liste)
+    return ad, sifre
+
+
 def laptopa_hazirla(m, adim):
     """Laptopun kendi hotspot'u açık mı? Dönen: (ağ adı, şifre)."""
     adim("Laptopun hotspot'una bakıyorum")
@@ -204,14 +235,14 @@ def laptopa_hazirla(m, adim):
 
 
 def gecir(kime, m, adim):
-    """Robotu telefonun ya da laptopun hotspot'una geçirir. Önce her şeyi denetler, robota en son dokunur.
+    """Robotu telefonun, ikinci telefonun ya da laptopun hotspot'una geçirir. Önce her şeyi denetler, robota en son dokunur.
 
     Dönen: ('gecti' ya da 'zaten', ağ adı). Olmazsa Dur."""
     adim("Robotun kablosuna bakıyorum")
     m.laptopa_bak()
     if not m.portlar:
         raise Dur(HATALAR["port_yok"][0], HATALAR["port_yok"][1] + " " + DOKUNULMADI)
-    ad, sifre = (telefona_hazirla if kime == "telefon" else laptopa_hazirla)(m, adim)
+    ad, sifre = {"telefon": telefona_hazirla, "telefon2": telefon2_hazirla, "laptop": laptopa_hazirla}[kime](m, adim)
     kopruyu_ac(m, adim)
     m.kopruye_bak()
     r = robot_durumu(m)
@@ -416,7 +447,8 @@ class Pencere:
 
 
 def gecis_penceresi(kime, m):
-    p = Pencere({"telefon": "Robotu telefona bağlıyorum", "laptop": "Robotu laptopa bağlıyorum"}[kime], 430)
+    p = Pencere({"telefon": "Robotu telefona bağlıyorum", "telefon2": "Robotu telefon 2'ye bağlıyorum",
+                 "laptop": "Robotu laptopa bağlıyorum"}[kime], 430)
     durum = p.yazi("Başlıyorum…", 13, SOLUK)
     durum.pack(pady=p.px(6))
     ek = p.yazi("USB kablosunu çıkarma.", 11, SOLUK)
@@ -562,7 +594,7 @@ def qr_penceresi(hangi, m):
 
 def main(arg):
     m = A.Merkez(Windows())
-    if arg[:1] in (["telefon"], ["laptop"]):
+    if arg[:1] in (["telefon"], ["telefon2"], ["laptop"]):
         return gecis_penceresi(arg[0], m)
     if arg[:1] == ["qr"] and arg[1:] in ([], ["ayni"], ["uzak"]):
         return qr_penceresi(arg[1] if arg[1:] else None, m)
