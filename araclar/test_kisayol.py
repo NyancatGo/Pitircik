@@ -98,6 +98,23 @@ class Gecis(unittest.TestCase):
         self.assertEqual(self.gecir("telefon", laptop), ("gecti", TEL))
         self.assertEqual(laptop.baglanan, [TEL])
 
+    def test_telefon2_laptopun_agina_gecer(self):
+        ark = "Arkadaşın iPhone'u"
+        laptop = Laptop(SahteLaptop.WIFI, bagli=ark, aglar=[_ag(ark), _ag(TEL)], sifreler={ark: "arkadaş şifresi"})
+        self.assertEqual(self.gecir("telefon2", laptop, {ark: ("arkadaş şifresi", "10.203.174.131", 200)}), ("gecti", ark))
+        self.assertEqual((self.robot.ssid, self.robot.sifre), (ark, "arkadaş şifresi"))
+        self.assertIn("/kopru 10.203.174.228", self.robot.gelenler)
+        self.assertEqual(laptop.baglanan, [])
+
+    def test_telefon2_hazir_degilse_robota_dokunulmaz(self):
+        self.durur("telefon2", Laptop(), "bağlı değil")
+        self.durur("telefon2", Laptop(SahteLaptop.WIFI, bagli=TEL), "senin telefonunda")
+        self.durur("telefon2", Laptop(SahteLaptop.WIFI, bagli="Ali", aglar=[_ag("Ali", bantlar=("5",))], sifreler={"Ali": "x"}), "5 GHz")
+        self.durur("telefon2", Laptop(SahteLaptop.WIFI, bagli="Ali", aglar=[_ag("Ali")]), "kayıtlı şifre yok")
+        # Yurt ya da kafe: şifresi kayıtlı ama ağ geniş. Köprü oradan gelen robotu kabul etmez.
+        self.durur("telefon2", Laptop(OKUL, bagli="Yurt", aglar=[_ag("Yurt")], sifreler={"Yurt": "yurt şifresi"}), "hotspot'u değil")
+        self.durur("telefon2", Laptop(OKUL, bagli="BARU-OGRENCI"), "hotspot'u değil")
+
     def test_laptopa_gecer(self):
         laptop = Laptop(OKUL, SahteLaptop.ETKIN, bagli="BARU-OGRENCI", etkin=acik())
         self.assertEqual(self.gecir("laptop", laptop), ("gecti", PC))
